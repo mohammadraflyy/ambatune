@@ -2,3 +2,5 @@ target/
 spike/
 *.db
 *.log
+client/binaries/
+client/resources/

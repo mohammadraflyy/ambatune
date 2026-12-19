@@ -1,11 +1,16 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::io::{Read, Write};
+use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::sync::Mutex;
+use std::time::Duration;
 
 use discord_rich_presence::activity::{Activity, ActivityType, Assets, Button, StatusDisplayType, Timestamps};
 use discord_rich_presence::{DiscordIpc, DiscordIpcClient};
 use serde_json::{Value, json};
-use tauri::State;
+use tauri::{App, Emitter, Manager, Resource, State};
+use tauri_plugin_shell::ShellExt;
+use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 
 /// The Discord IPC connection, opened on the first update and dropped when a write fails.
 #[derive(Default)]
@@ -117,10 +122,104 @@ async fn discord_clear(state: State<'_, Presence>) -> Result<(), String> {
     result
 }
 
+const SERVER_PORT: u16 = 7878;
+
+/// Why the bundled server is not serving, for the UI to show; `None` while it runs.
+#[derive(Default)]
+struct ServerError(Mutex<Option<String>>);
+
+/// Held in the app's resource table, which is dropped both on a normal exit and right before
+/// the Windows updater exits the app, so the installer can overwrite the server and yt-dlp.
+struct Server {
+    _child: CommandChild,
+}
+impl Resource for Server {}
+
+#[tauri::command]
+fn server_error(state: State<'_, ServerError>) -> Option<String> {
+    state.0.lock().ok()?.clone()
+}
+
+fn report(app: &tauri::AppHandle, message: String) {
+    eprintln!("{message}");
+    if let Ok(mut slot) = app.state::<ServerError>().0.lock() {
+        *slot = Some(message.clone());
+    }
+    app.emit("server-error", message).ok();
+}
+
+/// `None` when the port is free; otherwise whether an Ambatune server (dev run or another window) answers on it.
+fn ambatune_on_port() -> Option<bool> {
+    let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, SERVER_PORT));
+    let mut stream = TcpStream::connect_timeout(&addr, Duration::from_millis(300)).ok()?;
+    // The first /health call runs `yt-dlp --version`, which can take a few seconds.
+    stream.set_read_timeout(Some(Duration::from_secs(10))).ok();
+    let mut reply = String::new();
+    let is_ambatune = stream
+        .write_all(b"GET /health HTTP/1.0
+Host: 127.0.0.1
+
+")
+        .and_then(|()| stream.read_to_string(&mut reply))
+        .is_ok_and(|_| reply.starts_with("HTTP/1.1 200") && reply.contains("\"ytdlp\""));
+    Some(is_ambatune)
+}
+
+fn start_server(app: &App) -> Result<(), String> {
+    match ambatune_on_port() {
+        Some(true) => return Ok(()),
+        Some(false) => return Err(format!("Port {SERVER_PORT} is used by another program, so Ambatune's server cannot start.")),
+        None => {}
+    }
+    let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let resources = app.path().resource_dir().map_err(|e| e.to_string())?;
+    let (mut events, child) = app
+        .shell()
+        .sidecar("ambatune-server")
+        .map_err(|e| e.to_string())?
+        .env("AMBATUNE_DATA_DIR", data_dir)
+        .env("AMBATUNE_YTDLP", resources.join("yt-dlp.exe"))
+        .env("AMBATUNE_JS_RUNTIME", format!("deno:{}", resources.join("deno.exe").display()))
+        // A job object, so yt-dlp and deno runs die with the server.
+        .set_process_group(true)
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|e| format!("Ambatune's server could not start: {e}"))?;
+    app.resources_table().add(Server { _child: child });
+    let handle = app.handle().clone();
+    // The output must be drained, or the server blocks once the pipe buffer fills.
+    tauri::async_runtime::spawn(async move {
+        let mut last = String::new();
+        while let Some(event) = events.recv().await {
+            match event {
+                CommandEvent::Stderr(line) | CommandEvent::Stdout(line) => {
+                    last = String::from_utf8_lossy(&line).trim().to_owned();
+                    eprintln!("server: {last}");
+                }
+                CommandEvent::Terminated(status) => {
+                    report(&handle, format!("Ambatune's server stopped (exit code {:?}): {last}", status.code));
+                }
+                _ => {}
+            }
+        }
+    });
+    Ok(())
+}
+
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .manage(Presence::default())
-        .invoke_handler(tauri::generate_handler![discord_update, discord_clear])
+        .manage(ServerError::default())
+        .setup(|app| {
+            if let Err(message) = start_server(app) {
+                report(app.handle(), message);
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![discord_update, discord_clear, server_error])
         .run(tauri::generate_context!())
         .expect("failed to start Ambatune");
 }

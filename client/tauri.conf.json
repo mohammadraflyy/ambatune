@@ -31,7 +31,23 @@
     }
   },
   "bundle": {
-    "active": false,
-    "icon": ["icons/icon.png", "icons/icon.ico"]
+    "active": true,
+    "targets": ["nsis"],
+    "createUpdaterArtifacts": true,
+    "icon": ["icons/icon.png", "icons/icon.ico"],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEZGQTA4NTkxMEZDQjNERDUKUldUVlBjc1BrWVdnLzdMQ0dLY3F2L0ZQM09QQTdZN0V5RDh0WUkwNzAxTUp2UnZYdVZIWmoySE4K",
+      "endpoints": ["https://github.com/mohammadraflyy/ambatune/releases/latest/download/latest.json"],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

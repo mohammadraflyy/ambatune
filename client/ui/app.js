@@ -1,4 +1,5 @@
 import { t as tx, has as hasString, lang } from './i18n.js';
+import './updater.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 

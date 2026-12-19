@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The main window may use the core APIs, its own title bar buttons, and the Discord presence commands.",
+  "description": "The main window may use the core APIs, its own title bar buttons, the Discord presence commands, the bundled server status, and in-app updates.",
   "windows": ["main"],
   "permissions": [
     "core:default",
@@ -12,6 +12,9 @@
     "core:window:allow-start-dragging",
     "core:window:allow-is-maximized",
     "allow-discord-update",
-    "allow-discord-clear"
+    "allow-discord-clear",
+    "allow-server-error",
+    "updater:default",
+    "process:allow-restart"
   ]
 }

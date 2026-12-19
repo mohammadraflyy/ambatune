@@ -1,0 +1,9 @@
+{
+  "bundle": {
+    "externalBin": ["binaries/ambatune-server"],
+    "resources": {
+      "resources/yt-dlp.exe": "yt-dlp.exe",
+      "resources/deno.exe": "deno.exe"
+    }
+  }
+}
