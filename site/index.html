@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ambatune: a free music player for Windows that plays from YouTube</title>
+  <meta name="description" content="Ambatune is a free Windows desktop music player. Search any song, play it from YouTube, follow synced lyrics, build playlists. No account needed.">
+  <meta name="theme-color" content="#0b0d0c">
+  <link rel="canonical" href="https://mohammadraflyy.github.io/ambatune/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Ambatune">
+  <meta property="og:url" content="https://mohammadraflyy.github.io/ambatune/">
+  <meta property="og:title" content="Ambatune: a free music player for Windows">
+  <meta property="og:description" content="Search any song, play it from YouTube, follow synced lyrics and build playlists. Free, no account needed.">
+  <meta property="og:image" content="https://mohammadraflyy.github.io/ambatune/assets/og.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="750">
+  <meta property="og:image:alt" content="The Ambatune home screen in the dark theme, with recently played songs and mixes.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Ambatune: a free music player for Windows">
+  <meta name="twitter:description" content="Search any song, play it from YouTube, follow synced lyrics and build playlists. Free, no account needed.">
+  <meta name="twitter:image" content="https://mohammadraflyy.github.io/ambatune/assets/og.jpg">
+  <link rel="icon" type="image/png" href="assets/icon-96.png">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <link rel="preload" href="assets/fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <script src="main.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main" data-i18n="skip">Skip to content</a>
+
+  <header class="top">
+    <a class="brand" href="#main">
+      <img src="assets/icon-96.png" width="32" height="32" alt="">
+      <span>Ambatune</span>
+    </a>
+    <nav aria-label="Page" class="nav">
+      <a href="#features" data-i18n="navFeatures">Features</a>
+      <a href="#install" data-i18n="navInstall">Install</a>
+      <a href="#faq" data-i18n="navFaq">FAQ</a>
+    </nav>
+    <div class="lang" role="group" aria-label="Language">
+      <button type="button" data-lang="en" aria-pressed="true" lang="en">EN</button>
+      <button type="button" data-lang="id" aria-pressed="false" lang="id">ID</button>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <h1 id="hero-title" class="lyrics">
+          <span class="line" data-i18n="heroLine1">Type any song.</span>
+          <span class="line is-now" data-i18n="heroLine2">Hear it from YouTube</span>
+          <span class="line" data-i18n="heroLine3">in a real music player.</span>
+        </h1>
+        <p class="lede" data-i18n="heroLede">Ambatune is a free desktop app for Windows. It finds songs on YouTube and plays them in a player with a queue, playlists and synced lyrics. No account, no sign-in.</p>
+        <div class="cta">
+          <a class="download" id="download" href="https://github.com/mohammadraflyy/ambatune/releases/latest">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span data-i18n="download">Download for Windows</span>
+          </a>
+          <p class="meta" id="download-meta" aria-live="polite" data-i18n="metaLoading">Checking the latest version…</p>
+          <p class="req" data-i18n="req">Windows 10 or 11, 64-bit. Installs without admin rights.</p>
+        </div>
+      </div>
+      <figure class="hero-shot">
+        <img src="assets/home-dark.webp" width="1600" height="1000" fetchpriority="high"
+             alt="The Ambatune home screen in the dark theme: recently played songs, three mixes made from listening history, and the player bar at the bottom."
+             data-i18n-alt="altHome">
+      </figure>
+    </section>
+
+    <section class="shots" aria-labelledby="shots-title">
+      <h2 id="shots-title" data-i18n="shotsTitle">What it looks like</h2>
+      <div class="shot-grid">
+        <figure class="shot shot-wide">
+          <img src="assets/lyrics.webp" width="1600" height="1000" loading="lazy"
+               alt="Synced lyrics filling the main view in the light theme, with the current line under the pointer underlined."
+               data-i18n-alt="altLyrics">
+          <figcaption data-i18n="capLyrics">Lyrics follow the song line by line. Click a line to jump to it.</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="assets/home-light.webp" width="1600" height="1000" loading="lazy"
+               alt="The same home screen in the light theme."
+               data-i18n-alt="altLight">
+          <figcaption data-i18n="capLight">Dark, Black or Light theme.</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="assets/settings.webp" width="1600" height="1000" loading="lazy"
+               alt="The settings dialog in Indonesian, showing language, theme, seven accent colors, crossfade and autoplay."
+               data-i18n-alt="altSettings">
+          <figcaption data-i18n="capSettings">Seven accent colors, crossfade and autoplay in Settings.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="features" id="features" aria-labelledby="features-title">
+      <h2 id="features-title" data-i18n="featuresTitle">What you get</h2>
+      <div class="feature-cols">
+        <div>
+          <h3 data-i18n="fgListen">Listening</h3>
+          <dl>
+            <dt data-i18n="fSearchT">Search YouTube</dt>
+            <dd data-i18n="fSearchD">Type a song, artist or channel and press Enter.</dd>
+            <dt data-i18n="fLyricsT">Synced lyrics</dt>
+            <dd data-i18n="fLyricsD">The current line stays in view while the song plays.</dd>
+            <dt data-i18n="fAutoT">Autoplay and crossfade</dt>
+            <dd data-i18n="fAutoD">When the queue runs out, similar songs keep playing. Crossfade overlaps tracks by up to 12 seconds.</dd>
+            <dt data-i18n="fResumeT">Picks up where you stopped</dt>
+            <dd data-i18n="fResumeD">Reopen the app with the same queue, paused at the same spot.</dd>
+          </dl>
+        </div>
+        <div>
+          <h3 data-i18n="fgLibrary">Your library</h3>
+          <dl>
+            <dt data-i18n="fHomeT">A home page that learns</dt>
+            <dd data-i18n="fHomeD">Recently played songs and mixes built from what you listen to.</dd>
+            <dt data-i18n="fListsT">Playlists and Liked Songs</dt>
+            <dd data-i18n="fListsD">Make playlists, reorder them, and save songs with the heart button.</dd>
+            <dt data-i18n="fStatsT">Listening stats</dt>
+            <dd data-i18n="fStatsD">Time listened, top songs and artists, and streaks, from today back to all time.</dd>
+          </dl>
+        </div>
+        <div>
+          <h3 data-i18n="fgYours">Make it yours</h3>
+          <dl>
+            <dt data-i18n="fThemeT">Themes and accent colors</dt>
+            <dd data-i18n="fThemeD">Dark, Black or Light, with seven accent colors.</dd>
+            <dt data-i18n="fLangT">English and Indonesian</dt>
+            <dd data-i18n="fLangD">Switch the language in Settings.</dd>
+            <dt data-i18n="fDiscordT">Discord status</dt>
+            <dd data-i18n="fDiscordD">Your Discord profile shows the song you are playing. Turn it off in Settings.</dd>
+            <dt data-i18n="fKeysT">Keyboard shortcuts</dt>
+            <dd data-i18n="fKeysD">Play, skip, like and open lyrics without the mouse.</dd>
+            <dt data-i18n="fUpdT">Automatic updates</dt>
+            <dd data-i18n="fUpdD">A banner tells you when a new version is out. Ambatune downloads it, installs it and restarts.</dd>
+          </dl>
+        </div>
+      </div>
+    </section>
+
+    <section class="install" id="install" aria-labelledby="install-title">
+      <h2 id="install-title" data-i18n="installTitle">How to install</h2>
+      <ol class="steps">
+        <li>
+          <h3 data-i18n="s1T">Download the installer</h3>
+          <p data-i18n="s1D">Use the button above. You get a file named <code>Ambatune_&lt;version&gt;_x64-setup.exe</code>.</p>
+        </li>
+        <li>
+          <h3 data-i18n="s2T">Get past SmartScreen</h3>
+          <p data-i18n="s2D">The installer isn't code-signed, so Windows may show "Windows protected your PC". Click <strong>More info</strong>, then <strong>Run anyway</strong>.</p>
+        </li>
+        <li>
+          <h3 data-i18n="s3T">Run the setup</h3>
+          <p data-i18n="s3D">It installs for your Windows user only, so it doesn't ask for admin rights. Everything it needs (its local server, yt-dlp and Deno) comes in the same file.</p>
+        </li>
+        <li>
+          <h3 data-i18n="s4T">Open Ambatune and search</h3>
+          <p data-i18n="s4D">Type a song or artist in the search bar and press play.</p>
+        </li>
+      </ol>
+    </section>
+
+    <section class="faq" id="faq" aria-labelledby="faq-title">
+      <h2 id="faq-title" data-i18n="faqTitle">Questions</h2>
+      <details>
+        <summary data-i18n="q1">Is it free?</summary>
+        <p data-i18n="a1">Yes. There is no paid version, no subscription and no ads in the app. The source code is on GitHub.</p>
+      </details>
+      <details>
+        <summary data-i18n="q2">Do I need a YouTube or Google account?</summary>
+        <p data-i18n="a2">No. Ambatune doesn't ask you to sign in to anything.</p>
+      </details>
+      <details>
+        <summary data-i18n="q3">Where is my data stored?</summary>
+        <p data-i18n="a3">On your own PC. Playlists, liked songs and listening history live in a database under <code>%APPDATA%\app.tunebox.desktop</code>. There is no Ambatune account or cloud server.</p>
+      </details>
+      <details>
+        <summary data-i18n="q4">How do updates work?</summary>
+        <p data-i18n="a4">The app checks for a new version shortly after it starts and every 6 hours, then shows a banner. Updates are signed, install in place and restart the app. You can also check from Settings, under Updates.</p>
+      </details>
+      <details>
+        <summary data-i18n="q5">Why does Windows warn me about the installer?</summary>
+        <p data-i18n="a5">SmartScreen warns about programs that aren't signed with a paid code-signing certificate. Ambatune is a hobby project without one. Click More info, then Run anyway.</p>
+      </details>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="foot-row">
+      <a class="brand" href="#main">
+        <img src="assets/icon-96.png" width="24" height="24" alt="">
+        <span>Ambatune</span>
+      </a>
+      <a href="https://github.com/mohammadraflyy/ambatune" data-i18n="github">Source code on GitHub</a>
+      <a href="https://github.com/mohammadraflyy/ambatune/releases" data-i18n="releases">All releases</a>
+    </div>
+    <p class="disclaimer" data-i18n="disclaimer">Ambatune is a personal hobby project. It is unofficial and not affiliated with YouTube, Google or Spotify. Streaming from YouTube this way is against YouTube's Terms of Service; use it for personal listening only, at your own risk.</p>
+  </footer>
+</body>
+</html>
