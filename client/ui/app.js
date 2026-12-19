@@ -1,11 +1,16 @@
 import { t as tx, has as hasString, lang } from './i18n.js';
 import './updater.js';
+import { setCloseToTray } from './tray.js';
 import { createLikes } from './likes.js';
 import { resumeOn, saveSession, loadSession } from './persist.js';
 import { initShortcuts } from './shortcuts.js';
 import { initMiniPlayer } from './miniplayer.js';
 import { initSearchHistory } from './search.js';
 import { initPlaylistImport } from './importer.js';
+import { createHidden } from './hidden.js';
+import { createDownloads } from './downloads.js';
+import { createAudioFx, renderFxSettings, loadFx, fxActive } from './audiofx.js';
+import { createSleepTimer } from './sleep.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -42,6 +47,9 @@ const ICONS = {
   grip: '<circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/>',
   moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/>',
   keyboard: '<path d="M3 6h18v12H3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M6 9h2v2H6zm4 0h2v2h-2zm4 0h2v2h-2zm-8 4h12v2H6z"/>',
+  download: '<path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 20h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+  hide: '<path d="M3 3l18 18M10.6 6.1A9.8 9.8 0 0 1 12 6c5 0 9 6 9 6a16 16 0 0 1-3.1 3.6M6.2 7.6A16.3 16.3 0 0 0 3 12s4 6 9 6c1.4 0 2.7-.4 3.9-1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  sliders: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="16" cy="7" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10" cy="17" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/>',
   chart: '<path d="M4 20V10h3.5v10zm6.25 0V4h3.5v16zm6.25 0v-7H20v7z"/>',
   mini: '<rect x="3" y="5" width="18" height="14" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="11.5" y="11.5" width="7" height="5" rx="1"/>',
   'mini-exit': '<rect x="3" y="5" width="18" height="14" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 9h6v6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
@@ -105,7 +113,9 @@ async function api(path, { method = 'GET', body } = {}) {
     const data = await res.json().catch(() => null);
     throw Object.assign(new Error(data?.error || tx('serverReplied', { status: res.status })), { status: res.status });
   }
-  return res.status === 204 ? null : res.json();
+  // 202 and 204 replies may have no body at all.
+  const text = await res.text();
+  return text ? JSON.parse(text) : null;
 }
 
 /* Formatting */
@@ -189,7 +199,7 @@ const prepared = new Set();
 function prepare(t) {
   if (!t || prepared.has(t.id)) return;
   prepared.add(t.id);
-  api(`/tracks/${encodeURIComponent(t.id)}/prepare`, { method: 'POST' }).catch(() => {});
+  api(`/tracks/${encodeURIComponent(t.id)}/prepare?quality=${quality()}`, { method: 'POST' }).catch(() => {});
 }
 
 // A short dwell filters out rows that merely pass under the pointer while scrolling.
@@ -412,6 +422,11 @@ $('#open-settings').addEventListener('click', () => {
   $('#motion-hint').hidden = !systemReducedMotion.matches;
   $('#autoplay').checked = autoplayOn();
   $('#resume').checked = resumeOn();
+  $('#quality').value = quality();
+  $('#auto-download').checked = autoDownloadLiked();
+  $('#close-to-tray').checked = localStorage.getItem('closeToTray') !== '0';
+  renderFxSettings($('#fx-settings'), { h, tx, settings: fxSettings, onChange: (next) => { fxSettings = next; applyFx(); } });
+  renderHiddenSettings();
   $('#discord-on').checked = discordOn();
   showDiscordStatus();
   $('#settings').showModal();
@@ -445,6 +460,9 @@ $('#settings-form').addEventListener('submit', (e) => {
   applyMotion();
   localStorage.setItem('autoplay', $('#autoplay').checked ? 'on' : 'off');
   localStorage.setItem('resume', $('#resume').checked ? 'on' : 'off');
+  localStorage.setItem('quality', $('#quality').value);
+  localStorage.setItem('autoDownload', $('#auto-download').checked ? 'on' : 'off');
+  setCloseToTray($('#close-to-tray').checked);
   localStorage.setItem('discord', $('#discord-on').checked ? 'on' : 'off');
   $('#settings').close();
   syncPresence();
@@ -454,6 +472,8 @@ $('#settings-form').addEventListener('submit', (e) => {
     state.home = null;
     loadPlaylists();
     likes.load();
+    hidden.load();
+    downloads.load();
     go({ type: 'home' });
   }
 });
@@ -1089,6 +1109,7 @@ function renderList(root, view) {
       Mix: tx('emptyMix'),
       Recent: tx('emptyRecent'),
       Liked: tx('emptyLiked'),
+      Downloads: tx('emptyDownloads'),
       YtPlaylist: tx('emptyYt'),
     }[view.kind];
     root.append(h('div', { class: 'list-actions' }), h('div', { class: 'empty' }, h('p', {}, text)));
@@ -1123,7 +1144,7 @@ function trackRow(view, track, index) {
       h('span', { class: 'eq', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')),
       h('button', { type: 'button', class: 'row-play', tabindex: '-1', 'aria-label': tx('playItem', { title: track.title }), onclick: (e) => { e.stopPropagation(); playOrToggle(track.id, play); } }, playPauseIcons()))),
     h('td', {}, h('div', { class: 'title-cell' }, img(track.id),
-      h('div', { class: 'tt' }, h('span', { class: 'tt-title', title: track.title }, track.title), h('span', { class: 'tt-sub' }, track.channel)))),
+      h('div', { class: 'tt' }, h('span', { class: 'tt-title', title: track.title }, track.title, downloadMark(track.id)), h('span', { class: 'tt-sub' }, track.channel)))),
     h('td', { class: 'ch' }, h('button', { type: 'button', class: 'ch-link', tabindex: '-1', onclick: (e) => { e.stopPropagation(); openChannel(track); } }, track.channel)),
     view.extra && h('td', { class: 'extra' }, view.extra.values[index]),
     h('td', { class: 'dur' }, h('span', { class: 'dur-cell' }, clock(track.duration), more)),
@@ -1176,7 +1197,13 @@ function trackMenu(trigger, ctx, track, index, pointer) {
   const items = [
     submenuItem(tx('addToPlaylist'), 'plus', () => playlistSubmenu(track)),
     menuItem(tx('addToQueue'), 'queue', () => addToQueue(track)),
-    menuItem(tx(likes.has(track.id) ? 'unlike' : 'like'), likes.has(track.id) ? 'heart-filled' : 'heart', () => likes.toggle(track)),
+    menuItem(tx(likes.has(track.id) ? 'unlike' : 'like'), likes.has(track.id) ? 'heart-filled' : 'heart', () => toggleLike(track)),
+    downloads.status(track.id)
+      ? menuItem(tx('removeDownload'), 'trash', () => downloads.remove(track))
+      : menuItem(tx('download'), 'download', () => downloads.download(track)),
+    h('div', { class: 'menu-sep', role: 'separator' }),
+    menuItem(tx('hideSong'), 'hide', () => hidden.hide('track', track.id, track.title)),
+    menuItem(tx('hideChannel', { channel: track.channel }), 'hide', () => hidden.hide('channel', track.channel_id, track.channel)),
     h('div', { class: 'menu-sep', role: 'separator' }),
     menuItem(tx('goToChannel'), 'person', () => openChannel(track)),
     menuItem(tx('openOnYouTube'), 'forward', () => openExternal(watchUrl(track))),
@@ -1442,12 +1469,20 @@ createForm.addEventListener('submit', async (e) => {
 
 // Two decks: `audio` plays the current song while the other one preloads the next song or fades out the last.
 const decks = [new Audio(), new Audio()];
-for (const deck of decks) deck.preload = 'auto';
+for (const deck of decks) {
+  deck.preload = 'auto';
+  // Web Audio only reads cross-origin media fetched in CORS mode; set before any src.
+  deck.crossOrigin = 'anonymous';
+}
+const quality = () => (localStorage.getItem('quality') === 'saver' ? 'saver' : 'high');
 let audio = decks[0];
 const spare = () => (audio === decks[0] ? decks[1] : decks[0]);
-const streamUrl = (t) => `${server()}/tracks/${encodeURIComponent(t.id)}/stream`;
+const streamUrl = (t) => `${server()}/tracks/${encodeURIComponent(t.id)}/stream?quality=${quality()}`;
 const crossfadeSeconds = () => Number(localStorage.getItem('crossfade')) || 0;
 let userVolume = 1;
+// The sleep timer's fade multiplies the user's volume without changing the saved setting.
+let sleepScale = 1;
+const level = () => userVolume * sleepScale;
 let fade = null;
 
 // labels[i] names where queue[i] came from; `context` is the label the user picked, the rest came from autoplay.
@@ -1534,7 +1569,7 @@ function appendTracks(tracks, label, shuffle) {
   const seen = new Set([...player.played, ...player.queue.map((t) => t.id)]);
   const fresh = [];
   for (const t of tracks) {
-    if (seen.has(t.id)) continue;
+    if (seen.has(t.id) || hidden.isHidden(t)) continue;
     seen.add(t.id);
     fresh.push(t);
   }
@@ -1605,8 +1640,8 @@ function crossfade(from, to, ms) {
   const started = performance.now();
   const step = () => {
     const p = ms > 0 ? Math.min(1, (performance.now() - started) / ms) : 1;
-    to.volume = userVolume * Math.sin((p * Math.PI) / 2);
-    from.volume = userVolume * Math.cos((p * Math.PI) / 2);
+    fx.setLevel(to, level() * Math.sin((p * Math.PI) / 2));
+    fx.setLevel(from, level() * Math.cos((p * Math.PI) / 2));
     if (p >= 1) finishFade();
   };
   fade = { from, to, timer: setInterval(step, 50) };
@@ -1622,7 +1657,7 @@ function finishFade() {
   from.removeAttribute('src');
   from.load();
   delete from.dataset.id;
-  to.volume = userVolume;
+  fx.setLevel(to, level());
   retargetPreload();
 }
 
@@ -1653,6 +1688,7 @@ function startCurrent(fadeMs = 0) {
   updateProgress();
   renderNow();
   prefetchLyrics(t);
+  showQuality(t);
   if (!metaFound.has(t.id)) {
     // Presence and the media overlay went out with the title heuristic; correct them once the match lands.
     fetchMeta(t).then((meta) => {
@@ -1671,6 +1707,10 @@ function startCurrent(fadeMs = 0) {
 // mode: 'ended' honours repeat-one, 'skip' stops at the end of the queue, 'user' is a button press.
 function next(mode = 'user') {
   if (!current()) return;
+  if (mode === 'ended' && sleepTimer.takeEndOfTrack()) {
+    setLoading(false);
+    return;
+  }
   if (mode === 'ended' && player.repeat === 'one') {
     audio.currentTime = 0;
     audio.play();
@@ -1712,7 +1752,7 @@ function prev() {
 // Starts the preloaded next song early so the two overlap; skipped when it isn't buffered yet.
 function maybeCrossfade() {
   const seconds = crossfadeSeconds();
-  if (!seconds || fade || player.repeat === 'one' || !player.started || audio.paused) return;
+  if (!seconds || fade || player.repeat === 'one' || !player.started || audio.paused || sleepTimer.endsWithTrack()) return;
   const left = duration() - audio.currentTime;
   if (left > seconds || left <= 0.5) return;
   const pos = nextPos();
@@ -1779,8 +1819,9 @@ function renderNow() {
   now.replaceChildren(img(t.id, true),
     h('div', { class: 'now-text' },
       h('span', { class: 'now-title', title: t.title }, t.title),
+      h('span', { class: 'quality-badge', id: 'quality-badge', hidden: true }),
       h('button', { type: 'button', class: 'now-ch', onclick: () => openChannel(t) }, t.channel)),
-    h('button', { type: 'button', class: 'ctl like-btn', id: 'like-btn', onclick: () => likes.toggle(t) }, icon('heart')));
+    h('button', { type: 'button', class: 'ctl like-btn', id: 'like-btn', onclick: () => toggleLike(t) }, icon('heart')));
   updateLikeButton();
 }
 
@@ -1911,7 +1952,7 @@ let lastVolume = Number(localStorage.getItem('volume') ?? 1) || 1;
 
 function setVolume(v) {
   userVolume = v;
-  if (!fade) audio.volume = v;
+  if (!fade) fx.setLevel(audio, level());
   volume.value = String(v);
   localStorage.setItem('volume', String(v));
   fill(volume);
@@ -2345,13 +2386,134 @@ function restoreSession() {
   player.played.add(t.id);
   listenStart(t);
   updateMediaSession(t);
+  showQuality(t);
 }
+
+/* Hidden songs and channels, offline downloads, sleep timer, sound */
+
+const hidden = createHidden({ api, tx, toast });
+const downloads = createDownloads({ api, tx, toast });
+const fx = createAudioFx(decks);
+let fxSettings = loadFx();
+
+const autoDownloadLiked = () => localStorage.getItem('autoDownload') === 'on';
+
+// Liking can also queue the song for offline use when that setting is on.
+async function toggleLike(track) {
+  const wasLiked = likes.has(track.id);
+  await likes.toggle(track);
+  if (!wasLiked && likes.has(track.id) && autoDownloadLiked() && !downloads.status(track.id)) downloads.download(track);
+}
+
+function downloadMark(id) {
+  const status = downloads.status(id);
+  if (!status) return null;
+  return h('span', { class: `dl-mark dl-${status}`, title: tx(`dl_${status}`), 'aria-label': tx(`dl_${status}`), role: 'img' }, icon('download'));
+}
+
+function downloadsFields() {
+  const list = downloads.list();
+  return {
+    subtitle: tx('downloadsSize', { size: formatBytes(downloads.totalBytes()) }),
+    tracks: list.map((d) => d.track),
+    extra: { head: tx('dlStatus'), values: list.map((d) => (d.status === 'done' ? formatBytes(d.bytes) : tx(`dl_${d.status}`))) },
+  };
+}
+
+function openDownloads() {
+  go({ type: 'list', kind: 'Downloads', title: tx('downloads'), ...downloadsFields() });
+}
+
+function formatBytes(bytes) {
+  const mb = (bytes || 0) / (1024 * 1024);
+  return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb.toFixed(mb < 10 ? 1 : 0)} MB`;
+}
+
+downloads.onChange(() => {
+  // Status marks live inside rows, so a visible list redraws when a download changes state.
+  if (state.view?.type !== 'list') return;
+  if (state.view.kind === 'Downloads') Object.assign(state.view, downloadsFields());
+  render();
+});
+
+function renderHiddenSettings() {
+  const box = $('#hidden-settings');
+  const items = hidden.list();
+  box.replaceChildren(items.length
+    ? h('ul', { class: 'hidden-list' }, items.map((x) => h('li', {},
+      h('span', {}, x.kind === 'channel' ? tx('hiddenChannelLabel', { label: x.label }) : x.label),
+      h('button', { type: 'button', class: 'btn-ghost', onclick: async () => { await hidden.unhide(x.kind, x.id); renderHiddenSettings(); } }, tx('unhide')))))
+    : h('p', { class: 'hint' }, tx('hiddenEmpty')));
+}
+
+// Quality badge: codec and bitrate of the stream actually playing.
+const formats = new Map();
+
+async function showQuality(t) {
+  const key = `${t.id}:${quality()}`;
+  if (!formats.has(key)) formats.set(key, api(`/tracks/${encodeURIComponent(t.id)}/format?quality=${quality()}`).catch(() => null));
+  const f = await formats.get(key);
+  if (current() !== t || !$('#quality-badge')) return;
+  if (!f) {
+    $('#quality-badge').hidden = true;
+    return;
+  }
+  const el = $('#quality-badge');
+  el.textContent = `${f.codec.toUpperCase()} · ${Math.round(f.bitrate_kbps)} kbps`;
+  el.title = tx(quality() === 'high' ? 'qualityTipHigh' : 'qualityTipSaver', { khz: Math.round(f.sample_rate / 100) / 10 });
+  el.hidden = false;
+}
+
+function applyFx() {
+  fx.apply(fxSettings);
+  const on = fxActive(fxSettings);
+  $('#fx-btn').setAttribute('aria-pressed', String(on));
+  $('#fx-btn').title = tx(on ? 'fxOn' : 'fxOff');
+  $('#fx-btn').setAttribute('aria-label', tx(on ? 'fxOn' : 'fxOff'));
+}
+
+// The quick toggle switches between Off and the last preset used (Clarity the first time).
+$('#fx-btn').addEventListener('click', () => {
+  if (fxActive(fxSettings)) {
+    fxSettings = { ...fxSettings, lastPreset: fxSettings.preset === 'off' ? fxSettings.lastPreset : fxSettings.preset, preset: 'off', spatial: false, bass: false, normalize: false, crossfeed: false };
+  } else {
+    fxSettings = { ...fxSettings, preset: fxSettings.lastPreset || 'clarity' };
+  }
+  localStorage.setItem('fx', JSON.stringify(fxSettings));
+  applyFx();
+});
+onActive('play', () => fx.resume());
+
+const sleepTimer = createSleepTimer({
+  tx,
+  onScale: (scale) => {
+    sleepScale = scale;
+    if (!fade) fx.setLevel(audio, level());
+  },
+  onExpire: () => audio.pause(),
+});
+
+function updateSleepButton() {
+  const on = sleepTimer.active();
+  $('#sleep-btn').setAttribute('aria-pressed', String(on));
+  $('#sleep-btn').setAttribute('aria-label', on ? tx('sleepOnLabel', { left: sleepTimer.label() }) : tx('sleepTimer'));
+  $('#sleep-label').textContent = sleepTimer.label();
+}
+sleepTimer.onChange(updateSleepButton);
+
+$('#sleep-btn').addEventListener('click', () => openMenu($('#sleep-btn'), [
+  h('p', { class: 'menu-label', role: 'presentation' }, tx('sleepTimer')),
+  ...[15, 30, 45, 60].map((m) => menuItem(tx('sleepMinutes', { n: m }), 'moon', () => sleepTimer.setMinutes(m))),
+  menuItem(tx('sleepEndOfTrack'), 'moon', () => sleepTimer.setEndOfTrack()),
+  sleepTimer.active() && menuItem(tx('sleepOff'), 'close', () => sleepTimer.off()),
+].filter(Boolean)));
 
 /* Start */
 
 document.querySelectorAll('[data-icon]').forEach((el) => setIcon(el, el.dataset.icon));
 $('#nav-home').addEventListener('click', () => go({ type: 'home' }));
 $('#nav-recent').addEventListener('click', openRecent);
+$('#nav-downloads').addEventListener('click', openDownloads);
 $('#nav-stats').addEventListener('click', () => openStats());
 
 /* Sidebar collapse */
@@ -2402,6 +2564,10 @@ likes.onChange(() => {
   if (state.view?.kind === 'Liked' && state.view.tracks) runLoad(state.view);
 });
 likes.load();
+hidden.load();
+downloads.load();
+applyFx();
+updateSleepButton();
 go({ type: 'home' });
 mini = initMiniPlayer({ appWindow, button: $('#mini-btn'), tx, setIcon });
 initShortcuts({
@@ -2416,6 +2582,6 @@ initShortcuts({
     focusSearch: () => { $('#search-input').focus(); $('#search-input').select(); },
     lyrics: () => $('#lyrics-btn').click(),
     queue: () => $('#queue-btn').click(),
-    like: () => { if (current()) likes.toggle(current()); },
+    like: () => { if (current()) toggleLike(current()); },
   },
 });

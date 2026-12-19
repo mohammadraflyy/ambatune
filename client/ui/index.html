@@ -49,6 +49,7 @@
         </form>
         <button type="button" class="nav-item" id="nav-recent" data-i18n-aria="recentlyPlayed"><span data-icon="clock"></span><span class="label" data-i18n="recentlyPlayed"></span></button>
         <button type="button" class="nav-item" id="nav-stats" data-i18n-aria="stats"><span data-icon="chart"></span><span class="label" data-i18n="stats"></span></button>
+        <button type="button" class="nav-item" id="nav-downloads" data-i18n-aria="downloads"><span data-icon="download"></span><span class="label" data-i18n="downloads"></span></button>
         <ul class="playlists" id="playlists"></ul>
         <button type="button" class="nav-item settings-btn" id="open-settings" data-i18n-aria="settings"><span data-icon="settings"></span><span class="label" data-i18n="settings"></span></button>
       </section>
@@ -88,6 +89,8 @@
         </div>
       </div>
       <div class="extras">
+        <button type="button" class="ctl" id="fx-btn" aria-pressed="false"><span data-icon="sliders"></span></button>
+        <button type="button" class="ctl sleep-btn" id="sleep-btn" aria-haspopup="menu" aria-expanded="false" aria-pressed="false"><span data-icon="moon"></span><span class="sleep-label" id="sleep-label" aria-hidden="true"></span></button>
         <button type="button" class="ctl" id="lyrics-btn" data-i18n-aria="lyrics" aria-pressed="false"><span data-icon="mic"></span></button>
         <button type="button" class="ctl" id="queue-btn" data-i18n-aria="queue" aria-pressed="false"><span data-icon="queue"></span></button>
         <button type="button" class="ctl" id="recent-btn" data-i18n-aria="recentlyPlayed" aria-pressed="false"><span data-icon="clock"></span></button>
@@ -150,6 +153,13 @@
 
       <h3 class="settings-sub" data-i18n="playback"></h3>
       <div class="switch-row">
+        <label for="quality" data-i18n="audioQuality"></label>
+        <select id="quality" class="select">
+          <option value="high" data-i18n="qualityHigh"></option>
+          <option value="saver" data-i18n="qualitySaver"></option>
+        </select>
+      </div>
+      <div class="switch-row">
         <label for="crossfade" data-i18n="crossfade"></label>
         <output id="crossfade-value" for="crossfade"></output>
       </div>
@@ -165,6 +175,25 @@
         <input type="checkbox" role="switch" class="switch" id="resume">
       </div>
       <p class="hint" data-i18n="resumeHint"></p>
+
+      <h3 class="settings-sub" data-i18n="soundEnhancer"></h3>
+      <div id="fx-settings"></div>
+
+      <h3 class="settings-sub" data-i18n="windowSection"></h3>
+      <div class="switch-row">
+        <label for="close-to-tray" data-i18n="closeToTray"></label>
+        <input type="checkbox" role="switch" class="switch" id="close-to-tray">
+      </div>
+      <p class="hint" data-i18n="closeToTrayHint"></p>
+
+      <h3 class="settings-sub" data-i18n="offline"></h3>
+      <div class="switch-row">
+        <label for="auto-download" data-i18n="autoDownload"></label>
+        <input type="checkbox" role="switch" class="switch" id="auto-download">
+      </div>
+
+      <h3 class="settings-sub" data-i18n="hiddenTitle"></h3>
+      <div id="hidden-settings"></div>
 
       <h3 class="settings-sub">Discord</h3>
       <div class="switch-row">
