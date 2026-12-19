@@ -6,48 +6,51 @@
   <title>Ambatune</title>
   <link rel="icon" href="data:,">
   <link rel="preload" href="fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin>
+  <script src="theme.js"></script>
   <link rel="stylesheet" href="styles.css">
   <script src="app.js" type="module"></script>
 </head>
 <body>
   <header class="titlebar" data-tauri-drag-region>
     <div class="titlebar-left" data-tauri-drag-region>
-      <button type="button" class="history-btn" id="nav-back" aria-label="Go back" disabled><span data-icon="back"></span></button>
-      <button type="button" class="history-btn" id="nav-forward" aria-label="Go forward" disabled><span data-icon="forward"></span></button>
+      <span class="brand-mark" data-icon="brand"></span>
+      <button type="button" class="history-btn" id="nav-back" data-i18n-aria="back" disabled><span data-icon="back"></span></button>
+      <button type="button" class="history-btn" id="nav-forward" data-i18n-aria="forward" disabled><span data-icon="forward"></span></button>
     </div>
-    <form class="search" id="search-form" role="search">
-      <span data-icon="search"></span>
-      <label class="sr-only" for="search-input">Search YouTube</label>
-      <input id="search-input" type="search" placeholder="What do you want to play?" autocomplete="off" maxlength="200">
-    </form>
+    <div class="titlebar-center" data-tauri-drag-region>
+      <button type="button" class="home-btn" id="nav-home" data-i18n-aria="home" data-i18n-title="home"><span data-icon="home-outline"></span></button>
+      <form class="search" id="search-form" role="search">
+        <span data-icon="search"></span>
+        <label class="sr-only" for="search-input" data-i18n="searchLabel"></label>
+        <input id="search-input" type="search" data-i18n-placeholder="searchPlaceholder" autocomplete="off" maxlength="200">
+      </form>
+    </div>
     <div class="titlebar-right" data-tauri-drag-region>
       <div class="window-controls" id="window-controls" hidden>
-        <button type="button" class="win-btn" id="win-min" aria-label="Minimize"><span data-icon="win-min"></span></button>
-        <button type="button" class="win-btn" id="win-max" aria-label="Maximize"><span data-icon="win-max"></span></button>
-        <button type="button" class="win-btn close" id="win-close" aria-label="Close"><span data-icon="win-close"></span></button>
+        <button type="button" class="win-btn" id="win-min" data-i18n-aria="minimize"><span data-icon="win-min"></span></button>
+        <button type="button" class="win-btn" id="win-max"><span data-icon="win-max"></span></button>
+        <button type="button" class="win-btn close" id="win-close" data-i18n-aria="close"><span data-icon="win-close"></span></button>
       </div>
     </div>
   </header>
   <div class="app" id="app">
-    <nav class="sidebar" aria-label="Main">
-      <div class="panel nav-panel">
-        <div class="brand"><span class="brand-mark" data-icon="brand"></span><span class="label">Ambatune</span></div>
-        <button type="button" class="nav-item" id="nav-home" aria-label="Home"><span data-icon="home"></span><span class="label">Home</span></button>
-        <button type="button" class="nav-item" id="nav-search" aria-label="Search"><span data-icon="search"></span><span class="label">Search</span></button>
-        <button type="button" class="nav-item" id="nav-recent" aria-label="Recently played"><span data-icon="clock"></span><span class="label">Recently played</span></button>
-      </div>
+    <nav class="sidebar" data-i18n-aria="mainNav">
       <section class="panel library" aria-labelledby="library-title">
         <header class="library-head">
-          <h2 id="library-title" class="library-title"><span data-icon="library"></span><span class="label">Your Library</span></h2>
-          <button type="button" class="icon-btn" id="new-playlist" aria-label="Create playlist" title="Create playlist"><span data-icon="plus"></span></button>
+          <h2 class="library-title">
+            <button type="button" class="library-toggle" id="sidebar-toggle" aria-expanded="true" aria-controls="playlists"><span data-icon="library"></span><span class="label" id="library-title" data-i18n="library"></span></button>
+          </h2>
+          <button type="button" class="icon-btn" id="new-playlist" data-i18n-aria="createPlaylist" data-i18n-title="createPlaylist"><span data-icon="plus"></span></button>
         </header>
         <form class="create-form" id="create-form" hidden>
-          <label class="sr-only" for="create-name">Playlist name</label>
-          <input id="create-name" maxlength="100" placeholder="Playlist name" autocomplete="off">
-          <p class="hint">Enter to create, Esc to cancel</p>
+          <label class="sr-only" for="create-name" data-i18n="playlistName"></label>
+          <input id="create-name" maxlength="100" data-i18n-placeholder="playlistName" autocomplete="off">
+          <p class="hint" data-i18n="createHint"></p>
         </form>
+        <button type="button" class="nav-item" id="nav-recent" data-i18n-aria="recentlyPlayed"><span data-icon="clock"></span><span class="label" data-i18n="recentlyPlayed"></span></button>
+        <button type="button" class="nav-item" id="nav-stats" data-i18n-aria="stats"><span data-icon="chart"></span><span class="label" data-i18n="stats"></span></button>
         <ul class="playlists" id="playlists"></ul>
-        <button type="button" class="nav-item settings-btn" id="open-settings" aria-label="Settings"><span data-icon="settings"></span><span class="label">Settings</span></button>
+        <button type="button" class="nav-item settings-btn" id="open-settings" data-i18n-aria="settings"><span data-icon="settings"></span><span class="label" data-i18n="settings"></span></button>
       </section>
     </nav>
 
@@ -55,41 +58,41 @@
       <div class="view" id="view"></div>
     </main>
 
-    <aside class="panel queue" id="queue" aria-label="Side panel" hidden>
+    <aside class="panel queue" id="queue" data-i18n-aria="sidePanel" hidden>
       <header class="queue-head">
-        <div class="tabs" role="tablist" aria-label="Side panel">
-          <button type="button" role="tab" class="tab" id="tab-queue" aria-controls="queue-body" aria-selected="true">Queue</button>
-          <button type="button" role="tab" class="tab" id="tab-recent" aria-controls="recent-body" aria-selected="false" tabindex="-1">Recently played</button>
+        <div class="tabs" role="tablist" data-i18n-aria="sidePanel">
+          <button type="button" role="tab" class="tab" id="tab-queue" aria-controls="queue-body" aria-selected="true" data-i18n="queue"></button>
+          <button type="button" role="tab" class="tab" id="tab-recent" aria-controls="recent-body" aria-selected="false" tabindex="-1" data-i18n="recentlyPlayed"></button>
         </div>
-        <button type="button" class="icon-btn" id="close-queue" aria-label="Close panel"><span data-icon="close"></span></button>
+        <button type="button" class="icon-btn" id="close-queue" data-i18n-aria="closePanel"><span data-icon="close"></span></button>
       </header>
       <div class="queue-body" id="queue-body" role="tabpanel" aria-labelledby="tab-queue"></div>
       <div class="queue-body" id="recent-body" role="tabpanel" aria-labelledby="tab-recent" hidden></div>
     </aside>
 
-    <footer class="panel player" aria-label="Player">
+    <footer class="panel player" data-i18n-aria="player">
       <div class="now" id="now"></div>
       <div class="controls">
         <div class="buttons">
-          <button type="button" class="ctl" id="shuffle" aria-label="Shuffle" aria-pressed="false"><span data-icon="shuffle"></span></button>
-          <button type="button" class="ctl" id="prev" aria-label="Previous"><span data-icon="prev"></span></button>
-          <button type="button" class="play-btn" id="play" aria-label="Play"><span data-icon="play"></span></button>
-          <button type="button" class="ctl" id="next" aria-label="Next"><span data-icon="next"></span></button>
-          <button type="button" class="ctl" id="repeat" aria-label="Repeat: off"><span data-icon="repeat"></span></button>
+          <button type="button" class="ctl" id="shuffle" data-i18n-aria="shuffle" aria-pressed="false"><span data-icon="shuffle"></span></button>
+          <button type="button" class="ctl" id="prev" data-i18n-aria="previous"><span data-icon="prev"></span></button>
+          <button type="button" class="play-btn" id="play"><span data-icon="play"></span></button>
+          <button type="button" class="ctl" id="next" data-i18n-aria="next"><span data-icon="next"></span></button>
+          <button type="button" class="ctl" id="repeat"><span data-icon="repeat"></span></button>
         </div>
         <div class="progress">
           <span class="time" id="elapsed">0:00</span>
-          <label class="sr-only" for="seek">Seek</label>
+          <label class="sr-only" for="seek" data-i18n="seek"></label>
           <input type="range" class="slider" id="seek" min="0" max="0" step="1" value="0" disabled>
           <span class="time" id="total">0:00</span>
         </div>
       </div>
       <div class="extras">
-        <button type="button" class="ctl" id="lyrics-btn" aria-label="Lyrics" aria-pressed="false"><span data-icon="mic"></span></button>
-        <button type="button" class="ctl" id="queue-btn" aria-label="Queue" aria-pressed="false"><span data-icon="queue"></span></button>
-        <button type="button" class="ctl" id="recent-btn" aria-label="Recently played" aria-pressed="false"><span data-icon="clock"></span></button>
-        <button type="button" class="ctl" id="mute" aria-label="Mute"><span data-icon="volume"></span></button>
-        <label class="sr-only" for="volume">Volume</label>
+        <button type="button" class="ctl" id="lyrics-btn" data-i18n-aria="lyrics" aria-pressed="false"><span data-icon="mic"></span></button>
+        <button type="button" class="ctl" id="queue-btn" data-i18n-aria="queue" aria-pressed="false"><span data-icon="queue"></span></button>
+        <button type="button" class="ctl" id="recent-btn" data-i18n-aria="recentlyPlayed" aria-pressed="false"><span data-icon="clock"></span></button>
+        <button type="button" class="ctl" id="mute"><span data-icon="volume"></span></button>
+        <label class="sr-only" for="volume" data-i18n="volume"></label>
         <input type="range" class="slider volume" id="volume" min="0" max="1" step="0.01" value="1">
       </div>
     </footer>
@@ -100,43 +103,72 @@
 
   <dialog id="settings" aria-labelledby="settings-title">
     <form method="dialog" id="settings-form">
-      <h2 id="settings-title">Settings</h2>
-      <label for="server-url">Server address</label>
+      <h2 id="settings-title" data-i18n="settings"></h2>
+      <label for="server-url" data-i18n="serverAddress"></label>
       <input id="server-url" type="url" required placeholder="http://127.0.0.1:7878" autocomplete="off">
-      <p class="hint">The Ambatune server on this computer. It must be a localhost or 127.0.0.1 address, for example http://127.0.0.1:7878.</p>
+      <p class="hint" data-i18n="serverHint"></p>
       <p class="field-error" id="server-error" hidden></p>
 
-      <h3 class="settings-sub">Playback</h3>
+      <h3 class="settings-sub" data-i18n="appearance"></h3>
       <div class="switch-row">
-        <label for="crossfade">Crossfade</label>
-        <output id="crossfade-value" for="crossfade">Off</output>
-      </div>
-      <input type="range" class="slider crossfade" id="crossfade" min="0" max="12" step="1" value="0">
-      <p class="hint">Overlap the end of a song with the start of the next.</p>
-      <div class="switch-row">
-        <label for="motion">Animations</label>
-        <select id="motion" class="select">
-          <option value="system">Follow Windows</option>
-          <option value="on">Always on</option>
-          <option value="off">Off</option>
+        <label for="lang" data-i18n="language"></label>
+        <select id="lang" class="select">
+          <option value="en" lang="en">English</option>
+          <option value="id" lang="id">Bahasa Indonesia</option>
         </select>
       </div>
-      <p class="hint" id="motion-hint" hidden>Windows has animations turned off; choose Always on for smooth lyrics.</p>
       <div class="switch-row">
-        <label for="autoplay">Autoplay</label>
+        <label for="theme" data-i18n="theme"></label>
+        <select id="theme" class="select">
+          <option value="dark" data-i18n="themeDark"></option>
+          <option value="black" data-i18n="themeBlack"></option>
+          <option value="light" data-i18n="themeLight"></option>
+        </select>
+      </div>
+      <div class="switch-row">
+        <span id="accent-label" data-i18n="accent"></span>
+        <div class="swatches" id="accent" role="radiogroup" aria-labelledby="accent-label">
+          <button type="button" role="radio" class="swatch" data-accent="green" data-i18n-aria="green"></button>
+          <button type="button" role="radio" class="swatch" data-accent="blue" data-i18n-aria="blue"></button>
+          <button type="button" role="radio" class="swatch" data-accent="purple" data-i18n-aria="purple"></button>
+          <button type="button" role="radio" class="swatch" data-accent="pink" data-i18n-aria="pink"></button>
+          <button type="button" role="radio" class="swatch" data-accent="orange" data-i18n-aria="orange"></button>
+          <button type="button" role="radio" class="swatch" data-accent="red" data-i18n-aria="red"></button>
+          <button type="button" role="radio" class="swatch" data-accent="teal" data-i18n-aria="teal"></button>
+        </div>
+      </div>
+      <div class="switch-row">
+        <label for="motion" data-i18n="animations"></label>
+        <select id="motion" class="select">
+          <option value="system" data-i18n="motionSystem"></option>
+          <option value="on" data-i18n="motionOn"></option>
+          <option value="off" data-i18n="motionOff"></option>
+        </select>
+      </div>
+      <p class="hint" id="motion-hint" data-i18n="motionHint" hidden></p>
+
+      <h3 class="settings-sub" data-i18n="playback"></h3>
+      <div class="switch-row">
+        <label for="crossfade" data-i18n="crossfade"></label>
+        <output id="crossfade-value" for="crossfade"></output>
+      </div>
+      <input type="range" class="slider crossfade" id="crossfade" min="0" max="12" step="1" value="0">
+      <p class="hint" data-i18n="crossfadeHint"></p>
+      <div class="switch-row">
+        <label for="autoplay" data-i18n="autoplay"></label>
         <input type="checkbox" role="switch" class="switch" id="autoplay">
       </div>
-      <p class="hint">When the queue runs out, keep playing songs similar to the last one.</p>
+      <p class="hint" data-i18n="autoplayHint"></p>
 
       <h3 class="settings-sub">Discord</h3>
       <div class="switch-row">
-        <label for="discord-on">Show what you're listening to</label>
+        <label for="discord-on" data-i18n="discordShow"></label>
         <input type="checkbox" role="switch" class="switch" id="discord-on">
       </div>
       <p class="hint discord-status" id="discord-status" role="status"></p>
       <div class="dialog-actions">
-        <button type="button" class="btn-ghost" id="settings-cancel">Cancel</button>
-        <button type="submit" class="btn-primary">Save</button>
+        <button type="button" class="btn-ghost" id="settings-cancel" data-i18n="cancel"></button>
+        <button type="submit" class="btn-primary" data-i18n="save"></button>
       </div>
     </form>
   </dialog>
@@ -146,8 +178,8 @@
       <h2 id="confirm-title"></h2>
       <p id="confirm-text"></p>
       <div class="dialog-actions">
-        <button type="submit" value="cancel" class="btn-ghost">Cancel</button>
-        <button type="submit" value="ok" class="btn-danger" id="confirm-ok">Delete</button>
+        <button type="submit" value="cancel" class="btn-ghost" data-i18n="cancel"></button>
+        <button type="submit" value="ok" class="btn-danger" id="confirm-ok"></button>
       </div>
     </form>
   </dialog>

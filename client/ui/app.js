@@ -1,8 +1,11 @@
+import { t as tx, has as hasString, lang } from './i18n.js';
+
 const $ = (sel, root = document) => root.querySelector(sel);
 
 const ICONS = {
   brand: '<rect x="5" y="7" width="3.6" height="9" rx="1.8"/><rect x="10.2" y="3.5" width="3.6" height="12.5" rx="1.8"/><rect x="15.4" y="6" width="3.6" height="10" rx="1.8"/><rect x="3.5" y="18" width="17" height="2.2" rx="1.1"/>',
   home: '<path d="M12 2.8 3 9.6V21h6.5v-6.2h5V21H21V9.6z"/>',
+  'home-outline': '<path d="M12 4 4.5 9.7V20h5v-6.2h5V20h5V9.7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
   search: '<path d="M10.5 3a7.5 7.5 0 0 1 5.92 12.1l4.79 4.79-1.42 1.41-4.78-4.78A7.5 7.5 0 1 1 10.5 3zm0 2a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11z"/>',
   library: '<path d="M4 3h2.2v18H4zm5 0h2.2v18H9zm4.6 1 2.06-.75 6.16 16.9-2.07.76z"/>',
   plus: '<path d="M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7z"/>',
@@ -27,6 +30,7 @@ const ICONS = {
   'win-max': '<rect x="3" y="3" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6"/>',
   'win-restore': '<path d="M7 7V3h14v14h-4" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="3" y="7" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6"/>',
   'win-close': '<path d="m3 3 18 18M21 3 3 21" stroke="currentColor" stroke-width="1.6"/>',
+  chart: '<path d="M4 20V10h3.5v10zm6.25 0V4h3.5v16zm6.25 0v-7H20v7z"/>',
   mic: '<path d="M12 2.5a3.5 3.5 0 0 1 3.5 3.5v5a3.5 3.5 0 0 1-7 0V6A3.5 3.5 0 0 1 12 2.5z"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21m-3.5 0h7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
   clock: '<path d="M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zm0 2a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm-1 2h2v4.6l3.2 3.2-1.4 1.4-3.8-3.8z"/>',
   edit: '<path d="M4 20h4L19 9l-4-4L4 16z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
@@ -74,11 +78,11 @@ async function api(path, { method = 'GET', body } = {}) {
       body: body && JSON.stringify(body),
     });
   } catch {
-    throw new Error(`Can't reach the server at ${server()}. Check that it's running, or change the address in Settings.`);
+    throw new Error(tx('serverUnreachable', { url: server() }));
   }
   if (!res.ok) {
     const data = await res.json().catch(() => null);
-    throw Object.assign(new Error(data?.error || `The server replied ${res.status}.`), { status: res.status });
+    throw Object.assign(new Error(data?.error || tx('serverReplied', { status: res.status })), { status: res.status });
   }
   return res.status === 204 ? null : res.json();
 }
@@ -98,16 +102,17 @@ function length(tracks) {
   const s = tracks.reduce((sum, t) => sum + t.duration, 0);
   const hours = Math.floor(s / 3600);
   const mins = Math.floor((s % 3600) / 60);
-  if (hours) return `${hours} hr ${mins} min`;
-  return mins ? `${mins} min` : `${s} sec`;
+  if (hours) return tx('lengthHM', { h: hours, m: mins });
+  return mins ? tx('lengthM', { m: mins }) : tx('lengthS', { s });
 }
 
-const songs = (n) => (n === 1 ? '1 song' : `${n} songs`);
+const songs = (n) => tx('songs', { n });
 
 function greeting() {
   const hour = new Date().getHours();
-  if (hour < 12) return 'Good morning';
-  return hour < 18 ? 'Good afternoon' : 'Good evening';
+  // Indonesian splits the day into pagi, siang, sore and malam.
+  if (lang() === 'id') return tx(hour < 11 ? 'morning' : hour < 15 ? 'midday' : hour < 18 ? 'afternoon' : 'evening');
+  return tx(hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening');
 }
 
 /* Thumbnails and covers */
@@ -156,6 +161,21 @@ function fetchMeta(t) {
 // Song identity for Discord and the OS media overlay: catalogue data when matched, the title heuristic otherwise.
 function songMeta(t) {
   return metaFound.get(t.id) || { ...songInfo(t), album: null, artwork: null };
+}
+
+// Asks the server to resolve a stream ahead of a likely click; purely an optimisation, so failures are ignored.
+const prepared = new Set();
+function prepare(t) {
+  if (!t || prepared.has(t.id)) return;
+  prepared.add(t.id);
+  api(`/tracks/${encodeURIComponent(t.id)}/prepare`, { method: 'POST' }).catch(() => {});
+}
+
+// A short dwell filters out rows that merely pass under the pointer while scrolling.
+function prepareOnHover(el, t) {
+  let timer = 0;
+  el.addEventListener('mouseenter', () => { timer = setTimeout(() => prepare(t), 150); });
+  el.addEventListener('mouseleave', () => clearTimeout(timer));
 }
 
 function img(id, eager = false) {
@@ -228,7 +248,7 @@ function toast(message, kind = 'info') {
   const box = $('#toasts');
   const el = h('div', { class: `toast ${kind}`, role: kind === 'error' ? 'alert' : 'status' }, h('span', {}, message));
   const remove = () => el.remove();
-  el.append(h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Dismiss', onclick: remove }, icon('close')));
+  el.append(h('button', { type: 'button', class: 'icon-btn', 'aria-label': tx('dismiss'), onclick: remove }, icon('close')));
   box.append(el);
   while (box.children.length > 3) box.firstElementChild.remove();
   setTimeout(remove, 6000);
@@ -311,6 +331,8 @@ $('#open-settings').addEventListener('click', () => {
   $('#server-error').hidden = true;
   $('#crossfade').value = String(crossfadeSeconds());
   showCrossfade();
+  $('#lang').value = lang();
+  $('#theme').value = document.documentElement.dataset.theme;
   $('#motion').value = localStorage.getItem('motion') || 'system';
   $('#motion-hint').hidden = !systemReducedMotion.matches;
   $('#autoplay').checked = autoplayOn();
@@ -322,8 +344,8 @@ $('#settings-cancel').addEventListener('click', () => $('#settings').close());
 
 function showCrossfade() {
   const s = Number($('#crossfade').value);
-  $('#crossfade-value').textContent = s ? `${s} s` : 'Off';
-  $('#crossfade').setAttribute('aria-valuetext', s ? `${s} seconds` : 'Off');
+  $('#crossfade-value').textContent = s ? tx('crossfadeValue', { s }) : tx('crossfadeOff');
+  $('#crossfade').setAttribute('aria-valuetext', s ? tx('crossfadeAria', { s }) : tx('crossfadeOff'));
   fill($('#crossfade'));
 }
 $('#crossfade').addEventListener('input', showCrossfade);
@@ -338,7 +360,7 @@ $('#settings-form').addEventListener('submit', (e) => {
   }
   // The app's CSP and the server's CORS only allow local addresses.
   if (!url || url.protocol !== 'http:' || !['localhost', '127.0.0.1'].includes(url.hostname)) {
-    $('#server-error').textContent = 'Enter a local address such as http://127.0.0.1:7878.';
+    $('#server-error').textContent = tx('serverError');
     $('#server-error').hidden = false;
     return;
   }
@@ -405,17 +427,19 @@ function render() {
   const scroll = $('#main').scrollTop;
   root.replaceChildren();
   $('#main').style.removeProperty('--tint');
-  const navOn = { home: view.type === 'home', search: view.type === 'search' || view.kind === 'Search', recent: view.kind === 'Recent' };
+  const navOn = { home: view.type === 'home', recent: view.kind === 'Recent', stats: view.type === 'stats' };
   for (const [name, on] of Object.entries(navOn)) {
     if (on) $(`#nav-${name}`).setAttribute('aria-current', 'page');
     else $(`#nav-${name}`).removeAttribute('aria-current');
   }
+  setIcon($('#nav-home').firstElementChild, navOn.home ? 'home' : 'home-outline');
   $('#main').classList.toggle('lyrics-mode', view.type === 'lyrics');
   $('#main').classList.remove('lyrics-synced');
   $('#lyrics-btn').setAttribute('aria-pressed', String(view.type === 'lyrics'));
   if (view.type === 'home') renderHome(root);
   else if (view.type === 'search') renderSearchStart(root);
   else if (view.type === 'lyrics') renderLyrics(root, view);
+  else if (view.type === 'stats') renderStats(root, view);
   else renderList(root, view);
   $('#main').scrollTop = scroll;
   renderPlaylists();
@@ -425,7 +449,7 @@ function render() {
 function errorBox(title, message, retry) {
   return h('div', { class: 'error-box', role: 'alert' },
     h('h2', {}, title), h('p', {}, message),
-    retry && h('button', { type: 'button', class: 'btn-ghost', onclick: retry }, 'Try again'));
+    retry && h('button', { type: 'button', class: 'btn-ghost', onclick: retry }, tx('tryAgain')));
 }
 
 /* Home */
@@ -437,7 +461,7 @@ async function loadHome() {
     state.home = await api('/home');
     state.homeError = null;
   } catch (e) {
-    if (state.home) toast(`Couldn't refresh Home: ${e.message}`, 'error');
+    if (state.home) toast(tx('homeRefreshError', { msg: e.message }), 'error');
     else state.homeError = e.message;
   }
   state.homeLoading = false;
@@ -445,31 +469,32 @@ async function loadHome() {
 }
 
 function renderHome(root) {
-  $('#main').style.setProperty('--tint', '#1d5634');
+  // Home takes its header colour from the accent so the two always match.
+  $('#main').style.setProperty('--tint', 'color-mix(in srgb, var(--accent-dark) 40%, #000)');
   const data = state.home;
   const hero = h('section', { class: 'hero', 'aria-labelledby': 'home-title' }, h('h1', { class: 'greeting', id: 'home-title' }, greeting()));
   root.append(hero);
 
   if (!data && state.homeError) {
-    root.append(errorBox("Couldn't load Home", state.homeError, () => { state.homeError = null; go({ type: 'home' }); }));
+    root.append(errorBox(tx('homeError'), state.homeError, () => { state.homeError = null; go({ type: 'home' }); }));
     return;
   }
   if (!data) {
-    hero.append(h('p', { class: 'sr-only', role: 'status' }, 'Loading recommendations'),
+    hero.append(h('p', { class: 'sr-only', role: 'status' }, tx('loadingRecs')),
       h('div', { class: 'tiles' }, Array.from({ length: 8 }, () => h('div', { class: 'sk sk-tile' }))));
-    for (const title of ['Made for you', 'Recommended playlists']) root.append(cardSkeletons(title));
+    for (const title of [tx('madeForYou'), tx('recommendedPlaylists')]) root.append(cardSkeletons(title));
     return;
   }
 
   const recent = data.recent.slice(0, 8);
-  hero.append(h('div', { class: 'section-head' }, h('h2', {}, 'Recently played'),
-    h('button', { type: 'button', class: 'show-all', onclick: openRecent }, 'Show all')));
+  hero.append(h('div', { class: 'section-head' }, h('h2', {}, tx('recentlyPlayed')),
+    h('button', { type: 'button', class: 'show-all', onclick: openRecent }, tx('showAll'))));
   hero.append(recent.length
     ? h('div', { class: 'tiles' }, recent.map((t, i) => tile(t, recent, i)))
-    : h('p', { class: 'muted-line' }, 'Nothing played yet. Search for a song and it will show up here.'));
+    : h('p', { class: 'muted-line' }, tx('nothingPlayed')));
 
-  root.append(cardSection('Made for you', data.mixes, 'Mix', 'Your mixes appear after you play a few songs.'));
-  root.append(cardSection('Recommended playlists', data.playlists, 'Playlist', 'No recommended playlists right now. Try again later.'));
+  root.append(cardSection(tx('madeForYou'), data.mixes, 'Mix', tx('mixesEmpty')));
+  root.append(cardSection(tx('recommendedPlaylists'), data.playlists, 'Playlist', tx('playlistsEmpty')));
 }
 
 function cardSkeletons(title) {
@@ -486,26 +511,30 @@ function cardSection(title, mixes, kind, emptyText) {
 }
 
 function tile(track, list, index) {
-  return h('button', { type: 'button', class: 'tile', 'data-id': track.id, 'aria-label': `Play ${track.title}`, onclick: () => playList(list, index, 'Recently played') },
+  const el = h('button', { type: 'button', class: 'tile', 'data-id': track.id, 'aria-label': tx('playItem', { title: track.title }), onclick: () => playList(list, index, tx('recentlyPlayed')) },
     cover([track]), h('span', { class: 'tile-title' }, track.title),
     h('span', { class: 'round-play', 'aria-hidden': 'true' }, icon('play')));
+  prepareOnHover(el, track);
+  return el;
 }
 
 function card(mix, kind) {
   const open = () => go({ type: 'list', kind, title: mix.title, subtitle: mix.subtitle, tracks: mix.tracks });
-  return h('article', { class: 'card' },
+  const el = h('article', { class: 'card' },
     h('div', { class: 'card-art' }, cover(mix.tracks),
-      h('button', { type: 'button', class: 'round-play', 'aria-label': `Play ${mix.title}`, onclick: () => playList(mix.tracks, 0, mix.title), disabled: !mix.tracks.length }, icon('play'))),
+      h('button', { type: 'button', class: 'round-play', 'aria-label': tx('playItem', { title: mix.title }), onclick: () => playList(mix.tracks, 0, mix.title), disabled: !mix.tracks.length }, icon('play'))),
     h('h3', { class: 'card-title' }, h('button', { type: 'button', class: 'card-open', onclick: open }, mix.title)),
     h('p', { class: 'card-sub' }, mix.subtitle));
+  prepareOnHover(el, mix.tracks[0]);
+  return el;
 }
 
 /* Search */
 
 function renderSearchStart(root) {
   root.append(h('div', { class: 'empty start' },
-    h('h1', {}, 'Search YouTube'),
-    h('p', {}, 'Type a song, artist or channel in the box above and press Enter.')));
+    h('h1', {}, tx('searchLabel')),
+    h('p', {}, tx('searchStartText'))));
 }
 
 $('#search-form').addEventListener('submit', (e) => {
@@ -556,18 +585,18 @@ function renderLyrics(root, view) {
   view.lineEls = [];
   view.track = null;
   if (!t) {
-    root.append(h('div', { class: 'empty' }, h('h1', {}, 'Lyrics'), h('p', {}, 'Play a song to see its lyrics here.')));
+    root.append(h('div', { class: 'empty' }, h('h1', {}, tx('lyrics')), h('p', {}, tx('lyricsNoTrack'))));
     return;
   }
   view.title = t.title;
   view.tracks = [t];
   applyTint(view);
-  const box = h('section', { class: 'lyrics', 'aria-label': `Lyrics for ${t.title}` });
+  const box = h('section', { class: 'lyrics', 'aria-label': tx('lyricsFor', { title: t.title }) });
   root.append(box);
   if (view.trackId !== t.id || !view.loaded) {
     view.trackId = t.id;
     view.loaded = false;
-    box.append(h('p', { class: 'sr-only', role: 'status' }, 'Loading lyrics'),
+    box.append(h('p', { class: 'sr-only', role: 'status' }, tx('loadingLyrics')),
       ...Array.from({ length: 7 }, () => h('div', { class: 'sk sk-line' })));
     fetchLyrics(t).then((lyrics) => {
       if (state.view !== view || current() !== t) return;
@@ -584,7 +613,7 @@ function renderLyrics(root, view) {
   }
   const lyrics = view.lyrics;
   if (lyrics?.error) {
-    box.append(errorBox("Couldn't load lyrics", lyrics.error, () => { view.loaded = false; render(); }));
+    box.append(errorBox(tx('lyricsError'), lyrics.error, () => { view.loaded = false; render(); }));
   } else if (lyrics?.synced?.length) {
     const lines = withBreaks(lyrics.synced);
     view.times = lines.map((l) => l.t);
@@ -592,7 +621,7 @@ function renderLyrics(root, view) {
       const seek = () => { audio.currentTime = l.t; userScrolledAt = 0; };
       if (l.line) return h('button', { type: 'button', class: 'lyric-line', onclick: seek }, l.line);
       const gap = (lines[i + 1]?.t ?? duration()) - l.t;
-      const el = h('button', { type: 'button', class: 'lyric-line lyric-break', 'aria-label': 'Instrumental', onclick: seek },
+      const el = h('button', { type: 'button', class: 'lyric-line lyric-break', 'aria-label': tx('instrumental'), onclick: seek },
         h('span', { class: 'notes', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')));
       el.style.setProperty('--gap', `${Math.max(gap, 1).toFixed(2)}s`);
       return el;
@@ -605,9 +634,9 @@ function renderLyrics(root, view) {
     // After render() restores its saved scroll position.
     requestAnimationFrame(() => { syncLyrics(true); startLyricsLoop(); });
   } else if (lyrics?.plain) {
-    box.append(h('p', { class: 'lyrics-note' }, "These lyrics aren't synced yet."), h('p', { class: 'lyrics-plain' }, lyrics.plain));
+    box.append(h('p', { class: 'lyrics-note' }, tx('lyricsUnsynced')), h('p', { class: 'lyrics-plain' }, lyrics.plain));
   } else {
-    box.append(h('p', { class: 'lyrics-note' }, "Lyrics aren't available for this song."));
+    box.append(h('p', { class: 'lyrics-note' }, tx('lyricsNone')));
   }
 }
 
@@ -703,8 +732,155 @@ $('#lyrics-btn').addEventListener('click', () => {
   }
 });
 
+/* Stats */
+
+const RANGES = ['day', 'week', 'month', 'year', 'all'];
+
+// Listening time as "12 hr 34 min"; the headline and every chart tooltip use it.
+function listenTime(seconds) {
+  const s = Math.round(seconds);
+  const hours = Math.floor(s / 3600);
+  const mins = Math.floor((s % 3600) / 60);
+  if (hours) return tx('lengthHM', { h: hours, m: mins });
+  return mins ? tx('lengthM', { m: mins }) : tx('lengthS', { s });
+}
+
+function openStats(range = 'week') {
+  go({ type: 'stats', range, title: tx('stats'), load: () => api(`/stats?range=${range}`) });
+}
+
+// by_day dates are YYYY-MM-DD, or YYYY-MM for the year and all-time ranges.
+function dayLabel(key, long = false) {
+  const monthly = key.length === 7;
+  const date = new Date(`${monthly ? `${key}-01` : key}T00:00:00`);
+  const opts = monthly ? { month: long ? 'long' : 'short', year: 'numeric' } : { day: 'numeric', month: long ? 'long' : 'short' };
+  return new Intl.DateTimeFormat(lang(), opts).format(date);
+}
+
+// Single-series bar chart: bars carry a hover tooltip; a visually hidden table gives screen readers the numbers.
+function barChart(title, points, colHead) {
+  const max = Math.max(...points.map((p) => p.value), 1);
+  return h('figure', { class: 'chart' },
+    h('figcaption', { class: 'chart-title' }, title),
+    h('div', { class: 'bars', 'aria-hidden': 'true' }, points.map((p) => {
+      const bar = h('span', { class: 'bar', 'data-tip': `${p.long}: ${listenTime(p.value)}` });
+      bar.style.setProperty('--v', String(p.value / max));
+      return h('span', { class: 'bar-slot' }, bar, h('span', { class: 'bar-label' }, p.short));
+    })),
+    h('table', { class: 'sr-only' },
+      h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, colHead), h('th', { scope: 'col' }, tx('timeListened')))),
+      h('tbody', {}, points.map((p) => h('tr', {}, h('th', { scope: 'row' }, p.long), h('td', {}, listenTime(p.value)))))));
+}
+
+function statCard(label, value) {
+  return h('div', { class: 'stat-card' }, h('span', { class: 'stat-value' }, value), h('span', { class: 'stat-label' }, label));
+}
+
+function renderStats(root, view) {
+  $('#main').style.setProperty('--tint', 'color-mix(in srgb, var(--accent-dark) 40%, #000)');
+  const tabs = h('div', { class: 'range-tabs', role: 'tablist', 'aria-label': tx('stats') }, RANGES.map((r) => h('button', {
+    type: 'button', role: 'tab', class: 'tab', 'aria-selected': String(r === view.range), tabindex: r === view.range ? '0' : '-1',
+    onclick: () => { if (r !== view.range) openStats(r); },
+    onkeydown: (e) => {
+      const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+      if (!step) return;
+      openStats(RANGES[(RANGES.indexOf(view.range) + step + RANGES.length) % RANGES.length]);
+      $('.range-tabs [aria-selected="true"]')?.focus();
+    },
+  }, tx(`range${r[0].toUpperCase()}${r.slice(1)}`))));
+  root.append(h('section', { class: 'hero' }, h('h1', { class: 'greeting' }, tx('stats')), tabs));
+
+  const data = view.tracks;
+  if (view.error) {
+    root.append(errorBox(tx('statsError'), view.error, () => runLoad(view)));
+    return;
+  }
+  if (!data) {
+    root.append(h('p', { class: 'sr-only', role: 'status' }, tx('loading')),
+      h('div', { class: 'stat-cards' }, Array.from({ length: 5 }, () => h('div', { class: 'stat-card sk' }))));
+    return;
+  }
+  if (!data.total_seconds) {
+    root.append(h('div', { class: 'empty' }, h('p', {}, tx('statsEmpty'))));
+    return;
+  }
+
+  root.append(
+    h('p', { class: 'stats-headline' }, tx('listenedFor', { time: listenTime(data.total_seconds) })),
+    h('p', { class: 'stats-sub' }, tx('minutesTotal', { n: Math.round(data.total_seconds / 60).toLocaleString(lang()) })),
+    h('div', { class: 'stat-cards' },
+      statCard(tx('songsPlayed'), data.tracks_played.toLocaleString(lang())),
+      statCard(tx('differentSongs'), data.distinct_tracks.toLocaleString(lang())),
+      statCard(tx('artists'), data.distinct_artists.toLocaleString(lang())),
+      statCard(tx('currentStreak'), tx('days', { n: data.streak_days })),
+      statCard(tx('longestStreak'), tx('days', { n: data.longest_streak_days }))));
+
+  const monthly = data.by_day[0]?.date.length === 7;
+  const charts = h('div', { class: 'charts' });
+  if (data.by_day.length > 1) {
+    charts.append(barChart(tx(monthly ? 'byMonthTitle' : 'byDayTitle'),
+      // About seven axis labels whatever the range, so they never collide.
+      data.by_day.map((d, i, all) => ({ value: d.seconds, short: i % Math.ceil(all.length / 7) === 0 ? dayLabel(d.date) : '', long: dayLabel(d.date, true) })), tx('colDate')));
+  }
+  charts.append(barChart(tx('byHourTitle'),
+    data.by_hour.map((v, hour) => ({ value: v, short: hour % 6 === 0 ? `${hour}:00` : '', long: `${hour}:00` })), tx('colHour')));
+  root.append(charts);
+
+  if (data.top_tracks.length) {
+    const tracksView = {
+      type: 'list', kind: 'Stats', title: tx('topTracks'), tracks: data.top_tracks.map((x) => x.track),
+      extra: { head: tx('timeListened'), values: data.top_tracks.map((x) => listenTime(x.seconds)) },
+    };
+    root.append(h('section', { class: 'section' }, h('div', { class: 'section-head' }, h('h2', {}, tx('topTracks'))), trackTable(tracksView)));
+  }
+  if (data.top_artists.length) {
+    root.append(h('section', { class: 'section' }, h('div', { class: 'section-head' }, h('h2', {}, tx('topArtists'))),
+      h('ol', { class: 'artist-list' }, data.top_artists.map((a, i) => {
+        const pic = data.top_tracks.find((x) => x.track.channel_id === a.channel_id)?.track;
+        return h('li', {}, h('button', {
+          type: 'button', class: 'artist-row',
+          onclick: () => openChannel({ channel: a.name, channel_id: a.channel_id }),
+        },
+        h('span', { class: 'artist-rank' }, String(i + 1)),
+        pic ? cover([pic]) : h('div', { class: 'cover' }, h('span', { class: 'initial' }, a.name.charAt(0).toUpperCase())),
+        h('span', { class: 'tt' }, h('span', { class: 'tt-title' }, a.name), h('span', { class: 'tt-sub' }, tx('plays', { n: a.plays }))),
+        h('span', { class: 'artist-time' }, listenTime(a.seconds))));
+      }))));
+  }
+}
+
+/* Listen reporting: time actually heard per track, for the stats page */
+
+const listen = { track: null, startedAt: 0, heard: 0, since: null };
+
+function listenPause() {
+  if (listen.since !== null) listen.heard += (performance.now() - listen.since) / 1000;
+  listen.since = null;
+}
+
+function flushListen() {
+  listenPause();
+  const { track, startedAt, heard } = listen;
+  listen.track = null;
+  if (!track || heard < 1) return;
+  // keepalive lets the request finish when this runs from pagehide during shutdown; stats are best-effort.
+  fetch(`${server()}/listens`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ track, started_at: startedAt, seconds: Math.round(heard) }),
+    keepalive: true,
+  }).catch(() => {});
+}
+
+function listenStart(t) {
+  flushListen();
+  Object.assign(listen, { track: t, startedAt: Math.floor(Date.now() / 1000), heard: 0, since: null });
+}
+
+addEventListener('pagehide', flushListen);
+
 function openRecent() {
-  go({ type: 'list', kind: 'Recent', title: 'Recently played', load: () => api('/history') });
+  go({ type: 'list', kind: 'Recent', title: tx('recentlyPlayed'), load: () => api('/history') });
 }
 
 // Keeps an open "Recently played" page current without flashing the loading state.
@@ -715,19 +891,18 @@ function refreshRecent() {
     if (state.view !== view) return;
     view.tracks = tracks;
     render();
-  }, (e) => toast(`Couldn't refresh Recently played: ${e.message}`, 'error'));
+  }, (e) => toast(tx('recentRefreshError', { msg: e.message }), 'error'));
 }
 
-const KIND_LABEL = { Search: 'Search results', Channel: 'Channel', Mix: 'Mix', Playlist: 'Playlist', Recent: 'History' };
 
 function renderList(root, view) {
   const tracks = view.tracks;
-  let meta = 'Loading';
+  let meta = tx('loading');
   if (tracks) meta = tracks.length && view.kind !== 'Recent' ? `${songs(tracks.length)} · ${length(tracks)}` : songs(tracks.length);
   const head = h('header', { class: 'list-head' },
     tracks ? cover(tracks, view.kind === 'Playlist' ? view.title : null) : h('div', { class: 'cover sk' }),
     h('div', { class: 'list-info' },
-      h('p', { class: 'list-type' }, KIND_LABEL[view.kind]),
+      h('p', { class: 'list-type' }, tx(`kind${view.kind}`)),
       h('h1', { class: 'list-title', title: view.title }, view.title),
       view.subtitle && h('p', { class: 'list-sub' }, view.subtitle),
       h('p', { class: 'list-meta' }, meta)));
@@ -735,30 +910,30 @@ function renderList(root, view) {
   applyTint(view);
 
   if (view.error) {
-    root.append(errorBox(view.kind === 'Search' ? 'Search failed' : "Couldn't load these songs", view.error, view.load && (() => runLoad(view))));
+    root.append(errorBox(view.kind === 'Search' ? tx('searchFailed') : tx('listError'), view.error, view.load && (() => runLoad(view))));
     return;
   }
   if (!tracks) {
     root.append(h('div', { class: 'list-actions' }),
-      h('p', { class: 'sr-only', role: 'status' }, view.kind === 'Search' ? 'Searching' : 'Loading songs'),
+      h('p', { class: 'sr-only', role: 'status' }, view.kind === 'Search' ? tx('searching') : tx('loadingSongs')),
       h('div', { class: 'sk-rows' }, Array.from({ length: 8 }, () => h('div', { class: 'sk-row' },
         h('div', { class: 'sk sk-thumb' }), h('div', { class: 'sk-col' }, h('div', { class: 'sk sk-line' }), h('div', { class: 'sk sk-line short' }))))));
     return;
   }
   if (!tracks.length) {
     const text = {
-      Search: `No results for "${view.title}". Try different words.`,
-      Channel: 'This channel has no videos to play.',
-      Playlist: 'This playlist is empty. Add songs with the More options button on any song.',
-      Mix: 'This mix has no songs.',
-      Recent: 'Songs you play will show up here.',
+      Search: tx('emptySearch', { q: view.title }),
+      Channel: tx('emptyChannel'),
+      Playlist: tx('emptyPlaylist'),
+      Mix: tx('emptyMix'),
+      Recent: tx('emptyRecent'),
     }[view.kind];
     root.append(h('div', { class: 'list-actions' }), h('div', { class: 'empty' }, h('p', {}, text)));
     return;
   }
   root.append(
     h('div', { class: 'list-actions' },
-      h('button', { type: 'button', class: 'big-play', 'aria-label': `Play ${view.title}`, onclick: () => playFromView(view, 0) }, icon('play'))),
+      h('button', { type: 'button', class: 'big-play', 'aria-label': tx('playItem', { title: view.title }), onclick: () => playFromView(view, 0) }, icon('play'))),
     trackTable(view));
 }
 
@@ -766,32 +941,36 @@ function trackTable(view) {
   return h('table', { class: 'tracks' },
     h('thead', {}, h('tr', {},
       h('th', { class: 'num', scope: 'col' }, '#'),
-      h('th', { scope: 'col' }, 'Title'),
-      h('th', { class: 'ch', scope: 'col' }, 'Channel'),
-      h('th', { class: 'dur', scope: 'col' }, h('span', { class: 'sr-only' }, 'Duration'), h('span', { class: 'dur-head' }, icon('clock'))))),
+      h('th', { scope: 'col' }, tx('colTitle')),
+      h('th', { class: 'ch', scope: 'col' }, tx('colChannel')),
+      view.extra && h('th', { class: 'extra', scope: 'col' }, view.extra.head),
+      h('th', { class: 'dur', scope: 'col' }, h('span', { class: 'sr-only' }, tx('colDuration')), h('span', { class: 'dur-head' }, icon('clock'))))),
     h('tbody', {}, view.tracks.map((t, i) => trackRow(view, t, i))));
 }
 
 function trackRow(view, track, index) {
   const play = () => playFromView(view, index);
   const more = h('button', {
-    type: 'button', class: 'icon-btn row-more', 'aria-label': `More options for ${track.title}`, 'aria-haspopup': 'menu', 'aria-expanded': 'false',
+    type: 'button', class: 'icon-btn row-more', 'aria-label': tx('moreOptions', { title: track.title }), 'aria-haspopup': 'menu', 'aria-expanded': 'false',
     onclick: (e) => { e.stopPropagation(); trackMenu(more, view, track, index); },
   }, icon('more'));
   const row = h('tr', { class: 'row', tabindex: '0', 'data-id': track.id },
     h('td', { class: 'num' }, h('span', { class: 'num-cell' },
       h('span', { class: 'idx' }, String(index + 1)),
       h('span', { class: 'eq', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')),
-      h('button', { type: 'button', class: 'row-play', tabindex: '-1', 'aria-label': `Play ${track.title}`, onclick: (e) => { e.stopPropagation(); play(); } }, icon('play')))),
+      h('button', { type: 'button', class: 'row-play', tabindex: '-1', 'aria-label': tx('playItem', { title: track.title }), onclick: (e) => { e.stopPropagation(); play(); } }, icon('play')))),
     h('td', {}, h('div', { class: 'title-cell' }, img(track.id),
       h('div', { class: 'tt' }, h('span', { class: 'tt-title', title: track.title }, track.title), h('span', { class: 'tt-sub' }, track.channel)))),
     h('td', { class: 'ch' }, h('button', { type: 'button', class: 'ch-link', tabindex: '-1', onclick: (e) => { e.stopPropagation(); openChannel(track); } }, track.channel)),
+    view.extra && h('td', { class: 'extra' }, view.extra.values[index]),
     h('td', { class: 'dur' }, h('span', { class: 'dur-cell' }, clock(track.duration), more)));
   row.addEventListener('click', () => {
     document.querySelectorAll('tr.row.selected').forEach((r) => r.classList.remove('selected'));
     row.classList.add('selected');
   });
   row.addEventListener('dblclick', play);
+  prepareOnHover(row, track);
+  row.addEventListener('focus', () => prepare(track));
   row.addEventListener('keydown', (e) => {
     if (e.target !== row) return;
     if (e.key === 'Enter') play();
@@ -808,14 +987,14 @@ function trackRow(view, track, index) {
 }
 
 function trackMenu(trigger, view, track, index, pointer) {
-  const items = [h('p', { class: 'menu-label', role: 'presentation' }, 'Add to playlist')];
+  const items = [h('p', { class: 'menu-label', role: 'presentation' }, tx('addToPlaylist'))];
   if (state.playlists?.length) {
     for (const p of state.playlists) items.push(menuItem(p.name, 'plus', () => addToPlaylist(p, track)));
   } else {
-    items.push(h('p', { class: 'menu-note', role: 'presentation' }, 'No playlists yet. Create one with + in Your Library.'));
+    items.push(h('p', { class: 'menu-note', role: 'presentation' }, tx('noPlaylists')));
   }
-  items.push(h('div', { class: 'menu-sep', role: 'separator' }), menuItem('Go to channel', 'person', () => openChannel(track)));
-  if (view.kind === 'Playlist') items.push(menuItem('Remove from this playlist', 'minus', () => removeFromPlaylist(view, index), 'danger'));
+  items.push(h('div', { class: 'menu-sep', role: 'separator' }), menuItem(tx('goToChannel'), 'person', () => openChannel(track)));
+  if (view.kind === 'Playlist') items.push(menuItem(tx('removeFromPlaylist'), 'minus', () => removeFromPlaylist(view, index), 'danger'));
   openMenu(trigger, items, pointer);
 }
 
@@ -844,10 +1023,10 @@ async function refreshPlaylist(p) {
 async function addToPlaylist(p, track) {
   try {
     await api(`/playlists/${p.id}/tracks`, { method: 'POST', body: track });
-    toast(`Added to ${p.name}`);
+    toast(tx('addedTo', { name: p.name }));
     await refreshPlaylist(p);
   } catch (e) {
-    toast(`Couldn't add to ${p.name}: ${e.message}`, 'error');
+    toast(tx('addError', { name: p.name, msg: e.message }), 'error');
   }
 }
 
@@ -855,12 +1034,12 @@ async function removeFromPlaylist(view, index) {
   const p = state.playlists.find((x) => x.id === view.playlistId);
   try {
     await api(`/playlists/${p.id}/tracks/${index}`, { method: 'DELETE' });
-    toast(`Removed from ${p.name}`);
+    toast(tx('removedFrom', { name: p.name }));
     await refreshPlaylist(p);
     const rows = document.querySelectorAll('tr.row');
     (rows[Math.min(index, rows.length - 1)] || $('#nav-home')).focus();
   } catch (e) {
-    toast(`Couldn't remove the song: ${e.message}`, 'error');
+    toast(tx('removeError', { msg: e.message }), 'error');
   }
 }
 
@@ -868,8 +1047,8 @@ function renderPlaylists() {
   const list = $('#playlists');
   if (list.querySelector('.pl-rename')) return;
   if (state.playlistsError && !state.playlists) {
-    list.replaceChildren(h('li', { class: 'lib-empty' }, h('strong', {}, "Couldn't load playlists"), state.playlistsError,
-      h('button', { type: 'button', class: 'btn-ghost lib-retry', onclick: loadPlaylists }, 'Try again')));
+    list.replaceChildren(h('li', { class: 'lib-empty' }, h('strong', {}, tx('playlistsError')), state.playlistsError,
+      h('button', { type: 'button', class: 'btn-ghost lib-retry', onclick: loadPlaylists }, tx('tryAgain'))));
     return;
   }
   if (!state.playlists) {
@@ -877,7 +1056,7 @@ function renderPlaylists() {
     return;
   }
   if (!state.playlists.length) {
-    list.replaceChildren(h('li', { class: 'lib-empty' }, h('strong', {}, 'Create your first playlist'), 'Press + above, name it, then add songs from any list.'));
+    list.replaceChildren(h('li', { class: 'lib-empty' }, h('strong', {}, tx('firstPlaylistTitle')), tx('firstPlaylistText')));
     return;
   }
   list.replaceChildren(...state.playlists.map(playlistRow));
@@ -886,13 +1065,13 @@ function renderPlaylists() {
 function playlistRow(p) {
   const active = state.view?.playlistId === p.id;
   const more = h('button', {
-    type: 'button', class: 'icon-btn pl-more', 'aria-label': `Options for ${p.name}`, 'aria-haspopup': 'menu', 'aria-expanded': 'false',
+    type: 'button', class: 'icon-btn pl-more', 'aria-label': tx('playlistOptions', { name: p.name }), 'aria-haspopup': 'menu', 'aria-expanded': 'false',
     onclick: () => playlistMenu(more, p),
   }, icon('more'));
   const row = h('li', { class: `pl-row${active ? ' active' : ''}` },
     h('button', { type: 'button', class: 'pl-open', 'aria-label': p.name, title: p.name, 'aria-current': active ? 'page' : null, onclick: () => openPlaylist(p) },
       cover(p.tracks, p.name),
-      h('span', { class: 'pl-text', 'aria-hidden': 'true' }, h('span', { class: 'pl-name' }, p.name), h('span', { class: 'pl-meta' }, `Playlist · ${songs(p.tracks.length)}`))),
+      h('span', { class: 'pl-text', 'aria-hidden': 'true' }, h('span', { class: 'pl-name' }, p.name), h('span', { class: 'pl-meta' }, tx('playlistMeta', { songs: songs(p.tracks.length) })))),
     more);
   row.addEventListener('contextmenu', (e) => { e.preventDefault(); playlistMenu(more, p, e); });
   return row;
@@ -900,15 +1079,15 @@ function playlistRow(p) {
 
 function playlistMenu(trigger, p, pointer) {
   openMenu(trigger, [
-    menuItem('Rename', 'edit', () => startRename(p)),
-    menuItem('Delete', 'trash', () => deletePlaylist(p), 'danger'),
+    menuItem(tx('rename'), 'edit', () => startRename(p)),
+    menuItem(tx('delete'), 'trash', () => deletePlaylist(p), 'danger'),
   ], pointer);
 }
 
 function startRename(p) {
   const row = [...$('#playlists').children].find((li) => li.querySelector('.pl-open')?.getAttribute('aria-label') === p.name);
   if (!row) return;
-  const input = h('input', { class: 'pl-rename', value: p.name, maxlength: '100', 'aria-label': `New name for ${p.name}` });
+  const input = h('input', { class: 'pl-rename', value: p.name, maxlength: '100', 'aria-label': tx('newNameFor', { name: p.name }) });
   let done = false;
   const finish = async (save) => {
     if (done) return;
@@ -921,7 +1100,7 @@ function startRename(p) {
         p.name = name;
         if (state.view.playlistId === p.id) state.view.title = name;
       } catch (e) {
-        toast(`Couldn't rename the playlist: ${e.message}`, 'error');
+        toast(tx('renameError', { msg: e.message }), 'error');
       }
     }
     render();
@@ -938,16 +1117,16 @@ function startRename(p) {
 }
 
 async function deletePlaylist(p) {
-  const ok = await confirmDialog('Delete playlist?', `"${p.name}" and its ${songs(p.tracks.length)} will be removed from your library.`, 'Delete');
+  const ok = await confirmDialog(tx('deleteTitle'), tx('deleteText', { name: p.name, songs: songs(p.tracks.length) }), tx('delete'));
   if (!ok) return;
   try {
     await api(`/playlists/${p.id}`, { method: 'DELETE' });
     state.playlists = state.playlists.filter((x) => x.id !== p.id);
-    toast(`Deleted ${p.name}`);
+    toast(tx('deleted', { name: p.name }));
     if (state.view.playlistId === p.id) go({ type: 'home' });
     else renderPlaylists();
   } catch (e) {
-    toast(`Couldn't delete the playlist: ${e.message}`, 'error');
+    toast(tx('deleteError', { msg: e.message }), 'error');
   }
 }
 
@@ -982,7 +1161,7 @@ createForm.addEventListener('submit', async (e) => {
     createForm.hidden = true;
     openPlaylist(created);
   } catch (err) {
-    toast(`Couldn't create the playlist: ${err.message}`, 'error');
+    toast(tx('createError', { msg: err.message }), 'error');
   }
   createInput.disabled = false;
 });
@@ -1043,7 +1222,7 @@ function playList(tracks, start, label) {
 
 // A search result plays alone and pulls similar songs in behind it, instead of queueing the other results.
 function playRadio(track) {
-  const label = `${track.title} Radio`;
+  const label = tx('radioLabel', { title: track.title });
   startQueue([track], 0, label);
   loadRadio(track, label, true);
   startCurrent(300);
@@ -1081,11 +1260,11 @@ function loadRadio(seed, label, isContext) {
     (tracks) => {
       if (session !== player.session) return 0;
       const added = appendTracks(tracks, label, isContext && player.shuffle);
-      if (!added) toast(`No more songs like "${seed.title}" to play.`);
+      if (!added) toast(tx('noMoreLike', { title: seed.title }));
       return added;
     },
     (e) => {
-      if (session === player.session) toast(`Couldn't load songs like "${seed.title}": ${e.message}`, 'error');
+      if (session === player.session) toast(tx('radioError', { title: seed.title, msg: e.message }), 'error');
       return 0;
     },
   ).finally(() => {
@@ -1102,7 +1281,7 @@ function prefetchRadio() {
   if (!autoplayOn() || player.repeat !== 'off' || player.radio) return;
   if (player.order.length - player.pos - 1 > 1) return;
   const last = player.queue[player.order[player.order.length - 1]];
-  loadRadio(last, `${last.title} Radio`, false);
+  loadRadio(last, tx('radioLabel', { title: last.title }), false);
 }
 
 function nextPos() {
@@ -1155,6 +1334,7 @@ function startCurrent(fadeMs = 0) {
   const t = current();
   if (!t) return;
   player.played.add(t.id);
+  listenStart(t);
   player.reported = false;
   player.started = false;
   finishFade();
@@ -1203,7 +1383,7 @@ function next(mode = 'user') {
   else if (player.repeat !== 'off') player.pos = 0;
   else {
     const seed = current();
-    const pending = player.radio || (autoplayOn() && loadRadio(seed, `${seed.title} Radio`, false));
+    const pending = player.radio || (autoplayOn() && loadRadio(seed, tx('radioLabel', { title: seed.title }), false));
     if (pending && !player.waiting) {
       const session = player.session;
       player.waiting = true;
@@ -1261,7 +1441,7 @@ function updatePlayButton() {
   const loading = btn.classList.contains('loading');
   btn.disabled = !current();
   setIcon(btn.firstElementChild, loading ? 'loading' : audio.paused ? 'play' : 'pause');
-  btn.setAttribute('aria-label', loading ? 'Loading' : audio.paused ? 'Play' : 'Pause');
+  btn.setAttribute('aria-label', tx(loading ? 'loading' : audio.paused ? 'play' : 'pause'));
   for (const id of ['prev', 'next', 'seek']) $(`#${id}`).disabled = !current();
 }
 
@@ -1280,7 +1460,7 @@ function renderNow() {
   const t = current();
   const now = $('#now');
   if (!t) {
-    now.replaceChildren(h('p', { class: 'now-idle' }, 'Pick a song to start listening.'));
+    now.replaceChildren(h('p', { class: 'now-idle' }, tx('pickSong')));
     return;
   }
   now.replaceChildren(img(t.id, true),
@@ -1305,7 +1485,7 @@ function updateProgress() {
   if (!player.seeking) seek.value = String(Math.floor(audio.currentTime));
   $('#elapsed').textContent = clock(player.seeking ? Number(seek.value) : audio.currentTime);
   $('#total').textContent = clock(total);
-  seek.setAttribute('aria-valuetext', `${clock(seek.value)} of ${clock(total)}`);
+  seek.setAttribute('aria-valuetext', tx('timeOf', { a: clock(seek.value), b: clock(total) }));
   fill(seek);
 }
 
@@ -1314,6 +1494,10 @@ function onActive(type, handler) {
   for (const deck of decks) deck.addEventListener(type, (e) => { if (e.target === audio) handler(e); });
 }
 
+// Only time spent audibly playing counts; pauses, buffering and seeks stop the clock.
+onActive('playing', () => { if (listen.track && listen.since === null) listen.since = performance.now(); });
+for (const ev of ['pause', 'waiting', 'seeking', 'ended']) onActive(ev, listenPause);
+onActive('seeked', () => { if (listen.track && !audio.paused && listen.since === null) listen.since = performance.now(); });
 onActive('playing', () => {
   setLoading(false);
   player.failures = 0;
@@ -1342,10 +1526,10 @@ onActive('error', () => {
   player.failures += 1;
   if (player.failures >= 3) {
     setLoading(false);
-    toast(`Couldn't play "${t.title}". Stopped after 3 songs failed in a row; check that the server is running.`, 'error');
+    toast(tx('playFailedStop', { title: t.title }), 'error');
     return;
   }
-  toast(`Couldn't play "${t.title}". Skipping to the next song.`, 'error');
+  toast(tx('playFailedSkip', { title: t.title }), 'error');
   next('skip');
 });
 
@@ -1366,14 +1550,20 @@ $('#shuffle').addEventListener('click', () => {
 });
 
 const REPEAT_NEXT = { off: 'all', all: 'one', one: 'off' };
-$('#repeat').addEventListener('click', () => {
-  player.repeat = REPEAT_NEXT[player.repeat];
+const REPEAT_KEY = { off: 'Off', all: 'All', one: 'One' };
+
+function updateRepeatButton() {
   const btn = $('#repeat');
-  btn.setAttribute('aria-label', `Repeat: ${player.repeat}`);
-  btn.title = { off: 'Repeat is off', all: 'Repeating the queue', one: 'Repeating this song' }[player.repeat];
+  btn.setAttribute('aria-label', tx(`repeat${REPEAT_KEY[player.repeat]}`));
+  btn.title = tx(`repeat${REPEAT_KEY[player.repeat]}Title`);
   btn.classList.toggle('on', player.repeat !== 'off');
   btn.querySelector('.badge')?.remove();
   if (player.repeat === 'one') btn.append(h('span', { class: 'badge', 'aria-hidden': 'true' }, '1'));
+}
+
+$('#repeat').addEventListener('click', () => {
+  player.repeat = REPEAT_NEXT[player.repeat];
+  updateRepeatButton();
   retargetPreload();
   renderQueue();
 });
@@ -1400,7 +1590,7 @@ function setVolume(v) {
   fill(volume);
   const silent = v === 0;
   setIcon($('#mute').firstElementChild, silent ? 'muted' : 'volume');
-  $('#mute').setAttribute('aria-label', silent ? 'Unmute' : 'Mute');
+  $('#mute').setAttribute('aria-label', tx(silent ? 'unmute' : 'mute'));
 }
 
 volume.addEventListener('input', () => {
@@ -1416,26 +1606,26 @@ function renderQueue() {
   if ($('#queue').hidden) return;
   const body = $('#queue-body');
   if (!current()) {
-    body.replaceChildren(h('p', { class: 'q-empty' }, 'The queue is empty. Play a song or a list to fill it.'));
+    body.replaceChildren(h('p', { class: 'q-empty' }, tx('queueEmpty')));
     return;
   }
   const from = player.labels[player.order[player.pos]];
-  const parts = [h('h3', {}, 'Now playing'), queueItem(player.pos)];
+  const parts = [h('h3', {}, tx('nowPlaying')), queueItem(player.pos)];
   // The "Next from" heading below already names the source while more songs from it are queued.
-  if (player.labels[player.order[player.pos + 1]] !== from) parts.push(h('p', { class: 'q-from' }, `Playing from: ${from}`));
+  if (player.labels[player.order[player.pos + 1]] !== from) parts.push(h('p', { class: 'q-from' }, tx('playingFrom', { from })));
   let group = null;
   player.order.slice(player.pos + 1).forEach((index, k) => {
     if (player.labels[index] !== group) {
       group = player.labels[index];
-      parts.push(h('h3', {}, `Next from: ${group}`));
+      parts.push(h('h3', {}, tx('nextFrom', { from: group })));
     }
     parts.push(queueItem(player.pos + 1 + k));
   });
   if (player.radio) {
-    parts.push(h('p', { class: 'q-empty', role: 'status' }, 'Finding similar songs…'));
+    parts.push(h('p', { class: 'q-empty', role: 'status' }, tx('findingSimilar')));
   } else if (group === null) {
-    const endNote = player.repeat === 'off' ? 'Nothing after this song.' : 'The queue starts over after this song.';
-    parts.push(h('h3', {}, 'Next up'), h('p', { class: 'q-empty' }, endNote));
+    const endNote = tx(player.repeat === 'off' ? 'nothingAfter' : 'queueRestarts');
+    parts.push(h('h3', {}, tx('nextUp')), h('p', { class: 'q-empty' }, endNote));
   }
   body.replaceChildren(...parts);
 }
@@ -1445,7 +1635,7 @@ function queueItem(pos) {
   const isCurrent = pos === player.pos;
   return h('button', {
     type: 'button', class: `q-item${isCurrent ? ' current' : ''}`, 'aria-current': isCurrent ? 'true' : null,
-    'aria-label': `${isCurrent ? 'Now playing' : 'Play'} ${t.title} by ${t.channel}`,
+    'aria-label': tx(isCurrent ? 'nowPlayingBy' : 'playBy', { title: t.title, channel: t.channel }),
     onclick: () => { if (!isCurrent) { player.pos = pos; startCurrent(300); } },
   }, img(t.id), h('span', { class: 'tt' }, h('span', { class: 'tt-title' }, t.title), h('span', { class: 'tt-sub' }, t.channel)));
 }
@@ -1478,16 +1668,16 @@ async function loadRecentPanel() {
   try {
     tracks = await api('/history');
   } catch (e) {
-    body.replaceChildren(h('p', { class: 'q-empty', role: 'alert' }, `Couldn't load Recently played: ${e.message}`));
+    body.replaceChildren(h('p', { class: 'q-empty', role: 'alert' }, tx('recentLoadError', { msg: e.message })));
     return;
   }
   if (!tracks.length) {
-    body.replaceChildren(h('p', { class: 'q-empty' }, 'Songs you play will show up here.'));
+    body.replaceChildren(h('p', { class: 'q-empty' }, tx('emptyRecent')));
     return;
   }
   body.replaceChildren(...tracks.map((t, i) => h('button', {
-    type: 'button', class: 'q-item', 'data-id': t.id, 'aria-label': `Play ${t.title} by ${t.channel}`,
-    onclick: () => playList(tracks, i, 'Recently played'),
+    type: 'button', class: 'q-item', 'data-id': t.id, 'aria-label': tx('playBy', { title: t.title, channel: t.channel }),
+    onclick: () => playList(tracks, i, tx('recentlyPlayed')),
   }, img(t.id), h('span', { class: 'tt' }, h('span', { class: 'tt-title' }, t.title), h('span', { class: 'tt-sub' }, t.channel)))));
   markPlaying();
 }
@@ -1549,14 +1739,15 @@ const invoke = window.__TAURI__?.core?.invoke;
 const discordOn = () => localStorage.getItem('discord') !== 'off';
 // An override from an older build would point presence at another app; the ID is fixed now.
 localStorage.removeItem('discordAppId');
-let discordState = 'waiting for a song';
+// A dictionary key while things are normal, or the raw error text from the Rust side.
+let discordState = 'discordWaiting';
 let presenceQueue = Promise.resolve();
 
 function showDiscordStatus() {
   let text;
-  if (!invoke) text = 'Discord status works in the desktop app only.';
-  else if (!discordOn()) text = 'Discord: off';
-  else text = `Discord: ${discordState}`;
+  if (!invoke) text = tx('discordDesktopOnly');
+  else if (!discordOn()) text = tx('discordOff');
+  else text = tx('discordStatus', { state: hasString(discordState) ? tx(discordState) : discordState });
   $('#discord-status').textContent = text;
 }
 
@@ -1578,7 +1769,7 @@ async function pushPresence() {
         startMs: Math.round(start),
         endMs: Math.round(start + duration() * 1000),
       });
-      discordState = 'connected';
+      discordState = 'discordConnected';
     } else {
       await invoke('discord_clear');
     }
@@ -1609,6 +1800,39 @@ function applyMotion() {
 systemReducedMotion.addEventListener('change', applyMotion);
 applyMotion();
 
+// Theme and accent apply as soon as they are picked; theme.js restores them before the next first paint.
+function setTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  localStorage.setItem('theme', theme);
+}
+
+function setAccent(accent) {
+  document.documentElement.dataset.accent = accent;
+  localStorage.setItem('accent', accent);
+  for (const swatch of document.querySelectorAll('.swatch')) {
+    const on = swatch.dataset.accent === accent;
+    swatch.setAttribute('aria-checked', String(on));
+    swatch.tabIndex = on ? 0 : -1;
+  }
+}
+
+$('#theme').addEventListener('change', () => setTheme($('#theme').value));
+$('#accent').addEventListener('click', (e) => {
+  const swatch = e.target.closest('.swatch');
+  if (swatch) setAccent(swatch.dataset.accent);
+});
+$('#accent').addEventListener('keydown', (e) => {
+  const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+  if (!step) return;
+  e.preventDefault();
+  const swatches = [...document.querySelectorAll('.swatch')];
+  const at = swatches.findIndex((sw) => sw.dataset.accent === document.documentElement.dataset.accent);
+  const next = swatches[(at + step + swatches.length) % swatches.length];
+  setAccent(next.dataset.accent);
+  next.focus();
+});
+setAccent(document.documentElement.dataset.accent);
+
 $('#nav-back').addEventListener('click', () => {
   if (viewHistory.index > 0) go(viewHistory.stack[--viewHistory.index], true);
 });
@@ -1617,13 +1841,15 @@ $('#nav-forward').addEventListener('click', () => {
 });
 
 const appWindow = window.__TAURI__?.window?.getCurrentWindow();
+
+async function syncMaximized() {
+  const max = await appWindow.isMaximized();
+  setIcon($('#win-max').firstElementChild, max ? 'win-restore' : 'win-max');
+  $('#win-max').setAttribute('aria-label', tx(max ? 'restore' : 'maximize'));
+}
+
 if (appWindow) {
   $('#window-controls').hidden = false;
-  const syncMaximized = async () => {
-    const max = await appWindow.isMaximized();
-    setIcon($('#win-max').firstElementChild, max ? 'win-restore' : 'win-max');
-    $('#win-max').setAttribute('aria-label', max ? 'Restore' : 'Maximize');
-  };
   $('#win-min').addEventListener('click', () => appWindow.minimize());
   $('#win-max').addEventListener('click', () => appWindow.toggleMaximize());
   $('#win-close').addEventListener('click', () => appWindow.close());
@@ -1631,17 +1857,77 @@ if (appWindow) {
   syncMaximized();
 }
 
+/* Language */
+
+// Fills static markup from data-i18n attributes and redraws everything built in JS, so a switch needs no reload.
+function applyLanguage() {
+  document.documentElement.lang = lang();
+  for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = tx(el.dataset.i18n);
+  for (const el of document.querySelectorAll('[data-i18n-aria]')) el.setAttribute('aria-label', tx(el.dataset.i18nAria));
+  for (const el of document.querySelectorAll('[data-i18n-placeholder]')) el.placeholder = tx(el.dataset.i18nPlaceholder);
+  for (const el of document.querySelectorAll('[data-i18n-title]')) el.title = tx(el.dataset.i18nTitle);
+  updatePlayButton();
+  updateRepeatButton();
+  setVolume(userVolume);
+  showCrossfade();
+  showDiscordStatus();
+  applySidebar();
+  if (appWindow) syncMaximized();
+  renderNow();
+  renderQueue();
+  renderPlaylists();
+  if (panelShows('recent')) loadRecentPanel();
+  if (state.view) render();
+}
+
+$('#lang').addEventListener('change', () => {
+  localStorage.setItem('lang', $('#lang').value);
+  applyLanguage();
+});
+
 /* Start */
 
 document.querySelectorAll('[data-icon]').forEach((el) => setIcon(el, el.dataset.icon));
 $('#nav-home').addEventListener('click', () => go({ type: 'home' }));
 $('#nav-recent').addEventListener('click', openRecent);
-$('#nav-search').addEventListener('click', () => {
-  go(state.lastSearch || { type: 'search' });
-  $('#search-input').focus();
+$('#nav-stats').addEventListener('click', () => openStats());
+
+/* Sidebar collapse */
+
+const narrow = matchMedia('(max-width: 900px)');
+
+// Below 900px the sidebar is always the icon rail, so the toggle only exists above that width.
+function applySidebar() {
+  const collapsed = localStorage.getItem('sidebar') === 'collapsed';
+  const rail = collapsed || narrow.matches;
+  $('#app').classList.toggle('rail', rail);
+  const toggle = $('#sidebar-toggle');
+  toggle.disabled = narrow.matches;
+  toggle.setAttribute('aria-expanded', String(!rail));
+  toggle.title = tx(rail ? 'expandLibrary' : 'collapseLibrary');
+}
+
+function toggleSidebar() {
+  if (narrow.matches) return;
+  const collapsed = localStorage.getItem('sidebar') === 'collapsed';
+  localStorage.setItem('sidebar', collapsed ? 'expanded' : 'collapsed');
+  applySidebar();
+}
+
+$('#sidebar-toggle').addEventListener('click', toggleSidebar);
+narrow.addEventListener('change', applySidebar);
+document.addEventListener('keydown', (e) => {
+  if (!e.ctrlKey || e.altKey || e.metaKey || e.key.toLowerCase() !== 'b') return;
+  if (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable]')) return;
+  e.preventDefault();
+  toggleSidebar();
 });
 
 setVolume(Number(localStorage.getItem('volume') ?? 1));
+// The saved sidebar width applies without the width animation on startup.
+$('#app').style.transition = 'none';
+applyLanguage();
+requestAnimationFrame(() => $('#app').style.removeProperty('transition'));
 renderNow();
 updatePlayButton();
 updateProgress();
