@@ -411,6 +411,18 @@
           "markdownDescription": "Enables the server_url command without any pre-configured scope."
         },
         {
+          "description": "Enables the set_close_to_tray command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-close-to-tray",
+          "markdownDescription": "Enables the set_close_to_tray command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the tray_set_tooltip command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-tray-set-tooltip",
+          "markdownDescription": "Enables the tray_set_tooltip command without any pre-configured scope."
+        },
+        {
           "description": "Denies the discord_clear command without any pre-configured scope.",
           "type": "string",
           "const": "deny-discord-clear",
@@ -433,6 +445,18 @@
           "type": "string",
           "const": "deny-server-url",
           "markdownDescription": "Denies the server_url command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_close_to_tray command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-close-to-tray",
+          "markdownDescription": "Denies the set_close_to_tray command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the tray_set_tooltip command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-tray-set-tooltip",
+          "markdownDescription": "Denies the tray_set_tooltip command without any pre-configured scope."
         },
         {
           "description": "Default core plugins set.\n#### This default permission set includes:\n\n- `core:path:default`\n- `core:event:default`\n- `core:window:default`\n- `core:webview:default`\n- `core:app:default`\n- `core:image:default`\n- `core:resources:default`\n- `core:menu:default`\n- `core:tray:default`",

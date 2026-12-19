@@ -3,13 +3,15 @@
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::time::Duration;
 
 use discord_rich_presence::activity::{Activity, ActivityType, Assets, Button, StatusDisplayType, Timestamps};
 use discord_rich_presence::{DiscordIpc, DiscordIpcClient};
 use serde_json::{Value, json};
-use tauri::{AppHandle, Emitter, Manager, Resource, State};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, Resource, State, WindowEvent};
 use tauri_plugin_shell::ShellExt;
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 
@@ -242,21 +244,150 @@ fn spawn_server(app: &AppHandle, port: u16, restarts: u32) -> Result<(), String>
     Ok(())
 }
 
+const TRAY: &str = "main";
+
+/// Whether the close button hides the window to the tray; the UI sends its stored setting at startup.
+struct CloseToTray(AtomicBool);
+
+impl Default for CloseToTray {
+    fn default() -> Self {
+        Self(AtomicBool::new(true))
+    }
+}
+
+#[tauri::command]
+fn set_close_to_tray(state: State<'_, CloseToTray>, enabled: bool) {
+    state.0.store(enabled, Ordering::Relaxed);
+}
+
+#[tauri::command]
+fn tray_set_tooltip(app: AppHandle, text: String) -> Result<(), String> {
+    let tray = app.tray_by_id(TRAY).ok_or("the tray icon is gone")?;
+    tray.set_tooltip(Some(text)).map_err(|e| e.to_string())
+}
+
+/// While the window is hidden or minimized, WebView2 trims its memory and stops painting; audio keeps playing.
+fn sync_memory_target(app: &AppHandle) {
+    #[cfg(windows)]
+    {
+        use webview2_com::Microsoft::Web::WebView2::Win32::{
+            COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL, ICoreWebView2_19,
+        };
+        use windows_core::Interface;
+        let Some(window) = app.get_webview_window("main") else {
+            return;
+        };
+        let hidden = !window.is_visible().unwrap_or(true) || window.is_minimized().unwrap_or(false);
+        let level = if hidden {
+            COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+        } else {
+            COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+        };
+        window
+            .with_webview(move |webview| unsafe {
+                let controller = webview.controller();
+                // A minimized window still counts as visible to WebView2, which then keeps animating.
+                controller.SetIsVisible(!hidden).ok();
+                // ICoreWebView2_19 needs WebView2 Runtime 114+; older runtimes just keep the normal level.
+                if let Ok(core) = controller.CoreWebView2().and_then(|c| c.cast::<ICoreWebView2_19>()) {
+                    core.SetMemoryUsageTargetLevel(level).ok();
+                }
+            })
+            .ok();
+    }
+}
+
+fn show_main(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        window.unminimize().ok();
+        window.show().ok();
+        window.set_focus().ok();
+    }
+    sync_memory_target(app);
+}
+
+fn hide_main(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        window.hide().ok();
+    }
+    sync_memory_target(app);
+}
+
+fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+    let item = |id: &str, text: &str| MenuItem::with_id(app, id, text, true, None::<&str>);
+    let menu = Menu::with_items(
+        app,
+        &[
+            &item("show", "Show Ambatune")?,
+            &PredefinedMenuItem::separator(app)?,
+            &item("toggle", "Play/Pause")?,
+            &item("next", "Next")?,
+            &item("prev", "Previous")?,
+            &PredefinedMenuItem::separator(app)?,
+            &item("quit", "Quit")?,
+        ],
+    )?;
+    let mut tray = TrayIconBuilder::with_id(TRAY)
+        .tooltip("Ambatune")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "show" => show_main(app),
+            "quit" => app.exit(0),
+            action => {
+                app.emit_to("main", "tray-action", action).ok();
+            }
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                let app = tray.app_handle();
+                let shown = app
+                    .get_webview_window("main")
+                    .is_some_and(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false));
+                if shown { hide_main(app) } else { show_main(app) }
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
 fn main() {
     tauri::Builder::default()
+        // Registered first so a second launch only brings the running window back.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| show_main(app)))
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .manage(Presence::default())
         .manage(ServerError::default())
         .manage(ServerPort::default())
+        .manage(CloseToTray::default())
         .setup(|app| {
+            build_tray(app.handle())?;
             if let Err(message) = start_server(app.handle()) {
                 report(app.handle(), message);
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![discord_update, discord_clear, server_error, server_url])
+        .on_window_event(|window, event| match event {
+            WindowEvent::CloseRequested { api, .. } if window.state::<CloseToTray>().0.load(Ordering::Relaxed) => {
+                api.prevent_close();
+                hide_main(window.app_handle());
+            }
+            WindowEvent::Resized(_) | WindowEvent::Focused(_) => sync_memory_target(window.app_handle()),
+            _ => {}
+        })
+        .invoke_handler(tauri::generate_handler![
+            discord_update,
+            discord_clear,
+            server_error,
+            server_url,
+            set_close_to_tray,
+            tray_set_tooltip
+        ])
         .run(tauri::generate_context!())
         .expect("failed to start Ambatune");
 }

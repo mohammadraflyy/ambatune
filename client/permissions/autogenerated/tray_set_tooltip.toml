@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-tray-set-tooltip"
+description = "Enables the tray_set_tooltip command without any pre-configured scope."
+commands.allow = ["tray_set_tooltip"]
+
+[[permission]]
+identifier = "deny-tray-set-tooltip"
+description = "Denies the tray_set_tooltip command without any pre-configured scope."
+commands.deny = ["tray_set_tooltip"]
