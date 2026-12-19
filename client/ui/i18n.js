@@ -20,7 +20,7 @@ export const STRINGS = {
     rangeYear: 'This year',
     rangeAll: 'All time',
     listenedFor: 'You listened for {time}',
-    minutesTotal: '{n} minutes in total',
+    minutesTotal: ({ n }) => (n === 1 ? '1 minute in total' : `${n} minutes in total`),
     songsPlayed: 'Songs played',
     differentSongs: 'Different songs',
     artists: 'Artists',
