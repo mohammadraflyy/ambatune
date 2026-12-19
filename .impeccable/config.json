@@ -8,6 +8,15 @@
         "value": "inter",
         "createdAt": "2026-12-19T19:20:29.785Z",
         "reason": "same font, lowercase match in index.html; user approved plan with Inter"
+      },
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "client/ui/styles.css"
+        ],
+        "createdAt": "2026-12-19T19:46:24.446Z",
+        "reason": "assistant triage: L249-251 compose a full 2px focus ring around a table row (per-cell inset shadows), not a one-sided accent; verified in 13-row-focus.png"
       }
     ]
   }
