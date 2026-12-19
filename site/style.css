@@ -44,7 +44,7 @@ a, button, summary { cursor: pointer; }
 
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
 
-code {
+code, kbd {
   font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
   font-size: 0.9em;
   background: var(--surface);

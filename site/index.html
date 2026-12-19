@@ -101,24 +101,65 @@
           <h3 data-i18n="fgListen">Listening</h3>
           <dl>
             <dt data-i18n="fSearchT">Search YouTube</dt>
-            <dd data-i18n="fSearchD">Type a song, artist or channel and press Enter.</dd>
+            <dd data-i18n="fSearchD">Look for songs, channels or playlists, each on its own tab. Recent searches stay one click away.</dd>
             <dt data-i18n="fLyricsT">Synced lyrics</dt>
             <dd data-i18n="fLyricsD">The current line stays in view while the song plays.</dd>
             <dt data-i18n="fAutoT">Autoplay and crossfade</dt>
             <dd data-i18n="fAutoD">When the queue runs out, similar songs keep playing. Crossfade overlaps tracks by up to 12 seconds.</dd>
             <dt data-i18n="fResumeT">Picks up where you stopped</dt>
             <dd data-i18n="fResumeD">Reopen the app with the same queue, paused at the same spot.</dd>
+            <dt data-i18n="fHideT">Hide songs and channels</dt>
+            <dd data-i18n="fHideD">Keep a song, or everything from one channel, out of autoplay.</dd>
+          </dl>
+        </div>
+        <div>
+          <h3 data-i18n="fgSound">Sound</h3>
+          <dl>
+            <dt data-i18n="fQualityT">Opus audio, about 140 kbps</dt>
+            <dd data-i18n="fQualityD">The best stream YouTube offers. Switch to Data saver in Settings when you're on a slow connection.</dd>
+            <dt data-i18n="fFxT">Sound Enhancer</dt>
+            <dd data-i18n="fFxD">Presets, a 6-band equalizer, spatial widening, bass boost, volume normalizing and headphone crossfeed.</dd>
+            <dt data-i18n="fSleepT">Sleep timer</dt>
+            <dd data-i18n="fSleepD">Stop after a set number of minutes, or at the end of the current song.</dd>
           </dl>
         </div>
         <div>
           <h3 data-i18n="fgLibrary">Your library</h3>
           <dl>
             <dt data-i18n="fHomeT">A home page that learns</dt>
-            <dd data-i18n="fHomeD">Recently played songs and mixes built from what you listen to.</dd>
-            <dt data-i18n="fListsT">Playlists and Liked Songs</dt>
-            <dd data-i18n="fListsD">Make playlists, reorder them, and save songs with the heart button.</dd>
+            <dd data-i18n="fHomeD">Recently played songs and Daily Mixes built from what you listen to.</dd>
+            <dt data-i18n="fLikedT">Liked Songs</dt>
+            <dd data-i18n="fLikedD">Press the heart on any song to save it to one list.</dd>
+            <dt data-i18n="fListsT">Playlists</dt>
+            <dd data-i18n="fListsD">Drag songs into the order you want, and give each playlist a cover image and a description.</dd>
+            <dt data-i18n="fOfflineT">Offline downloads</dt>
+            <dd data-i18n="fOfflineD">Download songs to play them without the internet, or let Liked Songs download on their own.</dd>
             <dt data-i18n="fStatsT">Listening stats</dt>
             <dd data-i18n="fStatsD">Time listened, top songs and artists, and streaks, from today back to all time.</dd>
+          </dl>
+        </div>
+        <div>
+          <h3 data-i18n="fgImport">Bring your playlists</h3>
+          <dl>
+            <dt data-i18n="fImpLinkT">Import from a link</dt>
+            <dd data-i18n="fImpLinkD">Paste a public playlist link from Spotify, Apple Music, Deezer, YouTube or YouTube Music. Each song is matched on YouTube.</dd>
+            <dt data-i18n="fImpTextT">Import from text or CSV</dt>
+            <dd data-i18n="fImpTextD">Paste songs one per line, or choose a CSV or TXT file.</dd>
+            <dt data-i18n="fFileT">Playlist files</dt>
+            <dd data-i18n="fFileD">Export a playlist to a file and import it on another PC.</dd>
+          </dl>
+        </div>
+        <div>
+          <h3 data-i18n="fgDesktop">On your desktop</h3>
+          <dl>
+            <dt data-i18n="fMiniT">Mini player</dt>
+            <dd data-i18n="fMiniD">Shrink Ambatune to a small window that stays out of the way.</dd>
+            <dt data-i18n="fTrayT">System tray</dt>
+            <dd data-i18n="fTrayD">Closing the window can keep the music playing from the tray. It also uses less memory than before.</dd>
+            <dt data-i18n="fKeysT">Keyboard shortcuts</dt>
+            <dd data-i18n="fKeysD">Play, skip, like and open lyrics without the mouse. Press <kbd>?</kbd> to see them all.</dd>
+            <dt data-i18n="fUpdT">Automatic updates</dt>
+            <dd data-i18n="fUpdD">A banner tells you when a new version is out. Ambatune downloads it, installs it and restarts.</dd>
           </dl>
         </div>
         <div>
@@ -129,11 +170,7 @@
             <dt data-i18n="fLangT">English and Indonesian</dt>
             <dd data-i18n="fLangD">Switch the language in Settings.</dd>
             <dt data-i18n="fDiscordT">Discord status</dt>
-            <dd data-i18n="fDiscordD">Your Discord profile shows the song you are playing. Turn it off in Settings.</dd>
-            <dt data-i18n="fKeysT">Keyboard shortcuts</dt>
-            <dd data-i18n="fKeysD">Play, skip, like and open lyrics without the mouse.</dd>
-            <dt data-i18n="fUpdT">Automatic updates</dt>
-            <dd data-i18n="fUpdD">A banner tells you when a new version is out. Ambatune downloads it, installs it and restarts.</dd>
+            <dd data-i18n="fDiscordD">Your Discord profile shows the song you are playing, with an Ambatune badge on the cover. Turn it off in Settings.</dd>
           </dl>
         </div>
       </div>
@@ -170,6 +207,10 @@
       <details>
         <summary data-i18n="q2">Do I need a YouTube or Google account?</summary>
         <p data-i18n="a2">No. Ambatune doesn't ask you to sign in to anything.</p>
+      </details>
+      <details>
+        <summary data-i18n="q6">Can I bring my Spotify playlists?</summary>
+        <p data-i18n="a6">Yes. Choose Import playlist and paste the playlist link, or export the playlist to a CSV file and choose that file. A link may only read the first 100 or so songs, so use a CSV export for a longer playlist.</p>
       </details>
       <details>
         <summary data-i18n="q3">Where is my data stored?</summary>
