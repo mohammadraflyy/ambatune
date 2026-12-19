@@ -3,6 +3,8 @@ use std::collections::HashSet;
 use rusqlite::{Connection, OptionalExtension, Result, Row, params};
 use shared::{DownloadStatus, HiddenItem, HiddenKind, Playlist, Track};
 
+use crate::ytdlp::AudioFormat;
+
 pub fn open(path: &str) -> Result<Connection> {
     let conn = Connection::open(path)?;
     migrate(&conn)?;
@@ -84,6 +86,11 @@ fn migrate(conn: &Connection) -> Result<()> {
     add_column(conn, "playlists", "description", "TEXT")?;
     // File extension of the cover in the covers dir; NULL = no cover.
     add_column(conn, "playlists", "cover", "TEXT")?;
+    // Format of a finished download; NULL ext = an m4a from before formats were recorded.
+    add_column(conn, "downloads", "ext", "TEXT")?;
+    add_column(conn, "downloads", "codec", "TEXT")?;
+    add_column(conn, "downloads", "bitrate", "INTEGER")?;
+    add_column(conn, "downloads", "sample_rate", "INTEGER")?;
     Ok(())
 }
 
@@ -463,6 +470,34 @@ pub fn set_download_status(
     )? > 0)
 }
 
+pub fn set_download_format(conn: &Connection, id: &str, f: &AudioFormat) -> Result<()> {
+    conn.execute(
+        "UPDATE downloads SET ext = ?2, codec = ?3, bitrate = ?4, sample_rate = ?5 WHERE id = ?1",
+        params![id, f.container, f.codec, f.bitrate_kbps, f.sample_rate],
+    )?;
+    Ok(())
+}
+
+/// Format of `id` if its download finished.
+pub fn download_format(conn: &Connection, id: &str) -> Result<Option<AudioFormat>> {
+    conn.query_row(
+        "SELECT ext, codec, bitrate, sample_rate FROM downloads WHERE id = ?1 AND status = 'done'",
+        [id],
+        |r| {
+            let Some(container) = r.get::<_, Option<String>>(0)? else {
+                return Ok(AudioFormat::legacy_m4a());
+            };
+            Ok(AudioFormat {
+                container,
+                codec: r.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                bitrate_kbps: r.get(2)?,
+                sample_rate: r.get(3)?,
+            })
+        },
+    )
+    .optional()
+}
+
 pub fn delete_download(conn: &Connection, id: &str) -> Result<()> {
     conn.execute("DELETE FROM downloads WHERE id = ?1", [id])?;
     Ok(())
@@ -810,9 +845,33 @@ mod tests {
             download_status(&conn, &b.id).unwrap(),
             Some(DownloadStatus::Queued)
         );
+        assert_eq!(download_format(&conn, &b.id).unwrap(), None);
         delete_download(&conn, &b.id).unwrap();
         assert_eq!(download_status(&conn, &b.id).unwrap(), None);
         assert!(!set_download_status(&conn, &b.id, DownloadStatus::Done, None).unwrap());
+    }
+
+    #[test]
+    fn finished_downloads_keep_their_format() {
+        let conn = open(":memory:").unwrap();
+        let (a, b) = (track("aaaaaaaaaaa"), track("bbbbbbbbbbb"));
+        for t in [&a, &b] {
+            queue_download(&conn, t, 1).unwrap();
+            set_download_status(&conn, &t.id, DownloadStatus::Done, None).unwrap();
+        }
+        let opus = AudioFormat {
+            codec: "opus".into(),
+            bitrate_kbps: Some(142),
+            sample_rate: Some(48000),
+            container: "webm".into(),
+        };
+        set_download_format(&conn, &a.id, &opus).unwrap();
+        assert_eq!(download_format(&conn, &a.id).unwrap(), Some(opus));
+        // Done before formats were recorded.
+        assert_eq!(
+            download_format(&conn, &b.id).unwrap(),
+            Some(AudioFormat::legacy_m4a())
+        );
     }
 
     #[test]

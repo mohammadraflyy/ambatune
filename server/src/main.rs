@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use axum::body::{Body, Bytes};
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
@@ -38,7 +38,8 @@ type InFlight<T> = Mutex<HashMap<String, Arc<OnceCell<T>>>>;
 struct AppState {
     db: Mutex<Connection>,
     http: reqwest::Client,
-    /// Resolved stream URLs, with whether googlevideo has already served a range for them.
+    /// Resolved stream URLs by `stream_key`, with whether googlevideo has already served a
+    /// range for them.
     streams: Mutex<HashMap<String, (ytdlp::Resolved, bool)>>,
     resolving: InFlight<Result<ytdlp::Resolved, String>>,
     /// Caps background prepares; `stream` resolves never wait on it.
@@ -63,15 +64,26 @@ struct ImportEntry {
 }
 
 impl AppState {
-    fn download_path(&self, id: &str) -> PathBuf {
-        self.data_dir.join("downloads").join(format!("{id}.m4a"))
+    fn download_path(&self, id: &str, ext: &str) -> PathBuf {
+        self.data_dir.join("downloads").join(format!("{id}.{ext}"))
     }
-    /// Where yt-dlp writes until the download completes. Not `.m4a.part`: yt-dlp strips a
-    /// trailing `.part` and would write straight to the final name.
-    fn part_path(&self, id: &str) -> PathBuf {
+    /// Where yt-dlp writes until the download completes (see `ytdlp::download`).
+    fn part_path(&self, id: &str, ext: &str) -> PathBuf {
         self.data_dir
             .join("downloads")
-            .join(format!("{id}.part.m4a"))
+            .join(format!("{id}.part.{ext}"))
+    }
+    /// The finished download of `id` and its format, if its file is on disk.
+    fn downloaded(&self, id: &str) -> Option<(PathBuf, ytdlp::AudioFormat)> {
+        let format = match db::download_format(&self.db.lock().unwrap(), id) {
+            Ok(f) => f?,
+            Err(e) => {
+                eprintln!("download {id}: db error: {e}");
+                return None;
+            }
+        };
+        let path = self.download_path(id, &format.container);
+        path.is_file().then_some((path, format))
     }
     fn cover_path(&self, id: i64, ext: &str) -> PathBuf {
         self.data_dir.join("covers").join(format!("{id}.{ext}"))
@@ -155,25 +167,12 @@ async fn main() {
     for id in unfinished {
         spawn_download(&state, id);
     }
-    // LAN-only single-user app, so any origin (Tauri webview, test pages) is fine.
-    let cors = CorsLayer::new()
-        // Only the Tauri webview and local pages: any other site the user visits must not
-        // be able to drive this unauthenticated server from their browser.
-        .allow_origin(AllowOrigin::predicate(|origin, _| {
-            trusted_origin(origin.as_bytes())
-        }))
-        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
-        .allow_headers([header::CONTENT_TYPE])
-        .expose_headers([
-            header::CONTENT_RANGE,
-            header::CONTENT_LENGTH,
-            header::ACCEPT_RANGES,
-        ]);
     let app = Router::new()
         .route("/search", get(search))
         .route("/channels/{channel_id}/tracks", get(channel_tracks))
         .route("/tracks/{id}/stream", get(stream))
         .route("/tracks/{id}/prepare", post(prepare_track))
+        .route("/tracks/{id}/format", get(track_format))
         .route("/tracks/{id}/radio", get(radio))
         .route("/tracks/{id}/lyrics", get(track_lyrics))
         .route("/tracks/{id}/meta", get(track_meta))
@@ -215,12 +214,52 @@ async fn main() {
         .route("/listens", post(record_listen))
         .route("/stats", get(stats))
         .route("/health", get(health))
-        .layer(cors)
+        .layer(cors())
         .with_state(state);
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
         .await
         .unwrap_or_else(|e| panic!("bind 127.0.0.1:{port}: {e}"));
     axum::serve(listener, app).await.expect("server error");
+}
+
+const AUDIO_CODEC: HeaderName = HeaderName::from_static("x-audio-codec");
+const AUDIO_BITRATE: HeaderName = HeaderName::from_static("x-audio-bitrate");
+const AUDIO_SAMPLERATE: HeaderName = HeaderName::from_static("x-audio-samplerate");
+
+fn cors() -> CorsLayer {
+    CorsLayer::new()
+        // Only the Tauri webview and local pages: any other site the user visits must not
+        // be able to drive this unauthenticated server from their browser.
+        .allow_origin(AllowOrigin::predicate(|origin, _| {
+            trusted_origin(origin.as_bytes())
+        }))
+        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
+        .allow_headers([header::CONTENT_TYPE])
+        .expose_headers([
+            header::CONTENT_RANGE,
+            header::CONTENT_LENGTH,
+            header::ACCEPT_RANGES,
+            AUDIO_CODEC,
+            AUDIO_BITRATE,
+            AUDIO_SAMPLERATE,
+        ])
+}
+
+/// Content-Type and X-Audio-* headers describing the audio a stream serves.
+fn audio_headers(
+    out: axum::http::response::Builder,
+    f: &ytdlp::AudioFormat,
+) -> axum::http::response::Builder {
+    let mut out = out
+        .header(header::CONTENT_TYPE, f.content_type())
+        .header(AUDIO_CODEC, &f.codec);
+    if let Some(b) = f.bitrate_kbps {
+        out = out.header(AUDIO_BITRATE, b);
+    }
+    if let Some(r) = f.sample_rate {
+        out = out.header(AUDIO_SAMPLERATE, r);
+    }
+    out
 }
 
 fn trusted_origin(origin: &[u8]) -> bool {
@@ -321,39 +360,61 @@ async fn dedup<T: Clone>(map: &InFlight<T>, key: &str, fut: impl Future<Output =
     out
 }
 
-async fn resolve_shared(s: &AppState, id: &str) -> Result<ytdlp::Resolved, String> {
-    dedup(&s.resolving, id, async {
-        let r = ytdlp::resolve(id).await?;
+#[derive(Deserialize)]
+struct QualityParams {
+    #[serde(default)]
+    quality: ytdlp::Quality,
+}
+
+/// Key for `streams` and `resolving`: each quality resolves to its own URL.
+fn stream_key(id: &str, q: ytdlp::Quality) -> String {
+    format!("{id}:{}", q.as_str())
+}
+
+async fn resolve_shared(
+    s: &AppState,
+    id: &str,
+    q: ytdlp::Quality,
+) -> Result<ytdlp::Resolved, String> {
+    let key = stream_key(id, q);
+    dedup(&s.resolving, &key, async {
+        let r = ytdlp::resolve(id, q).await?;
         s.streams
             .lock()
             .unwrap()
-            .insert(id.to_string(), (r.clone(), false));
+            .insert(key.clone(), (r.clone(), false));
         Ok(r)
     })
     .await
 }
 
-fn mark_warm(s: &AppState, id: &str, url: &str) {
-    if let Some(entry) = s.streams.lock().unwrap().get_mut(id)
+fn cached_stream(s: &AppState, key: &str) -> Option<(ytdlp::Resolved, bool)> {
+    s.streams
+        .lock()
+        .unwrap()
+        .get(key)
+        .filter(|(r, _)| r.is_fresh())
+        .cloned()
+}
+
+fn mark_warm(s: &AppState, key: &str, url: &str) {
+    if let Some(entry) = s.streams.lock().unwrap().get_mut(key)
         && entry.0.url == url
     {
         entry.1 = true;
     }
 }
 
-fn needs_prepare(s: &AppState, id: &str) -> bool {
-    let cached = s
-        .streams
-        .lock()
-        .unwrap()
-        .get(id)
-        .is_some_and(|(r, _)| r.is_fresh());
-    !cached && !s.resolving.lock().unwrap().contains_key(id) && !s.download_path(id).is_file()
+fn needs_prepare(s: &AppState, id: &str, q: ytdlp::Quality) -> bool {
+    let key = stream_key(id, q);
+    cached_stream(s, &key).is_none()
+        && !s.resolving.lock().unwrap().contains_key(&key)
+        && s.downloaded(id).is_none()
 }
 
 /// Resolves and warms `id` in the background so a later `stream` starts without waiting.
-fn prepare(s: &Arc<AppState>, id: String) {
-    if !needs_prepare(s, &id) {
+fn prepare(s: &Arc<AppState>, id: String, q: ytdlp::Quality) {
+    if !needs_prepare(s, &id, q) {
         return;
     }
     let s = s.clone();
@@ -361,10 +422,10 @@ fn prepare(s: &Arc<AppState>, id: String) {
         let Ok(_permit) = s.prepares.acquire().await else {
             return;
         };
-        if !needs_prepare(&s, &id) {
+        if !needs_prepare(&s, &id, q) {
             return;
         }
-        let r = match resolve_shared(&s, &id).await {
+        let r = match resolve_shared(&s, &id, q).await {
             Ok(r) => r,
             Err(e) => {
                 eprintln!("prepare {id} failed: {e}");
@@ -384,7 +445,7 @@ fn prepare(s: &Arc<AppState>, id: String) {
                 .await
                 .is_ok_and(|resp| resp.status() == StatusCode::PARTIAL_CONTENT)
             {
-                mark_warm(&s, &id, &r.url);
+                mark_warm(&s, &stream_key(&id, q), &r.url);
                 return;
             }
         }
@@ -400,36 +461,60 @@ fn prefetch<'a>(s: &Arc<AppState>, tracks: impl Iterator<Item = &'a Track>) {
         }
     };
     for t in tracks.filter(|t| !hidden.hides(t)).take(6) {
-        prepare(s, t.id.clone());
+        prepare(s, t.id.clone(), ytdlp::Quality::High);
     }
 }
 
-async fn prepare_track(State(s): Shared, Path(id): Path<String>) -> ApiResult<StatusCode> {
+async fn prepare_track(
+    State(s): Shared,
+    Path(id): Path<String>,
+    Query(p): Query<QualityParams>,
+) -> ApiResult<StatusCode> {
     if !ytdlp::valid_video_id(&id) {
         return Err(AppError::bad_request("invalid video id"));
     }
-    prepare(&s, id);
+    prepare(&s, id, p.quality);
     Ok(StatusCode::ACCEPTED)
 }
 
-async fn stream(State(s): Shared, Path(id): Path<String>, req: HeaderMap) -> ApiResult<Response> {
+/// The format `stream` serves for this quality: the download if there is one, else the resolve.
+async fn track_format(
+    State(s): Shared,
+    Path(id): Path<String>,
+    Query(p): Query<QualityParams>,
+) -> ApiResult<Json<ytdlp::AudioFormat>> {
+    if !ytdlp::valid_video_id(&id) {
+        return Err(AppError::bad_request("invalid video id"));
+    }
+    if let Some((_, f)) = s.downloaded(&id) {
+        return Ok(Json(f));
+    }
+    let r = match cached_stream(&s, &stream_key(&id, p.quality)) {
+        Some((r, _)) => r,
+        None => resolve_shared(&s, &id, p.quality)
+            .await
+            .map_err(AppError::bad_gateway)?,
+    };
+    Ok(Json(r.format))
+}
+
+async fn stream(
+    State(s): Shared,
+    Path(id): Path<String>,
+    Query(p): Query<QualityParams>,
+    req: HeaderMap,
+) -> ApiResult<Response> {
     if !ytdlp::valid_video_id(&id) {
         return Err(AppError::bad_request("invalid video id"));
     }
     let range = req.get(header::RANGE).map(|v| v.to_str().unwrap_or(""));
-    let local = s.download_path(&id);
-    if local.is_file() {
-        return serve_file(&local, range).await;
+    if let Some((path, format)) = s.downloaded(&id) {
+        return serve_file(&path, &format, range).await;
     }
     let (start, end) =
         upstream_range(range).ok_or_else(|| AppError::bad_request("unsupported Range header"))?;
-    let cached = s
-        .streams
-        .lock()
-        .unwrap()
-        .get(&id)
-        .filter(|(r, _)| r.is_fresh())
-        .cloned();
+    let key = stream_key(&id, p.quality);
+    let cached = cached_stream(&s, &key);
     // A URL that has not served a range yet may still be in its initial 403 window.
     let mut current = cached.map(|(r, warm)| (r, !warm));
     let mut attempts = 0;
@@ -437,7 +522,7 @@ async fn stream(State(s): Shared, Path(id): Path<String>, req: HeaderMap) -> Api
         let (resolved, just_resolved) = match current.take() {
             Some(c) => c,
             None => (
-                resolve_shared(&s, &id)
+                resolve_shared(&s, &id, p.quality)
                     .await
                     .map_err(AppError::bad_gateway)?,
                 true,
@@ -460,7 +545,7 @@ async fn stream(State(s): Shared, Path(id): Path<String>, req: HeaderMap) -> Api
                 current = Some((resolved, true));
             } else {
                 // googlevideo sometimes 403s a cached URL at random; re-resolve.
-                s.streams.lock().unwrap().remove(&id);
+                s.streams.lock().unwrap().remove(&key);
             }
             continue;
         }
@@ -481,11 +566,12 @@ async fn stream(State(s): Shared, Path(id): Path<String>, req: HeaderMap) -> Api
         )));
     }
 
-    mark_warm(&s, &id, &resolved.url);
+    mark_warm(&s, &key, &resolved.url);
 
-    let mut out = Response::builder()
-        .status(upstream.status())
-        .header(header::CONTENT_TYPE, "audio/mp4");
+    let mut out = audio_headers(
+        Response::builder().status(upstream.status()),
+        &resolved.format,
+    );
     for name in [
         header::CONTENT_RANGE,
         header::CONTENT_LENGTH,
@@ -501,12 +587,14 @@ async fn stream(State(s): Shared, Path(id): Path<String>, req: HeaderMap) -> Api
 
 /// Serves a downloaded track: 200 with the whole file, or 206 for one range capped like
 /// upstream ranges.
-async fn serve_file(path: &std::path::Path, range: Option<&str>) -> ApiResult<Response> {
+async fn serve_file(
+    path: &std::path::Path,
+    format: &ytdlp::AudioFormat,
+    range: Option<&str>,
+) -> ApiResult<Response> {
     let mut file = tokio::fs::File::open(path).await?;
     let len = file.metadata().await?.len();
-    let out = Response::builder()
-        .header(header::CONTENT_TYPE, "audio/mp4")
-        .header(header::ACCEPT_RANGES, "bytes");
+    let out = audio_headers(Response::builder(), format).header(header::ACCEPT_RANGES, "bytes");
     let out = match range {
         None => {
             let mut data = Vec::new();
@@ -1097,13 +1185,19 @@ async fn list_downloads(State(s): Shared) -> ApiResult<Json<Vec<Download>>> {
     Ok(Json(
         rows.into_iter()
             .map(|(track, status, error)| {
-                let path = if status == DownloadStatus::Done {
-                    s.download_path(&track.id)
+                let bytes = if status == DownloadStatus::Done {
+                    s.downloaded(&track.id)
+                        .and_then(|(path, _)| std::fs::metadata(path).ok())
+                        .map_or(0, |m| m.len())
                 } else {
-                    s.part_path(&track.id)
+                    DOWNLOAD_EXTS
+                        .iter()
+                        .filter_map(|ext| std::fs::metadata(s.part_path(&track.id, ext)).ok())
+                        .map(|m| m.len())
+                        .sum()
                 };
                 Download {
-                    bytes: std::fs::metadata(path).map_or(0, |m| m.len()),
+                    bytes,
                     track,
                     status,
                     error,
@@ -1123,7 +1217,7 @@ async fn start_download(
     let status = db::download_status(&s.db.lock().unwrap(), &id)?;
     let queue = match status {
         None | Some(DownloadStatus::Error) => true,
-        Some(DownloadStatus::Done) => !s.download_path(&id).is_file(),
+        Some(DownloadStatus::Done) => s.downloaded(&id).is_none(),
         Some(DownloadStatus::Queued | DownloadStatus::Downloading) => false,
     };
     if queue {
@@ -1132,6 +1226,9 @@ async fn start_download(
     }
     Ok(StatusCode::ACCEPTED)
 }
+
+/// Containers YouTube serves audio-only formats in.
+const DOWNLOAD_EXTS: [&str; 2] = ["webm", "m4a"];
 
 /// Runs a queued download in the background, at most two at a time, and records the outcome.
 fn spawn_download(s: &Arc<AppState>, id: String) {
@@ -1170,11 +1267,15 @@ async fn run_download(s: &AppState, id: &str) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     db::set_download_status(&s.db.lock().unwrap(), id, DownloadStatus::Downloading, None)
         .map_err(|e| e.to_string())?;
-    let part = s.part_path(id);
-    ytdlp::download(id, &part).await?;
-    tokio::fs::rename(&part, s.download_path(id))
+    let format = ytdlp::download(id, &s.data_dir.join("downloads")).await?;
+    let ext = format.container.as_str();
+    if !DOWNLOAD_EXTS.contains(&ext) {
+        return Err(format!("unexpected download format {ext}"));
+    }
+    tokio::fs::rename(s.part_path(id, ext), s.download_path(id, ext))
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    db::set_download_format(&s.db.lock().unwrap(), id, &format).map_err(|e| e.to_string())
 }
 
 async fn cancel_download(State(s): Shared, Path(id): Path<String>) -> ApiResult<StatusCode> {
@@ -1188,8 +1289,9 @@ async fn cancel_download(State(s): Shared, Path(id): Path<String>) -> ApiResult<
         let _ = task.await;
     }
     db::delete_download(&s.db.lock().unwrap(), &id)?;
-    for path in [s.download_path(&id), s.part_path(&id)] {
-        remove_file(&path).await?;
+    for ext in DOWNLOAD_EXTS {
+        remove_file(&s.download_path(&id, ext)).await?;
+        remove_file(&s.part_path(&id, ext)).await?;
     }
     Ok(StatusCode::NO_CONTENT)
 }
@@ -1738,6 +1840,45 @@ mod tests {
             "short".to_string(),
         ] {
             assert_eq!(playlist_ref(&bad), None, "{bad}");
+        }
+    }
+
+    #[tokio::test]
+    async fn audio_headers_are_set_and_exposed_to_the_webview() {
+        let app = Router::new()
+            .route(
+                "/a",
+                get(|| async {
+                    let f = ytdlp::AudioFormat {
+                        codec: "opus".into(),
+                        bitrate_kbps: Some(142),
+                        sample_rate: Some(48000),
+                        container: "webm".into(),
+                    };
+                    audio_headers(Response::builder(), &f)
+                        .body(Body::empty())
+                        .unwrap()
+                }),
+            )
+            .layer(cors());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let resp = reqwest::Client::new()
+            .get(format!("http://{addr}/a"))
+            .header(header::ORIGIN, "http://tauri.localhost")
+            .send()
+            .await
+            .unwrap();
+        let h = resp.headers();
+        let get = |name: &str| h.get(name).unwrap().to_str().unwrap().to_string();
+        assert_eq!(get("content-type"), "audio/webm");
+        assert_eq!(get("x-audio-codec"), "opus");
+        assert_eq!(get("x-audio-bitrate"), "142");
+        assert_eq!(get("x-audio-samplerate"), "48000");
+        let exposed = get("access-control-expose-headers");
+        for name in ["x-audio-codec", "x-audio-bitrate", "x-audio-samplerate"] {
+            assert!(exposed.contains(name), "{exposed}");
         }
     }
 

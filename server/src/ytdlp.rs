@@ -4,7 +4,7 @@ use std::process::Stdio;
 use std::sync::LazyLock;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use shared::{ChannelResult, PlaylistResult, Track};
 use tokio::process::Command;
 
@@ -279,13 +279,20 @@ pub async fn search_playlists(q: &str) -> Result<Vec<PlaylistResult>, String> {
     parse_playlists(&out).map_err(|e| format!("bad yt-dlp output: {e}"))
 }
 
-/// Downloads the m4a audio of `id` to `out`; slow connections need far longer than a lookup.
-pub async fn download(id: &str, out: &Path) -> Result<(), String> {
+/// Downloads the best audio of `id` to `<dir>/<id>.part.<ext>` and returns its format;
+/// slow connections need far longer than a lookup.
+pub async fn download(id: &str, dir: &Path) -> Result<AudioFormat, String> {
     // `-o` is an output template, so a literal % in the data dir must be doubled.
-    let template = out.to_string_lossy().replace('%', "%%");
+    // Not `<id>.<ext>.part`: yt-dlp strips a trailing `.part` and would write the final name.
+    let template = format!(
+        "{}.part.%(ext)s",
+        dir.join(id).to_string_lossy().replace('%', "%%")
+    );
     let args = [
         "-f",
-        "bestaudio[ext=m4a]",
+        Quality::High.selector(),
+        "-j",
+        "--no-simulate",
         "--no-playlist",
         "--no-part",
         "--no-progress",
@@ -294,9 +301,9 @@ pub async fn download(id: &str, out: &Path) -> Result<(), String> {
         "--",
         id,
     ];
-    run_for(&args, Duration::from_secs(30 * 60))
-        .await
-        .map(|_| ())
+    let out = run_for(&args, Duration::from_secs(30 * 60)).await?;
+    let f: Format = serde_json::from_slice(&out).map_err(|e| format!("bad yt-dlp output: {e}"))?;
+    Ok(f.audio_format())
 }
 
 /// YouTube's auto-generated radio for a video; the first entry is usually the seed itself.
@@ -305,10 +312,69 @@ pub async fn mix(seed_id: &str) -> Result<Vec<Track>, String> {
     listing(&[&url, "--flat-playlist", "--playlist-end", "25", "-J"]).await
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq, Hash, Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Quality {
+    #[default]
+    High,
+    Saver,
+}
+
+impl Quality {
+    /// Opus first: the webview plays webm natively and YouTube's 251 (~140k opus) beats 140 (~128k AAC).
+    pub fn selector(self) -> &'static str {
+        match self {
+            Quality::High => "bestaudio[acodec=opus]/bestaudio[ext=m4a]/bestaudio",
+            // Aims at the ~70k opus (250), skipping the ~50k one where both exist.
+            Quality::Saver => {
+                "worstaudio[acodec=opus][abr>=60]/bestaudio[acodec=opus][abr<=80]/bestaudio[ext=m4a][abr<=70]/worstaudio"
+            }
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Quality::High => "high",
+            Quality::Saver => "saver",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct AudioFormat {
+    /// "opus", "aac", or yt-dlp's acodec as-is for anything else.
+    pub codec: String,
+    pub bitrate_kbps: Option<u32>,
+    pub sample_rate: Option<u32>,
+    /// File extension: "webm" or "m4a".
+    pub container: String,
+}
+
+impl AudioFormat {
+    /// What downloads made before format tracking were: `bestaudio[ext=m4a]`.
+    pub fn legacy_m4a() -> Self {
+        AudioFormat {
+            codec: "aac".to_string(),
+            bitrate_kbps: None,
+            sample_rate: None,
+            container: "m4a".to_string(),
+        }
+    }
+
+    pub fn content_type(&self) -> &'static str {
+        if self.container == "webm" {
+            "audio/webm"
+        } else {
+            "audio/mp4"
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Resolved {
     pub url: String,
     pub headers: HashMap<String, String>,
+    pub format: AudioFormat,
     /// Unix seconds after which the URL should not be reused.
     pub valid_until: u64,
 }
@@ -330,10 +396,31 @@ struct Format {
     url: String,
     #[serde(default)]
     http_headers: HashMap<String, String>,
+    ext: String,
+    acodec: Option<String>,
+    abr: Option<f64>,
+    asr: Option<u32>,
 }
 
-pub async fn resolve(id: &str) -> Result<Resolved, String> {
-    let out = run(&["-f", "bestaudio[ext=m4a]", "-j", "--", id]).await?;
+impl Format {
+    fn audio_format(&self) -> AudioFormat {
+        let acodec = self.acodec.as_deref().unwrap_or("");
+        let codec = if acodec.starts_with("mp4a") {
+            "aac"
+        } else {
+            acodec
+        };
+        AudioFormat {
+            codec: codec.to_string(),
+            bitrate_kbps: self.abr.map(|b| b.round() as u32),
+            sample_rate: self.asr,
+            container: self.ext.clone(),
+        }
+    }
+}
+
+pub async fn resolve(id: &str, quality: Quality) -> Result<Resolved, String> {
+    let out = run(&["-f", quality.selector(), "-j", "--", id]).await?;
     let f: Format = serde_json::from_slice(&out).map_err(|e| format!("bad yt-dlp output: {e}"))?;
     let expire = reqwest::Url::parse(&f.url)
         .ok()
@@ -344,6 +431,7 @@ pub async fn resolve(id: &str) -> Result<Resolved, String> {
         })
         .unwrap_or(0);
     Ok(Resolved {
+        format: f.audio_format(),
         url: f.url,
         headers: f.http_headers,
         valid_until: expire.saturating_sub(300),
@@ -408,6 +496,46 @@ mod tests {
             {"id": "bad id", "title": "x"},
             {"id": "UCSJ4gkVC6NrvII8umztf0Ow", "title": "y", "playlist_count": "x"}]}"#;
         assert_eq!(parse_channels(odd).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn quality_picks_selector_and_parses_format() {
+        assert!(
+            Quality::High
+                .selector()
+                .starts_with("bestaudio[acodec=opus]/")
+        );
+        assert!(
+            Quality::Saver
+                .selector()
+                .starts_with("worstaudio[acodec=opus][abr>=60]/")
+        );
+        assert_eq!(Quality::default(), Quality::High);
+
+        let opus: Format = serde_json::from_str(
+            r#"{"url": "u", "ext": "webm", "acodec": "opus", "abr": 141.557, "asr": 48000}"#,
+        )
+        .unwrap();
+        let f = opus.audio_format();
+        assert_eq!(
+            (
+                f.codec.as_str(),
+                f.bitrate_kbps,
+                f.sample_rate,
+                f.content_type()
+            ),
+            ("opus", Some(142), Some(48000), "audio/webm")
+        );
+        let aac: Format = serde_json::from_str(
+            r#"{"url": "u", "ext": "m4a", "acodec": "mp4a.40.2", "abr": 129.5, "asr": 44100}"#,
+        )
+        .unwrap();
+        let f = aac.audio_format();
+        assert_eq!(
+            (f.codec.as_str(), f.bitrate_kbps, f.content_type()),
+            ("aac", Some(130), "audio/mp4")
+        );
+        assert_eq!(AudioFormat::legacy_m4a().content_type(), "audio/mp4");
     }
 
     #[test]
