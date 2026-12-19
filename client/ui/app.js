@@ -133,6 +133,31 @@ function songInfo(t) {
   return { song: strip(t.title) || t.title, artist: t.channel.replace(/\s*-\s*Topic$|VEVO$/i, '').trim() };
 }
 
+// Catalogue metadata per video id: { song, artist, album, artwork }, or null when there was no confident match.
+const metaFound = new Map();
+const metaRequests = new Map();
+
+function fetchMeta(t) {
+  if (!metaRequests.has(t.id)) {
+    const q = new URLSearchParams({ title: t.title, channel: t.channel, duration: String(t.duration) });
+    metaRequests.set(t.id, api(`/tracks/${encodeURIComponent(t.id)}/meta?${q}`).then(
+      (meta) => { metaFound.set(t.id, meta); return meta; },
+      (e) => {
+        // A miss is final for this session; a network or server error may succeed on the next play.
+        if (e.status === 404) metaFound.set(t.id, null);
+        else metaRequests.delete(t.id);
+        return null;
+      },
+    ));
+  }
+  return metaRequests.get(t.id);
+}
+
+// Song identity for Discord and the OS media overlay: catalogue data when matched, the title heuristic otherwise.
+function songMeta(t) {
+  return metaFound.get(t.id) || { ...songInfo(t), album: null, artwork: null };
+}
+
 function img(id, eager = false) {
   return h('img', { crossorigin: 'anonymous', src: thumb(id), alt: '', width: 320, height: 180, loading: eager ? null : 'lazy', decoding: 'async' });
 }
@@ -1105,6 +1130,7 @@ function retargetPreload() {
   deck.dataset.id = t.id;
   deck.src = streamUrl(t);
   prefetchLyrics(t);
+  fetchMeta(t);
 }
 
 // Moves sound from `from` to `to` over `ms` with an equal-power curve, then silences and frees `from`.
@@ -1160,6 +1186,14 @@ function startCurrent(fadeMs = 0) {
   updateProgress();
   renderNow();
   prefetchLyrics(t);
+  if (!metaFound.has(t.id)) {
+    // Presence and the media overlay went out with the title heuristic; correct them once the match lands.
+    fetchMeta(t).then((meta) => {
+      if (!meta || current() !== t) return;
+      updateMediaSession(t);
+      syncPresence();
+    });
+  }
   if (state.view?.type === 'lyrics') render();
   prefetchRadio();
   renderQueue();
@@ -1494,11 +1528,13 @@ document.addEventListener('keydown', (e) => {
 
 function updateMediaSession(t) {
   if (!('mediaSession' in navigator)) return;
+  const meta = songMeta(t);
   navigator.mediaSession.metadata = new MediaMetadata({
-    title: t.title,
-    artist: t.channel,
-    album: 'ambatune',
+    title: meta.song,
+    artist: meta.artist,
+    album: meta.album || 'Ambatune',
     artwork: [
+      ...(meta.artwork ? [{ src: meta.artwork, sizes: '512x512', type: 'image/jpeg' }] : []),
       { src: thumb(t.id), sizes: '320x180', type: 'image/jpeg' },
       { src: `https://i.ytimg.com/vi/${t.id}/hqdefault.jpg`, sizes: '480x360', type: 'image/jpeg' },
     ],
@@ -1540,12 +1576,13 @@ async function pushPresence() {
   try {
     if (live && discordOn()) {
       const start = Date.now() - audio.currentTime * 1000;
-      const { song, artist } = songInfo(t);
+      const meta = songMeta(t);
       await invoke('discord_update', {
         appId: discordAppId(),
-        title: song,
-        channel: artist,
-        thumbnailUrl: thumb(t.id),
+        title: meta.song,
+        channel: meta.artist,
+        thumbnailUrl: meta.artwork || thumb(t.id),
+        album: meta.album,
         videoId: t.id,
         startMs: Math.round(start),
         endMs: Math.round(start + duration() * 1000),

@@ -2,7 +2,7 @@
 
 use std::sync::Mutex;
 
-use discord_rich_presence::activity::{Activity, ActivityType, Assets, Button, Timestamps};
+use discord_rich_presence::activity::{Activity, ActivityType, Assets, Button, StatusDisplayType, Timestamps};
 use discord_rich_presence::{DiscordIpc, DiscordIpcClient};
 use serde_json::{Value, json};
 use tauri::State;
@@ -54,6 +54,7 @@ async fn discord_update(
     title: String,
     channel: String,
     thumbnail_url: String,
+    album: Option<String>,
     video_id: String,
     start_ms: i64,
     end_ms: i64,
@@ -67,6 +68,7 @@ async fn discord_update(
     }
     let details = clip(&title);
     let by = clip(&channel);
+    let album = album.as_deref().map(clip);
     let watch = format!("https://www.youtube.com/watch?v={video_id}");
     // One retry: Discord may have restarted since the last write, leaving a dead pipe.
     for attempt in 0..2 {
@@ -74,13 +76,19 @@ async fn discord_update(
             *slot = Some(open(&app_id)?);
         }
         let client = slot.as_mut().expect("connected above");
+        let mut assets = Assets::new().large_image(thumbnail_url.as_str());
+        if let Some(album) = &album {
+            assets = assets.large_text(album.as_str());
+        }
         let activity = Activity::new()
-            .name("ambatune")
+            .name("Ambatune")
             .activity_type(ActivityType::Listening)
+            // The member list then reads "Listening to <artist>" instead of the app name.
+            .status_display_type(StatusDisplayType::State)
             .details(details.as_str())
             .details_url(watch.as_str())
             .state(by.as_str())
-            .assets(Assets::new().large_image(thumbnail_url.as_str()))
+            .assets(assets)
             .timestamps(Timestamps::new().start(start_ms).end(end_ms))
             .buttons(vec![Button::new("Open on YouTube", watch.as_str())]);
         match client.set_activity(activity).map_err(|e| e.to_string()).and_then(|()| check_reply(client)) {
@@ -114,5 +122,5 @@ fn main() {
         .manage(Presence::default())
         .invoke_handler(tauri::generate_handler![discord_update, discord_clear])
         .run(tauri::generate_context!())
-        .expect("failed to start ambatune");
+        .expect("failed to start Ambatune");
 }

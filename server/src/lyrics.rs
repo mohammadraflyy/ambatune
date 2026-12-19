@@ -9,7 +9,7 @@ use crate::radio::NOISE;
 const DURATION_SLACK: f64 = 20.0;
 
 /// Removes bracketed groups, a "| ..." tail and trailing upload noise, keeping case.
-fn clean(title: &str) -> String {
+pub(crate) fn clean(title: &str) -> String {
     let mut out = String::new();
     let mut depth = 0u32;
     for c in title.split('|').next().unwrap_or("").chars() {
@@ -51,7 +51,7 @@ pub fn split_title(title: &str, channel: &str) -> (String, String) {
     (channel_artist(channel), clean(title))
 }
 
-fn channel_artist(channel: &str) -> String {
+pub(crate) fn channel_artist(channel: &str) -> String {
     let mut artist = channel.trim();
     for suffix in [" - Topic", "VEVO", "Official"] {
         artist = artist.strip_suffix(suffix).unwrap_or(artist).trim();

@@ -59,3 +59,12 @@ pub struct Lyrics {
     pub synced: Option<Vec<LyricLine>>,
     pub plain: Option<String>,
 }
+
+/// Clean song identity for a video, looked up from a music catalogue.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SongMeta {
+    pub song: String,
+    pub artist: String,
+    pub album: Option<String>,
+    pub artwork: Option<String>,
+}

@@ -33,6 +33,11 @@ pub fn open(path: &str) -> Result<Connection> {
              id TEXT PRIMARY KEY,
              json TEXT NOT NULL,
              fetched_at INTEGER NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS meta (
+             id TEXT PRIMARY KEY,
+             json TEXT NOT NULL,
+             fetched_at INTEGER NOT NULL
          );",
     )?;
     Ok(conn)
@@ -213,6 +218,24 @@ pub fn cached_lyrics(conn: &Connection, id: &str) -> Result<Option<(String, i64)
 pub fn cache_lyrics(conn: &Connection, id: &str, json: &str, fetched_at: i64) -> Result<()> {
     conn.execute(
         "INSERT OR REPLACE INTO lyrics (id, json, fetched_at) VALUES (?1, ?2, ?3)",
+        params![id, json, fetched_at],
+    )?;
+    Ok(())
+}
+
+/// Cached song metadata JSON for a video and when it was fetched.
+pub fn cached_meta(conn: &Connection, id: &str) -> Result<Option<(String, i64)>> {
+    conn.query_row(
+        "SELECT json, fetched_at FROM meta WHERE id = ?1",
+        [id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )
+    .optional()
+}
+
+pub fn cache_meta(conn: &Connection, id: &str, json: &str, fetched_at: i64) -> Result<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO meta (id, json, fetched_at) VALUES (?1, ?2, ?3)",
         params![id, json, fetched_at],
     )?;
     Ok(())
