@@ -3,6 +3,9 @@ import './updater.js';
 import { createLikes } from './likes.js';
 import { resumeOn, saveSession, loadSession } from './persist.js';
 import { initShortcuts } from './shortcuts.js';
+import { initMiniPlayer } from './miniplayer.js';
+import { initSearchHistory } from './search.js';
+import { initPlaylistImport } from './importer.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -40,6 +43,8 @@ const ICONS = {
   moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/>',
   keyboard: '<path d="M3 6h18v12H3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M6 9h2v2H6zm4 0h2v2h-2zm4 0h2v2h-2zm-8 4h12v2H6z"/>',
   chart: '<path d="M4 20V10h3.5v10zm6.25 0V4h3.5v16zm6.25 0v-7H20v7z"/>',
+  mini: '<rect x="3" y="5" width="18" height="14" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="11.5" y="11.5" width="7" height="5" rx="1"/>',
+  'mini-exit': '<rect x="3" y="5" width="18" height="14" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 9h6v6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
   mic: '<path d="M12 2.5a3.5 3.5 0 0 1 3.5 3.5v5a3.5 3.5 0 0 1-7 0V6A3.5 3.5 0 0 1 12 2.5z"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21m-3.5 0h7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
   clock: '<path d="M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zm0 2a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm-1 2h2v4.6l3.2 3.2-1.4 1.4-3.8-3.8z"/>',
   edit: '<path d="M4 20h4L19 9l-4-4L4 16z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
@@ -511,7 +516,7 @@ function render() {
   $('#main').classList.remove('lyrics-synced');
   $('#lyrics-btn').setAttribute('aria-pressed', String(view.type === 'lyrics'));
   if (view.type === 'home') renderHome(root);
-  else if (view.type === 'search') renderSearchStart(root);
+  else if (view.type === 'search') (view.q ? renderSearchResults(root, view) : renderSearchStart(root));
   else if (view.type === 'lyrics') renderLyrics(root, view);
   else if (view.type === 'stats') renderStats(root, view);
   else renderList(root, view);
@@ -567,6 +572,7 @@ function renderHome(root) {
     ? h('div', { class: 'tiles' }, recent.map((t, i) => tile(t, recent, i)))
     : h('p', { class: 'muted-line' }, tx('nothingPlayed')));
 
+  if (data.daily?.length) root.append(cardSection(tx('dailyMixes'), data.daily, 'Mix', ''));
   root.append(cardSection(tx('madeForYou'), data.mixes, 'Mix', tx('mixesEmpty')));
   root.append(cardSection(tx('recommendedPlaylists'), data.playlists, 'Playlist', tx('playlistsEmpty')));
 }
@@ -612,12 +618,91 @@ function renderSearchStart(root) {
     h('p', {}, tx('searchStartText'))));
 }
 
+const SEARCH_KINDS = ['tracks', 'channels', 'playlists'];
+
+// Songs reuse the track list view; channels and playlists have their own result grids.
+function runSearch(q, kind = 'tracks') {
+  const load = () => api(`/search?q=${encodeURIComponent(q)}&kind=${kind}`);
+  state.lastSearch = kind === 'tracks'
+    ? { type: 'list', kind: 'Search', title: q, searchKind: kind, load }
+    : { type: 'search', q, title: q, searchKind: kind, load };
+  go(state.lastSearch);
+}
+
+function searchChips(view) {
+  return h('div', { class: 'chips', role: 'group', 'aria-label': tx('searchIn') }, SEARCH_KINDS.map((k) => h('button', {
+    type: 'button', class: 'chip', 'aria-pressed': String(view.searchKind === k),
+    onclick: () => { if (view.searchKind !== k) runSearch(view.title, k); },
+  }, tx(`kind_${k}`))));
+}
+
+function renderSearchResults(root, view) {
+  root.append(h('section', { class: 'hero search-hero' }, h('h1', { class: 'greeting' }, view.title), searchChips(view)));
+  if (view.error) {
+    root.append(errorBox(tx('searchFailed'), view.error, () => runLoad(view)));
+    return;
+  }
+  if (!view.tracks) {
+    root.append(h('p', { class: 'sr-only', role: 'status' }, tx('searching')),
+      h('div', { class: 'cards' }, Array.from({ length: 6 }, () => h('div', { class: 'card' }, h('div', { class: 'sk sk-card' }), h('div', { class: 'sk sk-line' })))));
+    return;
+  }
+  if (!view.tracks.length) {
+    root.append(h('div', { class: 'empty' }, h('p', {}, tx('emptySearch', { q: view.title }))));
+    return;
+  }
+  if (view.searchKind === 'channels') {
+    root.append(h('div', { class: 'cards' }, view.tracks.map((c) => h('article', { class: 'card channel-card' },
+      h('div', { class: 'card-art' }, c.thumbnail
+        ? h('img', { class: 'avatar', src: c.thumbnail, alt: '', width: 176, height: 176, loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' })
+        : h('div', { class: 'avatar initial' }, c.name.charAt(0).toUpperCase())),
+      h('h3', { class: 'card-title' }, h('button', { type: 'button', class: 'card-open', onclick: () => openChannel({ channel: c.name, channel_id: c.id }) }, c.name)),
+      h('p', { class: 'card-sub' }, tx('kindChannel'))))));
+    return;
+  }
+  root.append(h('div', { class: 'cards' }, view.tracks.map((pl) => h('article', { class: 'card' },
+    h('div', { class: 'card-art' }, h('div', { class: 'cover' }, pl.thumbnail
+      ? h('img', { src: smallThumb(pl.thumbnail), alt: '', width: 320, height: 180, loading: 'lazy', decoding: 'async' })
+      : h('span', { class: 'initial' }, icon('note')))),
+    h('h3', { class: 'card-title' }, h('button', { type: 'button', class: 'card-open', onclick: () => openYtPlaylist(pl) }, pl.title)),
+    h('p', { class: 'card-sub' }, pl.channel || '')))));
+}
+
+// Search returns large hq720 frames for playlists; the 320x180 mqdefault of the same video is enough for a card.
+function smallThumb(url) {
+  const id = url.match(/i\.ytimg\.com\/vi\/([\w-]{11})\//)?.[1];
+  return id ? thumb(id) : url;
+}
+
+function openYtPlaylist(pl) {
+  go({ type: 'list', kind: 'YtPlaylist', title: pl.title, subtitle: pl.channel, ytPlaylistId: pl.id, load: () => api(`/yt-playlists/${encodeURIComponent(pl.id)}/tracks`) });
+}
+
+async function saveYtPlaylist(view, button) {
+  button.disabled = true;
+  try {
+    const p = await api('/playlists/import', { method: 'POST', body: { url: `https://www.youtube.com/playlist?list=${view.ytPlaylistId}` } });
+    await loadPlaylists();
+    toast(tx('savedPlaylist', { name: p.name }), 'info', { label: tx('view'), run: () => openPlaylistById(p.id) });
+  } catch (e) {
+    toast(tx('importError', { msg: e.message }), 'error');
+  }
+  button.disabled = false;
+}
+
+function openPlaylistById(id) {
+  const p = state.playlists?.find((x) => x.id === id);
+  if (p) openPlaylist(p);
+}
+
+const searchHistory = initSearchHistory({ h, tx, icon, form: $('#search-form'), input: $('#search-input'), onPick: (q) => runSearch(q) });
+
 $('#search-form').addEventListener('submit', (e) => {
   e.preventDefault();
   const q = $('#search-input').value.trim();
   if (!q) return;
-  state.lastSearch = { type: 'list', kind: 'Search', title: q, load: () => api(`/search?q=${encodeURIComponent(q)}`) };
-  go(state.lastSearch);
+  searchHistory.add(q);
+  runSearch(q);
 });
 
 /* List view (search results, channel, mix, playlist) */
@@ -982,6 +1067,7 @@ function renderList(root, view) {
       view.subtitle && h('p', { class: 'list-sub' }, view.subtitle),
       h('p', { class: 'list-meta' }, meta)));
   root.append(head);
+  if (view.kind === 'Search') head.querySelector('.list-info').append(searchChips(view));
   applyTint(view);
 
   if (view.error) {
@@ -1003,13 +1089,15 @@ function renderList(root, view) {
       Mix: tx('emptyMix'),
       Recent: tx('emptyRecent'),
       Liked: tx('emptyLiked'),
+      YtPlaylist: tx('emptyYt'),
     }[view.kind];
     root.append(h('div', { class: 'list-actions' }), h('div', { class: 'empty' }, h('p', {}, text)));
     return;
   }
   root.append(
     h('div', { class: 'list-actions' },
-      h('button', { type: 'button', class: 'big-play', 'aria-label': tx('playItem', { title: view.title }), onclick: () => playFromView(view, 0) }, icon('play'))),
+      h('button', { type: 'button', class: 'big-play', 'aria-label': tx('playItem', { title: view.title }), onclick: () => playFromView(view, 0) }, icon('play')),
+      view.ytPlaylistId && h('button', { type: 'button', class: 'btn-ghost', onclick: (e) => saveYtPlaylist(view, e.currentTarget) }, tx('saveAsPlaylist'))),
     trackTable(view));
 }
 
@@ -1304,13 +1392,26 @@ async function deletePlaylist(p) {
 const createForm = $('#create-form');
 const createInput = $('#create-name');
 
-$('#new-playlist').addEventListener('click', () => {
-  createForm.hidden = !createForm.hidden;
-  if (!createForm.hidden) {
-    createInput.value = '';
-    createInput.focus();
-  }
+function showCreateForm() {
+  createForm.hidden = false;
+  createInput.value = '';
+  createInput.focus();
+}
+
+const playlistImport = initPlaylistImport({
+  h, tx, api, toast,
+  onImported: async (p) => {
+    await loadPlaylists();
+    openPlaylistById(p.id);
+  },
 });
+
+$('#new-playlist').setAttribute('aria-haspopup', 'menu');
+$('#new-playlist').setAttribute('aria-expanded', 'false');
+$('#new-playlist').addEventListener('click', () => openMenu($('#new-playlist'), [
+  menuItem(tx('createPlaylist'), 'plus', showCreateForm),
+  menuItem(tx('importPlaylist'), 'library', () => playlistImport.open()),
+]));
 createInput.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     createForm.hidden = true;
@@ -1972,7 +2073,6 @@ function updateMediaSession(t) {
     artwork: [
       ...(meta.artwork ? [{ src: meta.artwork, sizes: '512x512', type: 'image/jpeg' }] : []),
       { src: thumb(t.id), sizes: '320x180', type: 'image/jpeg' },
-      { src: `https://i.ytimg.com/vi/${t.id}/hqdefault.jpg`, sizes: '480x360', type: 'image/jpeg' },
     ],
   });
 }
@@ -2097,6 +2197,8 @@ $('#nav-forward').addEventListener('click', () => {
 });
 
 const appWindow = window.__TAURI__?.window?.getCurrentWindow();
+// Set up after the title bar, but applyLanguage() relabels its button.
+let mini = null;
 
 async function syncMaximized() {
   const max = await appWindow.isMaximized();
@@ -2128,6 +2230,7 @@ function applyLanguage() {
   showCrossfade();
   showDiscordStatus();
   applySidebar();
+  mini?.relabel?.();
   if (appWindow) syncMaximized();
   renderNow();
   renderQueue();
@@ -2300,6 +2403,7 @@ likes.onChange(() => {
 });
 likes.load();
 go({ type: 'home' });
+mini = initMiniPlayer({ appWindow, button: $('#mini-btn'), tx, setIcon });
 initShortcuts({
   h,
   tx,
