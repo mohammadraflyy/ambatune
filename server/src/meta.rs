@@ -24,7 +24,7 @@ struct SearchReply {
 }
 
 /// Lowercase letters and digits only, so punctuation and spacing differences don't matter.
-fn normalize(s: &str) -> String {
+pub(crate) fn normalize(s: &str) -> String {
     s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
 

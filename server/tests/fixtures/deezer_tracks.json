@@ -1,0 +1,36 @@
+{
+ "data": [
+  {
+   "id": 116348632,
+   "title": "Hey Jude (Remastered 2015)",
+   "title_short": "Hey Jude",
+   "duration": 429,
+   "artist": {
+    "id": 1,
+    "name": "The Beatles"
+   }
+  },
+  {
+   "id": 92551068,
+   "title": "What a Wonderful World (Remastered)",
+   "title_short": "What a Wonderful World",
+   "duration": 140,
+   "artist": {
+    "id": 2337,
+    "name": "Louis Armstrong"
+   }
+  },
+  {
+   "id": 366450991,
+   "title": "Nights In White Satin",
+   "title_short": "Nights In White Satin",
+   "duration": 265,
+   "artist": {
+    "id": 4212,
+    "name": "The Moody Blues"
+   }
+  }
+ ],
+ "total": 50,
+ "next": "https://api.deezer.com/playlist/908622995/tracks?limit=3&index=3"
+}

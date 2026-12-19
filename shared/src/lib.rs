@@ -46,6 +46,67 @@ pub struct ImportPlaylist {
     pub url: String,
 }
 
+/// Body of `POST /imports`: exactly one of a playlist/album URL (Spotify, Apple Music,
+/// Deezer, YouTube) or pasted text ("Artist - Title" lines or CSV). `name` overrides the
+/// playlist name, which otherwise comes from the source.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct NewImport {
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub text: Option<String>,
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
+/// Reply of `POST /imports`; poll `GET /imports/{job_id}`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImportStarted {
+    pub job_id: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ImportStatus {
+    Parsing,
+    Matching,
+    Done,
+    Error,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ImportSource {
+    Spotify,
+    Apple,
+    Deezer,
+    Youtube,
+    Text,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UnmatchedSong {
+    pub title: String,
+    pub artist: String,
+}
+
+/// Progress of an import job. The playlist is created once matching finishes, holding the
+/// matched songs in source order.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImportJob {
+    pub status: ImportStatus,
+    pub source: ImportSource,
+    /// The source playlist or album name; empty until parsed.
+    pub title: String,
+    pub total: u32,
+    pub matched: u32,
+    pub unmatched: Vec<UnmatchedSong>,
+    pub playlist: Option<Playlist>,
+    /// The source listed fewer songs than it holds (Spotify embeds stop at 100).
+    pub truncated: bool,
+    pub error: Option<String>,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SearchKind {

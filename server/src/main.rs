@@ -1,5 +1,6 @@
 mod daily;
 mod db;
+mod imports;
 mod lyrics;
 mod meta;
 mod radio;
@@ -21,9 +22,10 @@ use axum::{Json, Router};
 use rusqlite::Connection;
 use serde::Deserialize;
 use shared::{
-    ApiError, Download, DownloadStatus, Health, HiddenItem, HiddenKind, Home, ImportPlaylist,
-    Lyrics, Mix, MoveTrack, NewHidden, NewListen, NewPlaylist, Playlist, SearchKind, SongMeta,
-    Stats, StatsRange, Track,
+    ApiError, Download, DownloadStatus, Health, HiddenItem, HiddenKind, Home, ImportJob,
+    ImportPlaylist, ImportStarted, ImportStatus, Lyrics, Mix, MoveTrack, NewHidden, NewImport,
+    NewListen, NewPlaylist, Playlist, SearchKind, SongMeta, Stats, StatsRange, Track,
+    UnmatchedSong,
 };
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio::sync::{OnceCell, Semaphore};
@@ -50,6 +52,14 @@ struct AppState {
     download_slots: Semaphore,
     /// Daily mixes and the local date they were built for.
     daily: Mutex<Option<(chrono::NaiveDate, Vec<Mix>)>>,
+    /// Import jobs by id; finished ones are dropped after IMPORT_KEEP.
+    imports: Mutex<HashMap<String, ImportEntry>>,
+}
+
+struct ImportEntry {
+    job: ImportJob,
+    finished: Option<Instant>,
+    task: Option<JoinHandle<()>>,
 }
 
 impl AppState {
@@ -138,6 +148,7 @@ async fn main() {
         download_tasks: Mutex::new(HashMap::new()),
         download_slots: Semaphore::new(2),
         daily: Mutex::new(None),
+        imports: Mutex::new(HashMap::new()),
     });
     let unfinished = db::requeue_unfinished(&state.db.lock().unwrap())
         .unwrap_or_else(|e| panic!("read downloads: {e}"));
@@ -169,6 +180,11 @@ async fn main() {
         .route("/yt-playlists/{id}/tracks", get(yt_playlist_tracks))
         .route("/playlists", get(list_playlists).post(create_playlist))
         .route("/playlists/import", post(import_playlist))
+        .route("/imports", post(start_import))
+        .route(
+            "/imports/{job_id}",
+            get(import_status).delete(cancel_import),
+        )
         .route(
             "/playlists/{id}",
             put(update_playlist).delete(delete_playlist),
@@ -727,6 +743,244 @@ async fn import_playlist(
         name,
         &tracks,
     )?))
+}
+
+/// Finished import jobs stay readable this long.
+const IMPORT_KEEP: Duration = Duration::from_secs(3600);
+const MAX_IMPORT_TEXT: usize = 200 * 1024;
+
+fn prune_imports(jobs: &mut HashMap<String, ImportEntry>) {
+    jobs.retain(|_, e| e.finished.is_none_or(|t| t.elapsed() < IMPORT_KEEP));
+}
+
+/// Applies `f` to a job still on record; cancelled jobs are gone and ignore updates.
+fn update_import(s: &AppState, id: &str, f: impl FnOnce(&mut ImportJob)) {
+    if let Some(e) = s.imports.lock().unwrap().get_mut(id) {
+        f(&mut e.job);
+    }
+}
+
+async fn start_import(
+    State(s): Shared,
+    Json(p): Json<NewImport>,
+) -> ApiResult<(StatusCode, Json<ImportStarted>)> {
+    let name = p
+        .name
+        .as_deref()
+        .map(valid_name)
+        .transpose()?
+        .map(str::to_string);
+    let url = p.url.as_deref().map(str::trim).filter(|u| !u.is_empty());
+    let text = p.text.as_deref().filter(|t| !t.trim().is_empty());
+    let source = match (url, text) {
+        (Some(url), None) => imports::parse_url(url).map_err(|r| match r {
+            imports::Reject::Invalid(m) => AppError::bad_request(m),
+            imports::Reject::Unsupported(m) => AppError(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                format!("{m}. You can paste the songs as text or CSV instead."),
+            ),
+        })?,
+        (None, Some(text)) => {
+            if text.len() > MAX_IMPORT_TEXT || text.lines().count() > imports::MAX_SONGS {
+                return Err(AppError::bad_request(
+                    "text must be at most 200 KB and 2000 lines",
+                ));
+            }
+            let songs = imports::parse_text(text);
+            if songs.is_empty() {
+                return Err(AppError::bad_request("text lists no songs"));
+            }
+            imports::Source::Text(songs)
+        }
+        _ => return Err(AppError::bad_request("send either url or text")),
+    };
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let job_id = format!("{:x}-{n:x}", ytdlp::now_secs());
+    let job = ImportJob {
+        status: ImportStatus::Parsing,
+        source: source.kind(),
+        title: String::new(),
+        total: 0,
+        matched: 0,
+        unmatched: Vec::new(),
+        playlist: None,
+        truncated: false,
+        error: None,
+    };
+    {
+        let mut jobs = s.imports.lock().unwrap();
+        prune_imports(&mut jobs);
+        jobs.insert(
+            job_id.clone(),
+            ImportEntry {
+                job,
+                finished: None,
+                task: None,
+            },
+        );
+    }
+    let task = tokio::spawn({
+        let (s, id) = (s.clone(), job_id.clone());
+        async move {
+            let result = run_import(&s, &id, source, name).await;
+            if let Some(e) = s.imports.lock().unwrap().get_mut(&id) {
+                if let Err(err) = result {
+                    eprintln!("import {id} failed: {err}");
+                    e.job.status = ImportStatus::Error;
+                    e.job.error = Some(err);
+                }
+                e.finished = Some(Instant::now());
+            }
+        }
+    });
+    if let Some(e) = s.imports.lock().unwrap().get_mut(&job_id) {
+        e.task = Some(task);
+    }
+    Ok((StatusCode::ACCEPTED, Json(ImportStarted { job_id })))
+}
+
+/// Reads the source, matches each song on YouTube three at a time, then creates the
+/// playlist from the matches in source order.
+async fn run_import(
+    s: &AppState,
+    id: &str,
+    source: imports::Source,
+    name: Option<String>,
+) -> Result<(), String> {
+    let listing = match source {
+        imports::Source::Youtube(list) => {
+            let (title, mut tracks) = ytdlp::playlist(&list).await?;
+            tracks.retain(|t| valid_track(t).is_ok());
+            if tracks.is_empty() {
+                return Err("playlist has no playable tracks".to_string());
+            }
+            let title = title.unwrap_or_default();
+            let playlist = save_import(s, name, &title, &tracks)?;
+            update_import(s, id, |j| {
+                j.title = title;
+                j.total = tracks.len() as u32;
+                j.matched = tracks.len() as u32;
+                j.playlist = Some(playlist);
+                j.status = ImportStatus::Done;
+            });
+            return Ok(());
+        }
+        imports::Source::Text(songs) => imports::Listing {
+            title: String::new(),
+            songs,
+            truncated: false,
+        },
+        other => imports::fetch(&other)
+            .await
+            .map_err(|e| format!("{e}. You can paste the songs as text or CSV instead."))?,
+    };
+    if listing.songs.is_empty() {
+        return Err("the source lists no songs".to_string());
+    }
+    update_import(s, id, |j| {
+        j.status = ImportStatus::Matching;
+        j.title = listing.title.clone();
+        j.total = listing.songs.len() as u32;
+        j.truncated = listing.truncated;
+    });
+    let slots = Arc::new(Semaphore::new(3));
+    let mut set = tokio::task::JoinSet::new();
+    for (i, song) in listing.songs.iter().cloned().enumerate() {
+        let slots = slots.clone();
+        set.spawn(async move {
+            let _slot = slots.acquire_owned().await;
+            (i, imports::match_song(&song).await)
+        });
+    }
+    let mut found: Vec<Option<Track>> = vec![None; listing.songs.len()];
+    let mut last_err = None;
+    while let Some(done) = set.join_next().await {
+        let (i, result) = done.map_err(|e| format!("matching failed: {e}"))?;
+        let song = &listing.songs[i];
+        let track = result.unwrap_or_else(|e| {
+            eprintln!("import {id}: search for {:?} failed: {e}", song.title);
+            last_err = Some(e);
+            None
+        });
+        if track.is_some() {
+            found[i] = track;
+            update_import(s, id, |j| j.matched += 1);
+        } else {
+            let miss = UnmatchedSong {
+                title: song.title.clone(),
+                artist: song.artist.clone(),
+            };
+            update_import(s, id, |j| j.unmatched.push(miss));
+        }
+    }
+    let unmatched: Vec<UnmatchedSong> = listing
+        .songs
+        .iter()
+        .zip(&found)
+        .filter(|(_, t)| t.is_none())
+        .map(|(song, _)| UnmatchedSong {
+            title: song.title.clone(),
+            artist: song.artist.clone(),
+        })
+        .collect();
+    update_import(s, id, |j| j.unmatched = unmatched);
+    let tracks: Vec<Track> = found.into_iter().flatten().collect();
+    if tracks.is_empty() {
+        return Err(match last_err {
+            Some(e) => format!("YouTube search failed: {e}"),
+            None => "none of the songs could be found on YouTube".to_string(),
+        });
+    }
+    let playlist = save_import(s, name, &listing.title, &tracks)?;
+    update_import(s, id, |j| {
+        j.playlist = Some(playlist);
+        j.status = ImportStatus::Done;
+    });
+    Ok(())
+}
+
+fn save_import(
+    s: &AppState,
+    name: Option<String>,
+    title: &str,
+    tracks: &[Track],
+) -> Result<Playlist, String> {
+    let title = title.trim();
+    let name = name.unwrap_or_else(|| {
+        if title.is_empty() {
+            "Imported playlist"
+        } else {
+            title
+        }
+        .to_string()
+    });
+    db::import_playlist(&s.db.lock().unwrap(), &name, tracks).map_err(|e| {
+        eprintln!("db error: {e}");
+        "could not save the playlist".to_string()
+    })
+}
+
+async fn import_status(State(s): Shared, Path(id): Path<String>) -> ApiResult<Json<ImportJob>> {
+    let mut jobs = s.imports.lock().unwrap();
+    prune_imports(&mut jobs);
+    jobs.get(&id)
+        .map(|e| Json(e.job.clone()))
+        .ok_or_else(AppError::not_found)
+}
+
+/// Stops a running import (nothing is saved) or forgets a finished one.
+async fn cancel_import(State(s): Shared, Path(id): Path<String>) -> ApiResult<StatusCode> {
+    let entry = s
+        .imports
+        .lock()
+        .unwrap()
+        .remove(&id)
+        .ok_or_else(AppError::not_found)?;
+    if let Some(task) = entry.task {
+        task.abort();
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn move_track(
