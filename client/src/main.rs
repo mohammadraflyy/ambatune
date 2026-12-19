@@ -84,7 +84,11 @@ async fn discord_update(
             *slot = Some(open(&app_id)?);
         }
         let client = slot.as_mut().expect("connected above");
-        let mut assets = Assets::new().large_image(thumbnail_url.as_str());
+        // The app badge in the cover's corner, like the big streaming apps; served by the GitHub Pages site.
+        let mut assets = Assets::new()
+            .large_image(thumbnail_url.as_str())
+            .small_image("https://mohammadraflyy.github.io/ambatune/assets/icon-96.png")
+            .small_text("Ambatune");
         if let Some(album) = &album {
             assets = assets.large_text(album.as_str());
         }
