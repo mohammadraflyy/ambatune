@@ -1,5 +1,8 @@
 import { t as tx, has as hasString, lang } from './i18n.js';
 import './updater.js';
+import { createLikes } from './likes.js';
+import { resumeOn, saveSession, loadSession } from './persist.js';
+import { initShortcuts } from './shortcuts.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -31,6 +34,11 @@ const ICONS = {
   'win-max': '<rect x="3" y="3" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6"/>',
   'win-restore': '<path d="M7 7V3h14v14h-4" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="3" y="7" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6"/>',
   'win-close': '<path d="m3 3 18 18M21 3 3 21" stroke="currentColor" stroke-width="1.6"/>',
+  heart: '<path d="M12 20.5s-7.5-4.6-7.5-10.3A4.2 4.2 0 0 1 12 7.6a4.2 4.2 0 0 1 7.5 2.6c0 5.7-7.5 10.3-7.5 10.3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
+  'heart-filled': '<path d="M12 20.5s-7.5-4.6-7.5-10.3A4.2 4.2 0 0 1 12 7.6a4.2 4.2 0 0 1 7.5 2.6c0 5.7-7.5 10.3-7.5 10.3z"/>',
+  grip: '<circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/>',
+  moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/>',
+  keyboard: '<path d="M3 6h18v12H3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M6 9h2v2H6zm4 0h2v2h-2zm4 0h2v2h-2zm-8 4h12v2H6z"/>',
   chart: '<path d="M4 20V10h3.5v10zm6.25 0V4h3.5v16zm6.25 0v-7H20v7z"/>',
   mic: '<path d="M12 2.5a3.5 3.5 0 0 1 3.5 3.5v5a3.5 3.5 0 0 1-7 0V6A3.5 3.5 0 0 1 12 2.5z"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21m-3.5 0h7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
   clock: '<path d="M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zm0 2a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm-1 2h2v4.6l3.2 3.2-1.4 1.4-3.8-3.8z"/>',
@@ -264,6 +272,8 @@ function toast(message, kind = 'info', action = null) {
   setTimeout(remove, 6000);
 }
 
+const likes = createLikes({ api, tx, toast });
+
 /* Menu */
 
 let menuTrigger = null;
@@ -396,6 +406,7 @@ $('#open-settings').addEventListener('click', () => {
   $('#motion').value = localStorage.getItem('motion') || 'system';
   $('#motion-hint').hidden = !systemReducedMotion.matches;
   $('#autoplay').checked = autoplayOn();
+  $('#resume').checked = resumeOn();
   $('#discord-on').checked = discordOn();
   showDiscordStatus();
   $('#settings').showModal();
@@ -428,6 +439,7 @@ $('#settings-form').addEventListener('submit', (e) => {
   localStorage.setItem('motion', $('#motion').value);
   applyMotion();
   localStorage.setItem('autoplay', $('#autoplay').checked ? 'on' : 'off');
+  localStorage.setItem('resume', $('#resume').checked ? 'on' : 'off');
   localStorage.setItem('discord', $('#discord-on').checked ? 'on' : 'off');
   $('#settings').close();
   syncPresence();
@@ -436,6 +448,7 @@ $('#settings-form').addEventListener('submit', (e) => {
     else localStorage.setItem('server', url.origin);
     state.home = null;
     loadPlaylists();
+    likes.load();
     go({ type: 'home' });
   }
 });
@@ -989,6 +1002,7 @@ function renderList(root, view) {
       Playlist: tx('emptyPlaylist'),
       Mix: tx('emptyMix'),
       Recent: tx('emptyRecent'),
+      Liked: tx('emptyLiked'),
     }[view.kind];
     root.append(h('div', { class: 'list-actions' }), h('div', { class: 'empty' }, h('p', {}, text)));
     return;
@@ -1031,12 +1045,13 @@ function trackRow(view, track, index) {
     row.classList.add('selected');
   });
   row.addEventListener('dblclick', play);
+  if (view.kind === 'Playlist') makeReorderable(row, index, view.tracks.length, (from, to) => movePlaylistTrack(view, from, to));
   prepareOnHover(row, track);
   row.addEventListener('focus', () => prepare(track));
   row.addEventListener('keydown', (e) => {
     if (e.target !== row) return;
     if (e.key === 'Enter') play();
-    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    else if (!e.altKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
       e.preventDefault();
       (e.key === 'ArrowDown' ? row.nextElementSibling : row.previousElementSibling)?.focus();
     }
@@ -1073,6 +1088,7 @@ function trackMenu(trigger, ctx, track, index, pointer) {
   const items = [
     submenuItem(tx('addToPlaylist'), 'plus', () => playlistSubmenu(track)),
     menuItem(tx('addToQueue'), 'queue', () => addToQueue(track)),
+    menuItem(tx(likes.has(track.id) ? 'unlike' : 'like'), likes.has(track.id) ? 'heart-filled' : 'heart', () => likes.toggle(track)),
     h('div', { class: 'menu-sep', role: 'separator' }),
     menuItem(tx('goToChannel'), 'person', () => openChannel(track)),
     menuItem(tx('openOnYouTube'), 'forward', () => openExternal(watchUrl(track))),
@@ -1178,6 +1194,11 @@ async function removeFromPlaylist(view, index) {
 function renderPlaylists() {
   const list = $('#playlists');
   if (list.querySelector('.pl-rename')) return;
+  renderPlaylistRows(list);
+  list.prepend(likedRow());
+}
+
+function renderPlaylistRows(list) {
   if (state.playlistsError && !state.playlists) {
     list.replaceChildren(h('li', { class: 'lib-empty' }, h('strong', {}, tx('playlistsError')), state.playlistsError,
       h('button', { type: 'button', class: 'btn-ghost lib-retry', onclick: loadPlaylists }, tx('tryAgain'))));
@@ -1192,6 +1213,19 @@ function renderPlaylists() {
     return;
   }
   list.replaceChildren(...state.playlists.map(playlistRow));
+}
+
+// Liked Songs is pinned above the playlists and always present, even before any playlist exists.
+function likedRow() {
+  const active = state.view?.kind === 'Liked';
+  return h('li', { class: `pl-row liked-row${active ? ' active' : ''}`, 'data-context': 'liked' },
+    h('button', { type: 'button', class: 'pl-open', 'aria-label': tx('likedSongs'), title: tx('likedSongs'), 'aria-current': active ? 'page' : null, onclick: openLiked },
+      h('div', { class: 'cover liked-cover' }, icon('heart-filled')),
+      h('span', { class: 'pl-text', 'aria-hidden': 'true' }, h('span', { class: 'pl-name' }, tx('likedSongs')), h('span', { class: 'pl-meta' }, tx('playlistMeta', { songs: songs(likes.count()) })))));
+}
+
+function openLiked() {
+  go({ type: 'list', kind: 'Liked', title: tx('likedSongs'), load: () => api('/likes') });
 }
 
 function playlistRow(p) {
@@ -1644,7 +1678,20 @@ function renderNow() {
   now.replaceChildren(img(t.id, true),
     h('div', { class: 'now-text' },
       h('span', { class: 'now-title', title: t.title }, t.title),
-      h('button', { type: 'button', class: 'now-ch', onclick: () => openChannel(t) }, t.channel)));
+      h('button', { type: 'button', class: 'now-ch', onclick: () => openChannel(t) }, t.channel)),
+    h('button', { type: 'button', class: 'ctl like-btn', id: 'like-btn', onclick: () => likes.toggle(t) }, icon('heart')));
+  updateLikeButton();
+}
+
+function updateLikeButton() {
+  const btn = $('#like-btn');
+  const t = current();
+  if (!btn || !t) return;
+  const liked = likes.has(t.id);
+  btn.setAttribute('aria-pressed', String(liked));
+  btn.setAttribute('aria-label', tx(liked ? 'unlike' : 'like'));
+  btn.title = tx(liked ? 'unlike' : 'like');
+  setIcon(btn.firstElementChild, liked ? 'heart-filled' : 'heart');
 }
 
 function duration() {
@@ -1824,8 +1871,31 @@ function panelRow(t, label, onPlay, isCurrent = false, ctx = null) {
 function queueItem(pos) {
   const t = player.queue[player.order[pos]];
   const isCurrent = pos === player.pos;
-  return panelRow(t, tx(isCurrent ? 'nowPlayingBy' : 'playBy', { title: t.title, channel: t.channel }),
+  const row = panelRow(t, tx(isCurrent ? 'nowPlayingBy' : 'playBy', { title: t.title, channel: t.channel }),
     () => { player.pos = pos; startCurrent(300); }, isCurrent);
+  if (pos > player.pos) {
+    row.append(h('button', { type: 'button', class: 'icon-btn q-remove', 'aria-label': tx('removeFromQueue', { title: t.title }), onclick: () => removeFromQueue(pos) }, icon('close')));
+    const first = player.pos + 1;
+    makeReorderable(row, pos - first, player.order.length - first, (from, to) => moveInQueue(first + from, first + to));
+  }
+  return row;
+}
+
+// Upcoming songs only: the current one and history stay put.
+function moveInQueue(from, to) {
+  const [entry] = player.order.splice(from, 1);
+  player.order.splice(to, 0, entry);
+  retargetPreload();
+  renderQueue();
+  // Row 0 in the panel is the current song, so upcoming position `to` is row to - pos.
+  document.querySelectorAll('#queue-body .q-row')[to - player.pos]?.querySelector('.q-item').focus();
+}
+
+function removeFromQueue(pos) {
+  const [entry] = player.order.splice(pos, 1);
+  player.manual.delete(entry);
+  retargetPreload();
+  renderQueue();
 }
 
 let panelTab = 'queue';
@@ -2071,6 +2141,109 @@ $('#lang').addEventListener('change', () => {
   applyLanguage();
 });
 
+/* Reordering: drag and drop plus Alt+Up/Down, shared by playlist rows and the queue panel */
+
+let dragFrom = null;
+
+// index/count are positions within the reorderable list; move(from, to) applies the change.
+function makeReorderable(el, index, count, move) {
+  el.draggable = true;
+  el.classList.add('reorderable');
+  el.addEventListener('dragstart', (e) => {
+    dragFrom = index;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', String(index));
+    el.classList.add('dragging');
+  });
+  el.addEventListener('dragend', () => {
+    dragFrom = null;
+    el.classList.remove('dragging');
+    document.querySelectorAll('.drop-before, .drop-after').forEach((x) => x.classList.remove('drop-before', 'drop-after'));
+  });
+  el.addEventListener('dragover', (e) => {
+    if (dragFrom === null) return;
+    e.preventDefault();
+    const r = el.getBoundingClientRect();
+    const before = e.clientY < r.top + r.height / 2;
+    el.classList.toggle('drop-before', before);
+    el.classList.toggle('drop-after', !before);
+  });
+  el.addEventListener('dragleave', () => el.classList.remove('drop-before', 'drop-after'));
+  el.addEventListener('drop', (e) => {
+    e.preventDefault();
+    const before = el.classList.contains('drop-before');
+    el.classList.remove('drop-before', 'drop-after');
+    if (dragFrom === null) return;
+    // Index in the list once the dragged item has been taken out.
+    const slot = before ? index : index + 1;
+    const to = slot > dragFrom ? slot - 1 : slot;
+    if (to !== dragFrom) move(dragFrom, to);
+  });
+  el.addEventListener('keydown', (e) => {
+    if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+    const to = index + (e.key === 'ArrowUp' ? -1 : 1);
+    if (to < 0 || to >= count) return;
+    e.preventDefault();
+    e.stopPropagation();
+    move(index, to);
+  });
+}
+
+// Moves the row at once and puts it back if the server refuses.
+async function movePlaylistTrack(view, from, to) {
+  const list = view.tracks;
+  const shift = (a, b) => list.splice(b, 0, list.splice(a, 1)[0]);
+  shift(from, to);
+  render();
+  document.querySelectorAll('tr.row')[to]?.focus();
+  try {
+    await api(`/playlists/${view.playlistId}/tracks/order`, { method: 'PUT', body: { from, to } });
+  } catch (e) {
+    shift(to, from);
+    if (state.view === view) render();
+    toast(tx('reorderError', { msg: e.message }), 'error');
+  }
+}
+
+/* Resume where I left off */
+
+let lastSessionSave = 0;
+
+function persistSession() {
+  if (!resumeOn() || !current()) return;
+  saveSession({
+    queue: player.queue, labels: player.labels, order: player.order, pos: player.pos,
+    context: player.context, contextKey: player.contextKey, manual: [...player.manual], time: audio.currentTime,
+  });
+}
+
+onActive('timeupdate', () => {
+  if (Date.now() - lastSessionSave < 5000) return;
+  lastSessionSave = Date.now();
+  persistSession();
+});
+addEventListener('pagehide', persistSession);
+
+// Loads the saved queue and cues the song at its old position without starting playback.
+function restoreSession() {
+  if (!resumeOn()) return;
+  const s = loadSession();
+  if (!s) return;
+  Object.assign(player, {
+    queue: s.queue, labels: s.labels, order: s.order, pos: s.pos,
+    context: s.context || '', contextKey: s.contextKey || '', manual: new Set(s.manual || []),
+  });
+  const t = current();
+  const deck = audio;
+  deck.preload = 'metadata';
+  deck.dataset.id = t.id;
+  deck.src = streamUrl(t);
+  deck.addEventListener('loadedmetadata', () => { deck.currentTime = s.time || 0; deck.preload = 'auto'; }, { once: true });
+  player.played.add(t.id);
+  listenStart(t);
+  updateMediaSession(t);
+}
+
 /* Start */
 
 document.querySelectorAll('[data-icon]').forEach((el) => setIcon(el, el.dataset.icon));
@@ -2114,8 +2287,31 @@ setVolume(Number(localStorage.getItem('volume') ?? 1));
 $('#app').style.transition = 'none';
 applyLanguage();
 requestAnimationFrame(() => $('#app').style.removeProperty('transition'));
+restoreSession();
 renderNow();
 updatePlayButton();
 updateProgress();
 loadPlaylists();
+likes.onChange(() => {
+  updateLikeButton();
+  renderPlaylists();
+  // The Liked Songs page lists what the server has; reload it after a like or unlike.
+  if (state.view?.kind === 'Liked' && state.view.tracks) runLoad(state.view);
+});
+likes.load();
 go({ type: 'home' });
+initShortcuts({
+  h,
+  tx,
+  actions: {
+    seek: (d) => { if (current()) audio.currentTime = Math.max(0, Math.min(duration(), audio.currentTime + d)); },
+    prev,
+    next: () => next('user'),
+    volume: (d) => setVolume(Math.round(Math.max(0, Math.min(1, userVolume + d)) * 100) / 100),
+    mute: () => $('#mute').click(),
+    focusSearch: () => { $('#search-input').focus(); $('#search-input').select(); },
+    lyrics: () => $('#lyrics-btn').click(),
+    queue: () => $('#queue-btn').click(),
+    like: () => { if (current()) likes.toggle(current()); },
+  },
+});
