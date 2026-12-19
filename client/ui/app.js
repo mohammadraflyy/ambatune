@@ -309,14 +309,12 @@ function confirmDialog(title, text, okLabel) {
 $('#open-settings').addEventListener('click', () => {
   $('#server-url').value = server();
   $('#server-error').hidden = true;
-  $('#discord-error').hidden = true;
   $('#crossfade').value = String(crossfadeSeconds());
   showCrossfade();
   $('#motion').value = localStorage.getItem('motion') || 'system';
   $('#motion-hint').hidden = !systemReducedMotion.matches;
   $('#autoplay').checked = autoplayOn();
   $('#discord-on').checked = discordOn();
-  $('#discord-id').value = localStorage.getItem('discordAppId') || '';
   showDiscordStatus();
   $('#settings').showModal();
 });
@@ -344,19 +342,11 @@ $('#settings-form').addEventListener('submit', (e) => {
     $('#server-error').hidden = false;
     return;
   }
-  const appId = $('#discord-id').value.trim();
-  if (appId && !/^\d{17,20}$/.test(appId)) {
-    $('#discord-error').textContent = 'An Application ID is 17 to 20 digits. Leave the field empty to use the built-in one.';
-    $('#discord-error').hidden = false;
-    $('#discord-id').focus();
-    return;
-  }
   localStorage.setItem('crossfade', $('#crossfade').value);
   localStorage.setItem('motion', $('#motion').value);
   applyMotion();
   localStorage.setItem('autoplay', $('#autoplay').checked ? 'on' : 'off');
   localStorage.setItem('discord', $('#discord-on').checked ? 'on' : 'off');
-  localStorage.setItem('discordAppId', appId);
   $('#settings').close();
   syncPresence();
   if (url.origin !== server()) {
@@ -1554,10 +1544,11 @@ if ('mediaSession' in navigator) {
 
 /* Discord status (desktop app only) */
 
-const DEFAULT_DISCORD_APP_ID = '1583936187373060270';
+const DISCORD_APP_ID = '1583936187373060270';
 const invoke = window.__TAURI__?.core?.invoke;
 const discordOn = () => localStorage.getItem('discord') !== 'off';
-const discordAppId = () => localStorage.getItem('discordAppId') || DEFAULT_DISCORD_APP_ID;
+// An override from an older build would point presence at another app; the ID is fixed now.
+localStorage.removeItem('discordAppId');
 let discordState = 'waiting for a song';
 let presenceQueue = Promise.resolve();
 
@@ -1578,7 +1569,7 @@ async function pushPresence() {
       const start = Date.now() - audio.currentTime * 1000;
       const meta = songMeta(t);
       await invoke('discord_update', {
-        appId: discordAppId(),
+        appId: DISCORD_APP_ID,
         title: meta.song,
         channel: meta.artist,
         thumbnailUrl: meta.artwork || thumb(t.id),
