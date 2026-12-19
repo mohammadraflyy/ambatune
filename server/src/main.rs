@@ -12,17 +12,25 @@ use axum::body::Body;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, put};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use rusqlite::Connection;
 use serde::Deserialize;
 use shared::{ApiError, Home, Lyrics, Mix, NewPlaylist, Playlist, SongMeta, Track};
+use tokio::sync::{OnceCell, Semaphore};
 use tower_http::cors::{AllowOrigin, CorsLayer};
+
+/// Shared slots for work in progress, keyed by id, so concurrent callers await one run.
+type InFlight<T> = Mutex<HashMap<String, Arc<OnceCell<T>>>>;
 
 struct AppState {
     db: Mutex<Connection>,
     http: reqwest::Client,
-    streams: Mutex<HashMap<String, ytdlp::Resolved>>,
+    /// Resolved stream URLs, with whether googlevideo has already served a range for them.
+    streams: Mutex<HashMap<String, (ytdlp::Resolved, bool)>>,
+    resolving: InFlight<Result<ytdlp::Resolved, String>>,
+    /// Caps background prepares; `stream` resolves never wait on it.
+    prepares: Semaphore,
     /// yt-dlp-backed home sections by key ("mix:<id>", "pl:<key>"), with fetch time.
     lists: Mutex<HashMap<String, (Instant, Vec<Track>)>>,
 }
@@ -69,6 +77,8 @@ async fn main() {
         db: Mutex::new(conn),
         http: reqwest::Client::new(),
         streams: Mutex::new(HashMap::new()),
+        resolving: Mutex::new(HashMap::new()),
+        prepares: Semaphore::new(3),
         lists: Mutex::new(HashMap::new()),
     });
     // LAN-only single-user app, so any origin (Tauri webview, test pages) is fine.
@@ -89,6 +99,7 @@ async fn main() {
         .route("/search", get(search))
         .route("/channels/{channel_id}/tracks", get(channel_tracks))
         .route("/tracks/{id}/stream", get(stream))
+        .route("/tracks/{id}/prepare", post(prepare_track))
         .route("/tracks/{id}/radio", get(radio))
         .route("/tracks/{id}/lyrics", get(track_lyrics))
         .route("/tracks/{id}/meta", get(track_meta))
@@ -139,24 +150,129 @@ struct SearchParams {
     q: String,
 }
 
-async fn search(Query(p): Query<SearchParams>) -> ApiResult<Json<Vec<Track>>> {
+async fn search(State(s): Shared, Query(p): Query<SearchParams>) -> ApiResult<Json<Vec<Track>>> {
     if p.q.trim().is_empty() || p.q.chars().count() > 200 {
         return Err(AppError::bad_request("q must be 1-200 characters"));
     }
-    ytdlp::search(&p.q, 20)
+    let tracks = ytdlp::search(&p.q, 20)
         .await
-        .map(Json)
-        .map_err(AppError::bad_gateway)
+        .map_err(AppError::bad_gateway)?;
+    prefetch(&s, tracks.iter().take(4));
+    Ok(Json(tracks))
 }
 
-async fn channel_tracks(Path(channel_id): Path<String>) -> ApiResult<Json<Vec<Track>>> {
+async fn channel_tracks(
+    State(s): Shared,
+    Path(channel_id): Path<String>,
+) -> ApiResult<Json<Vec<Track>>> {
     if !ytdlp::valid_channel_id(&channel_id) {
         return Err(AppError::bad_request("invalid channel id"));
     }
-    ytdlp::channel_tracks(&channel_id)
+    let tracks = ytdlp::channel_tracks(&channel_id)
         .await
-        .map(Json)
-        .map_err(AppError::bad_gateway)
+        .map_err(AppError::bad_gateway)?;
+    prefetch(&s, tracks.iter().take(4));
+    Ok(Json(tracks))
+}
+
+/// Runs `fut` unless a call for the same key is already running, in which case its result is shared.
+async fn dedup<T: Clone>(map: &InFlight<T>, key: &str, fut: impl Future<Output = T>) -> T {
+    let cell = map
+        .lock()
+        .unwrap()
+        .entry(key.to_string())
+        .or_default()
+        .clone();
+    let out = cell.get_or_init(|| fut).await.clone();
+    let mut map = map.lock().unwrap();
+    if map.get(key).is_some_and(|c| Arc::ptr_eq(c, &cell)) {
+        map.remove(key);
+    }
+    out
+}
+
+async fn resolve_shared(s: &AppState, id: &str) -> Result<ytdlp::Resolved, String> {
+    dedup(&s.resolving, id, async {
+        let r = ytdlp::resolve(id).await?;
+        s.streams
+            .lock()
+            .unwrap()
+            .insert(id.to_string(), (r.clone(), false));
+        Ok(r)
+    })
+    .await
+}
+
+fn mark_warm(s: &AppState, id: &str, url: &str) {
+    if let Some(entry) = s.streams.lock().unwrap().get_mut(id)
+        && entry.0.url == url
+    {
+        entry.1 = true;
+    }
+}
+
+fn needs_prepare(s: &AppState, id: &str) -> bool {
+    let cached = s
+        .streams
+        .lock()
+        .unwrap()
+        .get(id)
+        .is_some_and(|(r, _)| r.is_fresh());
+    !cached && !s.resolving.lock().unwrap().contains_key(id)
+}
+
+/// Resolves and warms `id` in the background so a later `stream` starts without waiting.
+fn prepare(s: &Arc<AppState>, id: String) {
+    if !needs_prepare(s, &id) {
+        return;
+    }
+    let s = s.clone();
+    tokio::spawn(async move {
+        let Ok(_permit) = s.prepares.acquire().await else {
+            return;
+        };
+        if !needs_prepare(&s, &id) {
+            return;
+        }
+        let r = match resolve_shared(&s, &id).await {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("prepare {id} failed: {e}");
+                return;
+            }
+        };
+        for attempt in 0..4 {
+            if attempt > 0 {
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
+            let mut rb = s.http.get(&r.url).header(header::RANGE, "bytes=0-0");
+            for (k, v) in &r.headers {
+                rb = rb.header(k, v);
+            }
+            if rb
+                .send()
+                .await
+                .is_ok_and(|resp| resp.status() == StatusCode::PARTIAL_CONTENT)
+            {
+                mark_warm(&s, &id, &r.url);
+                return;
+            }
+        }
+    });
+}
+
+fn prefetch<'a>(s: &Arc<AppState>, tracks: impl Iterator<Item = &'a Track>) {
+    for t in tracks.take(6) {
+        prepare(s, t.id.clone());
+    }
+}
+
+async fn prepare_track(State(s): Shared, Path(id): Path<String>) -> ApiResult<StatusCode> {
+    if !ytdlp::valid_video_id(&id) {
+        return Err(AppError::bad_request("invalid video id"));
+    }
+    prepare(&s, id);
+    Ok(StatusCode::ACCEPTED)
 }
 
 async fn stream(State(s): Shared, Path(id): Path<String>, req: HeaderMap) -> ApiResult<Response> {
@@ -171,18 +287,20 @@ async fn stream(State(s): Shared, Path(id): Path<String>, req: HeaderMap) -> Api
         .lock()
         .unwrap()
         .get(&id)
-        .filter(|r| r.is_fresh())
+        .filter(|(r, _)| r.is_fresh())
         .cloned();
-    let mut current = cached.map(|r| (r, false));
+    // A URL that has not served a range yet may still be in its initial 403 window.
+    let mut current = cached.map(|(r, warm)| (r, !warm));
     let mut attempts = 0;
-    let upstream = loop {
+    let (upstream, resolved) = loop {
         let (resolved, just_resolved) = match current.take() {
             Some(c) => c,
-            None => {
-                let r = ytdlp::resolve(&id).await.map_err(AppError::bad_gateway)?;
-                s.streams.lock().unwrap().insert(id.clone(), r.clone());
-                (r, true)
-            }
+            None => (
+                resolve_shared(&s, &id)
+                    .await
+                    .map_err(AppError::bad_gateway)?,
+                true,
+            ),
         };
         let mut rb = s.http.get(&resolved.url);
         for (k, v) in &resolved.headers {
@@ -205,7 +323,7 @@ async fn stream(State(s): Shared, Path(id): Path<String>, req: HeaderMap) -> Api
             }
             continue;
         }
-        break resp;
+        break (resp, resolved);
     };
     if upstream.status() == StatusCode::RANGE_NOT_SATISFIABLE {
         let mut resp =
@@ -221,6 +339,8 @@ async fn stream(State(s): Shared, Path(id): Path<String>, req: HeaderMap) -> Api
             upstream.status()
         )));
     }
+
+    mark_warm(&s, &id, &resolved.url);
 
     let mut out = Response::builder()
         .status(upstream.status())
@@ -434,7 +554,9 @@ async fn radio(State(s): Shared, Path(id): Path<String>) -> ApiResult<Json<Vec<T
             db::played_ids_since(&db, 0)?,
         )
     };
-    Ok(Json(radio::rank(&id, candidates, &top, &recent, &before)))
+    let ranked = radio::rank(&id, candidates, &top, &recent, &before);
+    prefetch(&s, ranked.iter().take(4));
+    Ok(Json(ranked))
 }
 
 #[derive(Deserialize)]
@@ -593,11 +715,19 @@ async fn home(State(s): Shared) -> ApiResult<Json<Home>> {
         })
         .collect();
 
-    Ok(Json(Home {
+    let home = Home {
         recent,
         mixes: join_sections(mixes).await,
         playlists: join_sections(playlists).await,
-    }))
+    };
+    let firsts = home.recent.iter().take(2).chain(
+        home.mixes
+            .iter()
+            .chain(&home.playlists)
+            .flat_map(|m| m.tracks.iter().take(2)),
+    );
+    prefetch(&s, firsts);
+    Ok(Json(home))
 }
 
 #[cfg(test)]
@@ -628,6 +758,22 @@ mod tests {
         ] {
             assert_eq!(upstream_range(Some(bad)), None, "{bad}");
         }
+    }
+
+    #[tokio::test]
+    async fn concurrent_calls_share_one_run() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        let map: InFlight<u32> = Mutex::new(HashMap::new());
+        let runs = AtomicU32::new(0);
+        let work = || async {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            runs.fetch_add(1, Ordering::SeqCst) + 7
+        };
+        let (a, b) = tokio::join!(dedup(&map, "x", work()), dedup(&map, "x", work()));
+        assert_eq!((a, b), (7, 7));
+        assert_eq!(runs.load(Ordering::SeqCst), 1);
+        assert!(map.lock().unwrap().is_empty());
+        assert_eq!(dedup(&map, "x", work()).await, 8);
     }
 
     #[test]
