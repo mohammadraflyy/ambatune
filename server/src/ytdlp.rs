@@ -1,9 +1,11 @@
 use std::collections::HashMap;
+use std::path::Path;
+use std::process::Stdio;
 use std::sync::LazyLock;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
-use shared::Track;
+use shared::{ChannelResult, PlaylistResult, Track};
 use tokio::process::Command;
 
 pub fn valid_video_id(id: &str) -> bool {
@@ -12,6 +14,10 @@ pub fn valid_video_id(id: &str) -> bool {
 
 pub fn valid_channel_id(id: &str) -> bool {
     id.len() == 24 && id.starts_with("UC") && id.bytes().all(id_byte)
+}
+
+pub fn valid_playlist_id(id: &str) -> bool {
+    (10..=64).contains(&id.len()) && id.bytes().all(id_byte)
 }
 
 fn id_byte(b: u8) -> bool {
@@ -27,19 +33,30 @@ fn program() -> &'static str {
     BUNDLED.as_deref().unwrap_or("yt-dlp")
 }
 
-/// Runs yt-dlp and returns stdout, or the last non-empty stderr line on failure.
 async fn run(args: &[&str]) -> Result<Vec<u8>, String> {
+    run_for(args, Duration::from_secs(60)).await
+}
+
+/// Runs yt-dlp and returns stdout, or the last non-empty stderr line on failure.
+async fn run_for(args: &[&str], limit: Duration) -> Result<Vec<u8>, String> {
     let child = Command::new(program())
         // Without a JS runtime googlevideo returns 403 for ranges past ~1MB.
         .args(["--js-runtimes", JS_RUNTIME.as_str()])
         .args(args)
-        // A dropped request (client gone, timeout) must not leave yt-dlp running.
-        .kill_on_drop(true)
-        .output();
-    let out = tokio::time::timeout(Duration::from_secs(60), child)
-        .await
-        .map_err(|_| "yt-dlp timed out after 60s".to_string())?
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        // A dropped request (client gone, timeout, cancelled download) must not leave
+        // yt-dlp running; on Windows KillTree does this instead.
+        .kill_on_drop(!cfg!(windows))
+        .spawn()
         .map_err(|e| format!("failed to run yt-dlp: {e}"))?;
+    let mut tree = KillTree(child.id());
+    let out = tokio::time::timeout(limit, child.wait_with_output())
+        .await
+        .map_err(|_| format!("yt-dlp timed out after {}s", limit.as_secs()))?;
+    tree.0 = None;
+    let out = out.map_err(|e| format!("failed to run yt-dlp: {e}"))?;
     if out.status.success() {
         return Ok(out.stdout);
     }
@@ -51,6 +68,29 @@ async fn run(args: &[&str]) -> Result<Vec<u8>, String> {
         .unwrap_or("yt-dlp failed")
         .trim()
         .to_string())
+}
+
+/// Kills a still-running yt-dlp and its children when dropped. The standalone Windows
+/// build is a launcher whose child keeps running if only the launcher is killed.
+#[cfg_attr(not(windows), allow(dead_code))]
+struct KillTree(Option<u32>);
+
+impl Drop for KillTree {
+    fn drop(&mut self) {
+        #[cfg(windows)]
+        if let Some(pid) = self.0 {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            // Waited for, so the caller can delete files the child had open.
+            if let Err(e) = std::process::Command::new("taskkill")
+                .args(["/F", "/T", "/PID", &pid.to_string()])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output()
+            {
+                eprintln!("taskkill {pid} failed: {e}");
+            }
+        }
+    }
 }
 
 pub async fn version() -> Result<String, String> {
@@ -79,6 +119,7 @@ pub fn spawn_self_update() {
 #[derive(Deserialize)]
 struct Listing {
     entries: Vec<Entry>,
+    title: Option<String>,
     // Channel listings put the channel only on the top-level object, not on each entry.
     channel: Option<String>,
     channel_id: Option<String>,
@@ -95,8 +136,13 @@ struct Entry {
 }
 
 pub fn parse_listing(json: &[u8]) -> serde_json::Result<Vec<Track>> {
+    parse_titled_listing(json).map(|(_, tracks)| tracks)
+}
+
+/// The listing's own title (a playlist name) and its playable tracks.
+fn parse_titled_listing(json: &[u8]) -> serde_json::Result<(Option<String>, Vec<Track>)> {
     let listing: Listing = serde_json::from_slice(json)?;
-    Ok(listing
+    let tracks = listing
         .entries
         .into_iter()
         .filter(|e| e.live_status.as_deref() != Some("is_live"))
@@ -109,7 +155,8 @@ pub fn parse_listing(json: &[u8]) -> serde_json::Result<Vec<Track>> {
                 duration: e.duration? as u32,
             })
         })
-        .collect())
+        .collect();
+    Ok((listing.title, tracks))
 }
 
 async fn listing(args: &[&str]) -> Result<Vec<Track>, String> {
@@ -124,6 +171,132 @@ pub async fn search(q: &str, count: u32) -> Result<Vec<Track>, String> {
 pub async fn channel_tracks(channel_id: &str) -> Result<Vec<Track>, String> {
     let url = format!("https://www.youtube.com/channel/{channel_id}/videos");
     listing(&[&url, "--flat-playlist", "--playlist-end", "50", "-J"]).await
+}
+
+/// Title and tracks of a YouTube playlist; private, deleted and live entries are skipped.
+pub async fn playlist(id: &str) -> Result<(Option<String>, Vec<Track>), String> {
+    let url = format!("https://www.youtube.com/playlist?list={id}");
+    let out = run(&[&url, "--flat-playlist", "--playlist-end", "500", "-J"]).await?;
+    parse_titled_listing(&out).map_err(|e| format!("bad yt-dlp output: {e}"))
+}
+
+/// Fields shared by channel and playlist search results.
+#[derive(Deserialize)]
+struct ResultEntry {
+    id: Option<String>,
+    title: Option<String>,
+    channel: Option<String>,
+    playlist_count: Option<u32>,
+    #[serde(default)]
+    thumbnails: Vec<Thumbnail>,
+}
+
+#[derive(Deserialize)]
+struct Thumbnail {
+    url: String,
+}
+
+impl ResultEntry {
+    /// Thumbnails are listed smallest first; channel avatars may be protocol-relative.
+    fn thumbnail(&self) -> Option<String> {
+        let url = &self.thumbnails.last()?.url;
+        Some(match url.strip_prefix("//") {
+            Some(rest) => format!("https://{rest}"),
+            None => url.clone(),
+        })
+    }
+}
+
+/// Entries are parsed one by one so a result YouTube shapes differently is dropped
+/// instead of failing the whole search.
+fn result_entries(json: &[u8]) -> serde_json::Result<Vec<ResultEntry>> {
+    #[derive(Deserialize)]
+    struct Results {
+        #[serde(default)]
+        entries: Vec<serde_json::Value>,
+    }
+    let results: Results = serde_json::from_slice(json)?;
+    Ok(results
+        .entries
+        .into_iter()
+        .filter_map(|v| serde_json::from_value(v).ok())
+        .collect())
+}
+
+pub fn parse_channels(json: &[u8]) -> serde_json::Result<Vec<ChannelResult>> {
+    Ok(result_entries(json)?
+        .into_iter()
+        .filter_map(|e| {
+            let thumbnail = e.thumbnail();
+            Some(ChannelResult {
+                id: e.id.filter(|id| valid_channel_id(id))?,
+                name: e.title.or(e.channel)?,
+                thumbnail,
+            })
+        })
+        .collect())
+}
+
+pub fn parse_playlists(json: &[u8]) -> serde_json::Result<Vec<PlaylistResult>> {
+    Ok(result_entries(json)?
+        .into_iter()
+        .filter_map(|e| {
+            let thumbnail = e.thumbnail();
+            Some(PlaylistResult {
+                id: e.id.filter(|id| valid_playlist_id(id))?,
+                title: e.title?,
+                channel: e.channel.unwrap_or_default(),
+                count: e.playlist_count,
+                thumbnail,
+            })
+        })
+        .collect())
+}
+
+/// Raw yt-dlp output for a YouTube results page; `filter` is the `sp` value for one result type.
+async fn search_results(q: &str, filter: &str) -> Result<Vec<u8>, String> {
+    let mut url = reqwest::Url::parse("https://www.youtube.com/results").expect("static URL");
+    url.query_pairs_mut()
+        .append_pair("search_query", q)
+        .append_pair("sp", filter);
+    run(&[
+        url.as_str(),
+        "--flat-playlist",
+        "-J",
+        "--playlist-end",
+        "20",
+    ])
+    .await
+}
+
+pub async fn search_channels(q: &str) -> Result<Vec<ChannelResult>, String> {
+    let out = search_results(q, "EgIQAg==").await?;
+    parse_channels(&out).map_err(|e| format!("bad yt-dlp output: {e}"))
+}
+
+pub async fn search_playlists(q: &str) -> Result<Vec<PlaylistResult>, String> {
+    let out = search_results(q, "EgIQAw==").await?;
+    parse_playlists(&out).map_err(|e| format!("bad yt-dlp output: {e}"))
+}
+
+/// Downloads the m4a audio of `id` to `out`; slow connections need far longer than a lookup.
+pub async fn download(id: &str, out: &Path) -> Result<(), String> {
+    // `-o` is an output template, so a literal % in the data dir must be doubled.
+    let template = out.to_string_lossy().replace('%', "%%");
+    let args = [
+        "-f",
+        "bestaudio[ext=m4a]",
+        "--no-playlist",
+        "--no-part",
+        "--no-progress",
+        "-o",
+        &template,
+        "--",
+        id,
+    ];
+    run_for(&args, Duration::from_secs(30 * 60))
+        .await
+        .map(|_| ())
 }
 
 /// YouTube's auto-generated radio for a video; the first entry is usually the seed itself.
@@ -211,6 +384,33 @@ mod tests {
     }
 
     #[test]
+    fn parses_channel_and_playlist_results() {
+        let channels = parse_channels(include_bytes!("../tests/fixtures/channels.json")).unwrap();
+        assert_eq!(channels.len(), 3);
+        assert_eq!(channels[0].id, "UCRggxhdYIz0zSvUgJmCWMGg");
+        assert_eq!(channels[0].name, "Tulus");
+        assert!(
+            channels[2]
+                .thumbnail
+                .as_deref()
+                .unwrap()
+                .starts_with("https://yt3.")
+        );
+
+        let playlists =
+            parse_playlists(include_bytes!("../tests/fixtures/playlists.json")).unwrap();
+        assert_eq!(playlists.len(), 3);
+        assert_eq!(playlists[2].id, "PLzgVPDDV8B8dWJbuhdUcxgW0yLYTJ9-IQ");
+        assert_eq!(playlists[2].title, "TULUS - Official Music Videos");
+        assert_eq!(playlists[2].channel, "Tulus");
+
+        let odd = br#"{"entries": [7, {"id": "UCSJ4gkVC6NrvII8umztf0Ow", "title": "ok"},
+            {"id": "bad id", "title": "x"},
+            {"id": "UCSJ4gkVC6NrvII8umztf0Ow", "title": "y", "playlist_count": "x"}]}"#;
+        assert_eq!(parse_channels(odd).unwrap().len(), 1);
+    }
+
+    #[test]
     fn validates_ids() {
         assert!(valid_video_id("n61ULEU7CO0"));
         for bad in ["abc", "n61ULEU7CO0x", "n61ULEU7C;0", "--exec=ls"] {
@@ -225,6 +425,10 @@ mod tests {
             "n61ULEU7CO0",
         ] {
             assert!(!valid_channel_id(bad), "{bad}");
+        }
+        assert!(valid_playlist_id("PLzgVPDDV8B8dWJbuhdUcxgW0yLYTJ9-IQ"));
+        for bad in ["PLshort", "PL&list=x0000", &"a".repeat(65)] {
+            assert!(!valid_playlist_id(bad), "{bad}");
         }
     }
 }

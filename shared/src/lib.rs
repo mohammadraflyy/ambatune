@@ -20,11 +20,95 @@ impl Track {
 pub struct Playlist {
     pub id: i64,
     pub name: String,
+    pub description: Option<String>,
+    pub has_cover: bool,
 }
 
+/// Body of `POST /playlists` and `PUT /playlists/{id}`. On update, a missing description
+/// keeps the current one and an empty one clears it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NewPlaylist {
     pub name: String,
+    #[serde(default)]
+    pub description: Option<String>,
+}
+
+/// Body of `PUT /playlists/{id}/tracks/order`: moves the entry at `from` to `to`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MoveTrack {
+    pub from: usize,
+    pub to: usize,
+}
+
+/// Body of `POST /playlists/import`: a YouTube playlist URL or bare playlist id.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ImportPlaylist {
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SearchKind {
+    #[default]
+    Tracks,
+    Channels,
+    Playlists,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChannelResult {
+    pub id: String,
+    pub name: String,
+    pub thumbnail: Option<String>,
+}
+
+/// A YouTube playlist found by search; its tracks come from `GET /yt-playlists/{id}/tracks`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlaylistResult {
+    pub id: String,
+    pub title: String,
+    pub channel: String,
+    pub count: Option<u32>,
+    pub thumbnail: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HiddenKind {
+    Track,
+    Channel,
+}
+
+/// Something the user marked "not interested"; kept out of radio and home suggestions.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HiddenItem {
+    pub kind: HiddenKind,
+    pub id: String,
+    pub label: String,
+}
+
+/// Body of `PUT /hidden/{kind}/{id}`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NewHidden {
+    pub label: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DownloadStatus {
+    Queued,
+    Downloading,
+    Done,
+    Error,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Download {
+    pub track: Track,
+    pub status: DownloadStatus,
+    /// Bytes on disk so far.
+    pub bytes: u64,
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -45,6 +129,8 @@ pub struct Home {
     pub recent: Vec<Track>,
     pub mixes: Vec<Mix>,
     pub playlists: Vec<Mix>,
+    /// Up to three mixes from the user's top artists, rebuilt once per day.
+    pub daily: Vec<Mix>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -139,4 +225,5 @@ pub struct Stats {
 pub struct Health {
     pub version: String,
     pub ytdlp: Option<String>,
+    pub downloads_dir_bytes: u64,
 }

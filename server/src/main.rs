@@ -1,3 +1,4 @@
+mod daily;
 mod db;
 mod lyrics;
 mod meta;
@@ -6,22 +7,27 @@ mod stats;
 mod ytdlp;
 
 use std::collections::HashMap;
+use std::io::SeekFrom;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use axum::body::Body;
+use axum::body::{Body, Bytes};
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, Method, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use rusqlite::Connection;
 use serde::Deserialize;
 use shared::{
-    ApiError, Health, Home, Lyrics, Mix, NewListen, NewPlaylist, Playlist, SongMeta, Stats,
-    StatsRange, Track,
+    ApiError, Download, DownloadStatus, Health, HiddenItem, HiddenKind, Home, ImportPlaylist,
+    Lyrics, Mix, MoveTrack, NewHidden, NewListen, NewPlaylist, Playlist, SearchKind, SongMeta,
+    Stats, StatsRange, Track,
 };
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio::sync::{OnceCell, Semaphore};
+use tokio::task::JoinHandle;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 
 /// Shared slots for work in progress, keyed by id, so concurrent callers await one run.
@@ -38,6 +44,28 @@ struct AppState {
     /// yt-dlp-backed home sections by key ("mix:<id>", "pl:<key>"), with fetch time.
     lists: Mutex<HashMap<String, (Instant, Vec<Track>)>>,
     ytdlp_version: OnceCell<String>,
+    data_dir: PathBuf,
+    /// Waiting or running downloads by video id, so a delete can cancel them.
+    download_tasks: Mutex<HashMap<String, JoinHandle<()>>>,
+    download_slots: Semaphore,
+    /// Daily mixes and the local date they were built for.
+    daily: Mutex<Option<(chrono::NaiveDate, Vec<Mix>)>>,
+}
+
+impl AppState {
+    fn download_path(&self, id: &str) -> PathBuf {
+        self.data_dir.join("downloads").join(format!("{id}.m4a"))
+    }
+    /// Where yt-dlp writes until the download completes. Not `.m4a.part`: yt-dlp strips a
+    /// trailing `.part` and would write straight to the final name.
+    fn part_path(&self, id: &str) -> PathBuf {
+        self.data_dir
+            .join("downloads")
+            .join(format!("{id}.part.m4a"))
+    }
+    fn cover_path(&self, id: i64, ext: &str) -> PathBuf {
+        self.data_dir.join("covers").join(format!("{id}.{ext}"))
+    }
 }
 
 type Shared = State<Arc<AppState>>;
@@ -67,6 +95,13 @@ impl From<rusqlite::Error> for AppError {
     }
 }
 
+impl From<std::io::Error> for AppError {
+    fn from(e: std::io::Error) -> Self {
+        eprintln!("file error: {e}");
+        AppError(StatusCode::INTERNAL_SERVER_ERROR, "file error".to_string())
+    }
+}
+
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         (self.0, Json(ApiError { error: self.1 })).into_response()
@@ -79,7 +114,12 @@ type ApiResult<T> = Result<T, AppError>;
 async fn main() {
     let data_dir = std::env::var("AMBATUNE_DATA_DIR").unwrap_or_else(|_| ".".to_string());
     std::fs::create_dir_all(&data_dir).expect("create AMBATUNE_DATA_DIR");
-    let db_path = std::path::Path::new(&data_dir).join("ambatune.db");
+    let data_dir = PathBuf::from(data_dir);
+    for sub in ["downloads", "covers"] {
+        std::fs::create_dir_all(data_dir.join(sub))
+            .unwrap_or_else(|e| panic!("create {}: {e}", data_dir.join(sub).display()));
+    }
+    let db_path = data_dir.join("ambatune.db");
     let conn = db::open(&db_path.to_string_lossy())
         .unwrap_or_else(|e| panic!("open {}: {e}", db_path.display()));
     let port: u16 = std::env::var("AMBATUNE_PORT")
@@ -94,7 +134,16 @@ async fn main() {
         prepares: Semaphore::new(3),
         lists: Mutex::new(HashMap::new()),
         ytdlp_version: OnceCell::new(),
+        data_dir,
+        download_tasks: Mutex::new(HashMap::new()),
+        download_slots: Semaphore::new(2),
+        daily: Mutex::new(None),
     });
+    let unfinished = db::requeue_unfinished(&state.db.lock().unwrap())
+        .unwrap_or_else(|e| panic!("read downloads: {e}"));
+    for id in unfinished {
+        spawn_download(&state, id);
+    }
     // LAN-only single-user app, so any origin (Tauri webview, test pages) is fine.
     let cors = CorsLayer::new()
         // Only the Tauri webview and local pages: any other site the user visits must not
@@ -117,16 +166,34 @@ async fn main() {
         .route("/tracks/{id}/radio", get(radio))
         .route("/tracks/{id}/lyrics", get(track_lyrics))
         .route("/tracks/{id}/meta", get(track_meta))
+        .route("/yt-playlists/{id}/tracks", get(yt_playlist_tracks))
         .route("/playlists", get(list_playlists).post(create_playlist))
+        .route("/playlists/import", post(import_playlist))
         .route(
             "/playlists/{id}",
-            put(rename_playlist).delete(delete_playlist),
+            put(update_playlist).delete(delete_playlist),
+        )
+        .route(
+            "/playlists/{id}/cover",
+            get(playlist_cover).put(set_cover).delete(delete_cover),
         )
         .route(
             "/playlists/{id}/tracks",
             get(playlist_tracks).post(add_track),
         )
+        .route("/playlists/{id}/tracks/order", put(move_track))
+        .route("/playlists/{id}/tracks/bulk", post(add_tracks))
         .route("/playlists/{id}/tracks/{position}", delete(remove_track))
+        .route("/likes", get(likes))
+        .route("/likes/ids", get(like_ids))
+        .route("/likes/{id}", put(like).delete(unlike))
+        .route("/hidden", get(list_hidden))
+        .route("/hidden/{kind}/{id}", put(hide).delete(unhide))
+        .route("/downloads", get(list_downloads))
+        .route(
+            "/downloads/{id}",
+            post(start_download).delete(cancel_download),
+        )
         .route("/history", get(history).post(record_play))
         .route("/home", get(home))
         .route("/listens", post(record_listen))
@@ -165,15 +232,45 @@ fn trusted_origin(origin: &[u8]) -> bool {
 struct SearchParams {
     #[serde(default)]
     q: String,
+    #[serde(default)]
+    kind: SearchKind,
 }
 
-async fn search(State(s): Shared, Query(p): Query<SearchParams>) -> ApiResult<Json<Vec<Track>>> {
+async fn search(State(s): Shared, Query(p): Query<SearchParams>) -> ApiResult<Response> {
     if p.q.trim().is_empty() || p.q.chars().count() > 200 {
         return Err(AppError::bad_request("q must be 1-200 characters"));
     }
-    let tracks = ytdlp::search(&p.q, 20)
-        .await
-        .map_err(AppError::bad_gateway)?;
+    Ok(match p.kind {
+        SearchKind::Tracks => {
+            let tracks = ytdlp::search(&p.q, 20)
+                .await
+                .map_err(AppError::bad_gateway)?;
+            prefetch(&s, tracks.iter().take(4));
+            Json(tracks).into_response()
+        }
+        SearchKind::Channels => Json(
+            ytdlp::search_channels(&p.q)
+                .await
+                .map_err(AppError::bad_gateway)?,
+        )
+        .into_response(),
+        SearchKind::Playlists => Json(
+            ytdlp::search_playlists(&p.q)
+                .await
+                .map_err(AppError::bad_gateway)?,
+        )
+        .into_response(),
+    })
+}
+
+async fn yt_playlist_tracks(
+    State(s): Shared,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Vec<Track>>> {
+    if !ytdlp::valid_playlist_id(&id) {
+        return Err(AppError::bad_request("invalid playlist id"));
+    }
+    let (_, tracks) = ytdlp::playlist(&id).await.map_err(AppError::bad_gateway)?;
     prefetch(&s, tracks.iter().take(4));
     Ok(Json(tracks))
 }
@@ -235,7 +332,7 @@ fn needs_prepare(s: &AppState, id: &str) -> bool {
         .unwrap()
         .get(id)
         .is_some_and(|(r, _)| r.is_fresh());
-    !cached && !s.resolving.lock().unwrap().contains_key(id)
+    !cached && !s.resolving.lock().unwrap().contains_key(id) && !s.download_path(id).is_file()
 }
 
 /// Resolves and warms `id` in the background so a later `stream` starts without waiting.
@@ -279,7 +376,14 @@ fn prepare(s: &Arc<AppState>, id: String) {
 }
 
 fn prefetch<'a>(s: &Arc<AppState>, tracks: impl Iterator<Item = &'a Track>) {
-    for t in tracks.take(6) {
+    let hidden = match db::hidden(&s.db.lock().unwrap()) {
+        Ok(h) => h,
+        Err(e) => {
+            eprintln!("prefetch skipped, db error: {e}");
+            return;
+        }
+    };
+    for t in tracks.filter(|t| !hidden.hides(t)).take(6) {
         prepare(s, t.id.clone());
     }
 }
@@ -297,6 +401,10 @@ async fn stream(State(s): Shared, Path(id): Path<String>, req: HeaderMap) -> Api
         return Err(AppError::bad_request("invalid video id"));
     }
     let range = req.get(header::RANGE).map(|v| v.to_str().unwrap_or(""));
+    let local = s.download_path(&id);
+    if local.is_file() {
+        return serve_file(&local, range).await;
+    }
     let (start, end) =
         upstream_range(range).ok_or_else(|| AppError::bad_request("unsupported Range header"))?;
     let cached = s
@@ -375,6 +483,49 @@ async fn stream(State(s): Shared, Path(id): Path<String>, req: HeaderMap) -> Api
         .map_err(|e| AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
 }
 
+/// Serves a downloaded track: 200 with the whole file, or 206 for one range capped like
+/// upstream ranges.
+async fn serve_file(path: &std::path::Path, range: Option<&str>) -> ApiResult<Response> {
+    let mut file = tokio::fs::File::open(path).await?;
+    let len = file.metadata().await?.len();
+    let out = Response::builder()
+        .header(header::CONTENT_TYPE, "audio/mp4")
+        .header(header::ACCEPT_RANGES, "bytes");
+    let out = match range {
+        None => {
+            let mut data = Vec::new();
+            file.read_to_end(&mut data).await?;
+            out.header(header::CONTENT_LENGTH, data.len())
+                .body(Body::from(data))
+        }
+        Some(range) => {
+            let (start, end) = upstream_range(Some(range))
+                .ok_or_else(|| AppError::bad_request("unsupported Range header"))?;
+            if start >= len {
+                let mut resp = AppError(
+                    StatusCode::RANGE_NOT_SATISFIABLE,
+                    "range not satisfiable".to_string(),
+                )
+                .into_response();
+                resp.headers_mut().insert(
+                    header::CONTENT_RANGE,
+                    HeaderValue::from_str(&format!("bytes */{len}")).expect("ASCII header"),
+                );
+                return Ok(resp);
+            }
+            let end = end.min(len - 1);
+            file.seek(SeekFrom::Start(start)).await?;
+            let mut data = vec![0; (end - start + 1) as usize];
+            file.read_exact(&mut data).await?;
+            out.status(StatusCode::PARTIAL_CONTENT)
+                .header(header::CONTENT_RANGE, format!("bytes {start}-{end}/{len}"))
+                .header(header::CONTENT_LENGTH, data.len())
+                .body(Body::from(data))
+        }
+    };
+    out.map_err(|e| AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+}
+
 const CHUNK: u64 = 2 * 1024 * 1024;
 
 /// Parses a single `bytes=start-[end]` range (no header = from 0) and caps it to one chunk,
@@ -413,29 +564,378 @@ async fn list_playlists(State(s): Shared) -> ApiResult<Json<Vec<Playlist>>> {
     Ok(Json(db::list_playlists(&s.db.lock().unwrap())?))
 }
 
+fn valid_description(d: Option<&str>) -> ApiResult<Option<&str>> {
+    let d = d.map(str::trim);
+    if d.is_some_and(|d| d.chars().count() > 300) {
+        return Err(AppError::bad_request(
+            "description must be at most 300 characters",
+        ));
+    }
+    Ok(d)
+}
+
 async fn create_playlist(
     State(s): Shared,
     Json(p): Json<NewPlaylist>,
 ) -> ApiResult<Json<Playlist>> {
     let name = valid_name(&p.name)?;
-    Ok(Json(db::create_playlist(&s.db.lock().unwrap(), name)?))
+    let description = valid_description(p.description.as_deref())?;
+    Ok(Json(db::create_playlist(
+        &s.db.lock().unwrap(),
+        name,
+        description,
+    )?))
 }
 
-async fn rename_playlist(
+async fn update_playlist(
     State(s): Shared,
     Path(id): Path<i64>,
     Json(p): Json<NewPlaylist>,
 ) -> ApiResult<StatusCode> {
     let name = valid_name(&p.name)?;
-    if !db::rename_playlist(&s.db.lock().unwrap(), id, name)? {
+    let description = valid_description(p.description.as_deref())?;
+    if !db::update_playlist(&s.db.lock().unwrap(), id, name, description)? {
         return Err(AppError::not_found());
     }
     Ok(StatusCode::NO_CONTENT)
 }
 
 async fn delete_playlist(State(s): Shared, Path(id): Path<i64>) -> ApiResult<StatusCode> {
-    if !db::delete_playlist(&s.db.lock().unwrap(), id)? {
+    let cover = {
+        let db = s.db.lock().unwrap();
+        let cover = db::playlist_cover(&db, id)?.ok_or_else(AppError::not_found)?;
+        db::delete_playlist(&db, id)?;
+        cover
+    };
+    if let Some(ext) = cover {
+        remove_file(&s.cover_path(id, &ext)).await?;
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Deletes `path`; a file that is already gone counts as deleted.
+async fn remove_file(path: &std::path::Path) -> std::io::Result<()> {
+    match tokio::fs::remove_file(path).await {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        r => r,
+    }
+}
+
+/// (file extension, content type) of the cover formats accepted.
+const COVER_TYPES: [(&str, &str); 3] = [
+    ("png", "image/png"),
+    ("jpg", "image/jpeg"),
+    ("webp", "image/webp"),
+];
+
+/// Cover file extension from the image's magic bytes, whatever the request claims.
+fn sniff_image(b: &[u8]) -> Option<&'static str> {
+    if b.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("png")
+    } else if b.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some("jpg")
+    } else if b.len() >= 12 && b.starts_with(b"RIFF") && &b[8..12] == b"WEBP" {
+        Some("webp")
+    } else {
+        None
+    }
+}
+
+/// The body is capped by axum's default 2 MiB request limit.
+async fn set_cover(State(s): Shared, Path(id): Path<i64>, body: Bytes) -> ApiResult<StatusCode> {
+    let ext = sniff_image(&body)
+        .ok_or_else(|| AppError::bad_request("cover must be a PNG, JPEG or WebP image"))?;
+    let old = db::playlist_cover(&s.db.lock().unwrap(), id)?.ok_or_else(AppError::not_found)?;
+    tokio::fs::write(s.cover_path(id, ext), &body).await?;
+    db::set_playlist_cover(&s.db.lock().unwrap(), id, Some(ext))?;
+    if let Some(old) = old.filter(|old| old != ext) {
+        remove_file(&s.cover_path(id, &old)).await?;
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn delete_cover(State(s): Shared, Path(id): Path<i64>) -> ApiResult<StatusCode> {
+    let old = db::playlist_cover(&s.db.lock().unwrap(), id)?.ok_or_else(AppError::not_found)?;
+    db::set_playlist_cover(&s.db.lock().unwrap(), id, None)?;
+    if let Some(old) = old {
+        remove_file(&s.cover_path(id, &old)).await?;
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn playlist_cover(State(s): Shared, Path(id): Path<i64>) -> ApiResult<Response> {
+    let ext = db::playlist_cover(&s.db.lock().unwrap(), id)?
+        .flatten()
+        .ok_or_else(AppError::not_found)?;
+    let data = match tokio::fs::read(s.cover_path(id, &ext)).await {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(AppError::not_found()),
+        r => r?,
+    };
+    let content_type = COVER_TYPES
+        .iter()
+        .find(|(e, _)| *e == ext)
+        .map_or("application/octet-stream", |(_, t)| *t);
+    // The URL stays the same when the cover changes.
+    let headers = [
+        (header::CONTENT_TYPE, content_type),
+        (header::CACHE_CONTROL, "no-cache"),
+    ];
+    Ok((headers, data).into_response())
+}
+
+/// Playlist id from a YouTube or YouTube Music link with a `list=` param, or a bare id.
+fn playlist_ref(input: &str) -> Option<String> {
+    let input = input.trim();
+    if ytdlp::valid_playlist_id(input) {
+        return Some(input.to_string());
+    }
+    let url = reqwest::Url::parse(input).ok()?;
+    let host = url.host_str()?;
+    let host = host
+        .strip_prefix("www.")
+        .or_else(|| host.strip_prefix("m."))
+        .unwrap_or(host);
+    if !matches!(url.scheme(), "http" | "https")
+        || !matches!(host, "youtube.com" | "music.youtube.com" | "youtu.be")
+    {
+        return None;
+    }
+    url.query_pairs()
+        .find(|(k, _)| k == "list")
+        .map(|(_, v)| v.into_owned())
+        .filter(|id| ytdlp::valid_playlist_id(id))
+}
+
+async fn import_playlist(
+    State(s): Shared,
+    Json(p): Json<ImportPlaylist>,
+) -> ApiResult<Json<Playlist>> {
+    let id = playlist_ref(&p.url)
+        .ok_or_else(|| AppError::bad_request("url must be a YouTube playlist link or id"))?;
+    let (title, mut tracks) = ytdlp::playlist(&id).await.map_err(AppError::bad_gateway)?;
+    tracks.retain(|t| valid_track(t).is_ok());
+    if tracks.is_empty() {
+        return Err(AppError::bad_request("playlist has no playable tracks"));
+    }
+    let name = title
+        .as_deref()
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .unwrap_or("Imported playlist");
+    Ok(Json(db::import_playlist(
+        &s.db.lock().unwrap(),
+        name,
+        &tracks,
+    )?))
+}
+
+async fn move_track(
+    State(s): Shared,
+    Path(id): Path<i64>,
+    Json(m): Json<MoveTrack>,
+) -> ApiResult<StatusCode> {
+    match db::move_track(&s.db.lock().unwrap(), id, m.from, m.to)? {
+        None => Err(AppError::not_found()),
+        Some(false) => Err(AppError::bad_request(
+            "from and to must be positions in the playlist",
+        )),
+        Some(true) => Ok(StatusCode::NO_CONTENT),
+    }
+}
+
+async fn add_tracks(
+    State(s): Shared,
+    Path(id): Path<i64>,
+    Json(tracks): Json<Vec<Track>>,
+) -> ApiResult<StatusCode> {
+    for t in &tracks {
+        valid_track(t)?;
+    }
+    if !db::add_tracks(&s.db.lock().unwrap(), id, &tracks)? {
         return Err(AppError::not_found());
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn likes(State(s): Shared) -> ApiResult<Json<Vec<Track>>> {
+    Ok(Json(db::likes(&s.db.lock().unwrap())?))
+}
+
+async fn like_ids(State(s): Shared) -> ApiResult<Json<Vec<String>>> {
+    Ok(Json(db::like_ids(&s.db.lock().unwrap())?))
+}
+
+/// Checks a track body against the video id in its path.
+fn valid_track_at(id: &str, t: &Track) -> ApiResult<()> {
+    valid_track(t)?;
+    if t.id != id {
+        return Err(AppError::bad_request("track id must match the path"));
+    }
+    Ok(())
+}
+
+async fn like(
+    State(s): Shared,
+    Path(id): Path<String>,
+    Json(t): Json<Track>,
+) -> ApiResult<StatusCode> {
+    valid_track_at(&id, &t)?;
+    db::like(&s.db.lock().unwrap(), &t, ytdlp::now_secs() as i64)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn unlike(State(s): Shared, Path(id): Path<String>) -> ApiResult<StatusCode> {
+    if !ytdlp::valid_video_id(&id) {
+        return Err(AppError::bad_request("invalid video id"));
+    }
+    db::unlike(&s.db.lock().unwrap(), &id)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn list_hidden(State(s): Shared) -> ApiResult<Json<Vec<HiddenItem>>> {
+    Ok(Json(db::list_hidden(&s.db.lock().unwrap())?))
+}
+
+fn valid_hidden_id(kind: HiddenKind, id: &str) -> ApiResult<()> {
+    let ok = match kind {
+        HiddenKind::Track => ytdlp::valid_video_id(id),
+        HiddenKind::Channel => ytdlp::valid_channel_id(id),
+    };
+    if !ok {
+        return Err(AppError::bad_request("invalid id for this kind"));
+    }
+    Ok(())
+}
+
+async fn hide(
+    State(s): Shared,
+    Path((kind, id)): Path<(HiddenKind, String)>,
+    Json(h): Json<NewHidden>,
+) -> ApiResult<StatusCode> {
+    valid_hidden_id(kind, &id)?;
+    let label = h.label.trim();
+    if label.chars().count() > 300 {
+        return Err(AppError::bad_request(
+            "label must be at most 300 characters",
+        ));
+    }
+    db::hide(
+        &s.db.lock().unwrap(),
+        kind,
+        &id,
+        label,
+        ytdlp::now_secs() as i64,
+    )?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn unhide(
+    State(s): Shared,
+    Path((kind, id)): Path<(HiddenKind, String)>,
+) -> ApiResult<StatusCode> {
+    valid_hidden_id(kind, &id)?;
+    db::unhide(&s.db.lock().unwrap(), kind, &id)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn list_downloads(State(s): Shared) -> ApiResult<Json<Vec<Download>>> {
+    let rows = db::downloads(&s.db.lock().unwrap())?;
+    Ok(Json(
+        rows.into_iter()
+            .map(|(track, status, error)| {
+                let path = if status == DownloadStatus::Done {
+                    s.download_path(&track.id)
+                } else {
+                    s.part_path(&track.id)
+                };
+                Download {
+                    bytes: std::fs::metadata(path).map_or(0, |m| m.len()),
+                    track,
+                    status,
+                    error,
+                }
+            })
+            .collect(),
+    ))
+}
+
+/// Queues `t` unless it is already queued, running or downloaded.
+async fn start_download(
+    State(s): Shared,
+    Path(id): Path<String>,
+    Json(t): Json<Track>,
+) -> ApiResult<StatusCode> {
+    valid_track_at(&id, &t)?;
+    let status = db::download_status(&s.db.lock().unwrap(), &id)?;
+    let queue = match status {
+        None | Some(DownloadStatus::Error) => true,
+        Some(DownloadStatus::Done) => !s.download_path(&id).is_file(),
+        Some(DownloadStatus::Queued | DownloadStatus::Downloading) => false,
+    };
+    if queue {
+        db::queue_download(&s.db.lock().unwrap(), &t, ytdlp::now_secs() as i64)?;
+        spawn_download(&s, id);
+    }
+    Ok(StatusCode::ACCEPTED)
+}
+
+/// Runs a queued download in the background, at most two at a time, and records the outcome.
+fn spawn_download(s: &Arc<AppState>, id: String) {
+    // Held across the spawn so the task's own removal below always comes after the insert.
+    let mut tasks = s.download_tasks.lock().unwrap();
+    let st = s.clone();
+    let key = id.clone();
+    let task = tokio::spawn(async move {
+        let result = run_download(&st, &id).await;
+        let error = result.as_ref().err().map(String::as_str);
+        if let Some(e) = error {
+            eprintln!("download {id} failed: {e}");
+        }
+        let status = if error.is_some() {
+            DownloadStatus::Error
+        } else {
+            DownloadStatus::Done
+        };
+        if let Err(e) = db::set_download_status(&st.db.lock().unwrap(), &id, status, error) {
+            eprintln!("download {id}: db error: {e}");
+        }
+        let mut tasks = st.download_tasks.lock().unwrap();
+        // A re-queue may already have put a newer task under this id.
+        if tasks.get(&id).is_some_and(|t| t.id() == tokio::task::id()) {
+            tasks.remove(&id);
+        }
+    });
+    tasks.insert(key, task);
+}
+
+async fn run_download(s: &AppState, id: &str) -> Result<(), String> {
+    let _permit = s
+        .download_slots
+        .acquire()
+        .await
+        .map_err(|e| e.to_string())?;
+    db::set_download_status(&s.db.lock().unwrap(), id, DownloadStatus::Downloading, None)
+        .map_err(|e| e.to_string())?;
+    let part = s.part_path(id);
+    ytdlp::download(id, &part).await?;
+    tokio::fs::rename(&part, s.download_path(id))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+async fn cancel_download(State(s): Shared, Path(id): Path<String>) -> ApiResult<StatusCode> {
+    if !ytdlp::valid_video_id(&id) {
+        return Err(AppError::bad_request("invalid video id"));
+    }
+    let task = s.download_tasks.lock().unwrap().remove(&id);
+    if let Some(task) = task {
+        task.abort();
+        // Resolves once the task is dropped, which kills its yt-dlp; the Cancelled error is expected.
+        let _ = task.await;
+    }
+    db::delete_download(&s.db.lock().unwrap(), &id)?;
+    for path in [s.download_path(&id), s.part_path(&id)] {
+        remove_file(&path).await?;
     }
     Ok(StatusCode::NO_CONTENT)
 }
@@ -513,9 +1013,15 @@ async fn health(State(s): Shared) -> Json<Health> {
         .await
         .ok()
         .cloned();
+    let downloads_dir_bytes = std::fs::read_dir(s.data_dir.join("downloads")).map_or(0, |dir| {
+        dir.filter_map(|e| e.ok()?.metadata().ok())
+            .map(|m| m.len())
+            .sum()
+    });
     Json(Health {
         version: env!("CARGO_PKG_VERSION").to_string(),
         ytdlp,
+        downloads_dir_bytes,
     })
 }
 
@@ -604,15 +1110,16 @@ async fn radio(State(s): Shared, Path(id): Path<String>) -> ApiResult<Json<Vec<T
         .await
         .ok_or_else(|| AppError(StatusCode::BAD_GATEWAY, "could not load radio".to_string()))?;
     let now = ytdlp::now_secs() as i64;
-    let (top, recent, before) = {
+    let (top, recent, before, hidden) = {
         let db = s.db.lock().unwrap();
         (
             db::top_channels(&db, now - 30 * 24 * 3600, 5)?,
             db::played_ids_since(&db, now - 3 * 3600)?,
             db::played_ids_since(&db, 0)?,
+            db::hidden(&db)?,
         )
     };
-    let ranked = radio::rank(&id, candidates, &top, &recent, &before);
+    let ranked = radio::rank(&id, candidates, &top, &recent, &before, &hidden);
     prefetch(&s, ranked.iter().take(4));
     Ok(Json(ranked))
 }
@@ -714,13 +1221,86 @@ async fn track_meta(
         .ok_or_else(|| AppError(StatusCode::NOT_FOUND, "no confident match".to_string()))
 }
 
+/// Daily mixes are built from this many days of listening.
+const DAILY_DAYS: i64 = 60;
+
+/// Today's daily mixes, built once per local day; newly hidden items are filtered out of
+/// the cached copy.
+async fn daily_mixes(s: &Arc<AppState>, hidden: &db::Hidden) -> ApiResult<Vec<Mix>> {
+    let today = chrono::Local::now().date_naive();
+    let cached = s
+        .daily
+        .lock()
+        .unwrap()
+        .as_ref()
+        .filter(|(day, _)| *day == today)
+        .map(|(_, mixes)| mixes.clone());
+    if let Some(mut mixes) = cached {
+        for m in &mut mixes {
+            m.tracks.retain(|t| !hidden.hides(t));
+        }
+        return Ok(mixes);
+    }
+    let now = ytdlp::now_secs() as i64;
+    let since = now - DAILY_DAYS * 24 * 3600;
+    let (top, own, recent, before) = {
+        let db = s.db.lock().unwrap();
+        (
+            db::top_channels(&db, since, 30)?,
+            db::top_plays(&db, since, 500)?,
+            db::played_ids_since(&db, now - 3 * 3600)?,
+            db::played_ids_since(&db, 0)?,
+        )
+    };
+    let clusters = daily::clusters(&top, hidden);
+    // Spawned up front so cold fetches run concurrently.
+    let fetches: Vec<Vec<_>> = clusters
+        .iter()
+        .map(|cluster| {
+            daily::seeds(cluster, &own, hidden)
+                .into_iter()
+                .map(|seed| {
+                    let s = s.clone();
+                    let id = seed.id.clone();
+                    let task = tokio::spawn({
+                        let id = id.clone();
+                        async move { cached_list(&s, &format!("mix:{id}"), ytdlp::mix(&id)).await }
+                    });
+                    (id, task)
+                })
+                .collect()
+        })
+        .collect();
+    let mut mixes = Vec::new();
+    for (cluster, seeds) in clusters.iter().zip(fetches) {
+        let mut radio_lists = Vec::new();
+        for (seed, task) in seeds {
+            match task.await {
+                Ok(Some(candidates)) => radio_lists.push(radio::rank(
+                    &seed, candidates, &top, &recent, &before, hidden,
+                )),
+                Ok(None) => {}
+                Err(e) => eprintln!("daily mix task failed: {e}"),
+            }
+        }
+        if let Some(mix) = daily::build(mixes.len() + 1, cluster, &own, &radio_lists, hidden) {
+            mixes.push(mix);
+        }
+    }
+    if !mixes.is_empty() {
+        *s.daily.lock().unwrap() = Some((today, mixes.clone()));
+    }
+    Ok(mixes)
+}
+
 async fn home(State(s): Shared) -> ApiResult<Json<Home>> {
     let recent = db::recent_plays(&s.db.lock().unwrap(), 12)?;
+    let hidden = Arc::new(db::hidden(&s.db.lock().unwrap())?);
     // Mixes follow what the user plays most over the last 30 days, one per channel.
     let month_ago = ytdlp::now_secs() as i64 - 30 * 24 * 3600;
     let top = db::top_plays(&s.db.lock().unwrap(), month_ago, 50)?;
     let mut seeds: Vec<Track> = Vec::new();
-    for t in &top {
+    for t in top.iter().filter(|t| !hidden.hides(t)) {
         if seeds.len() < 3 && !seeds.iter().any(|seed| seed.channel_id == t.channel_id) {
             seeds.push(t.clone());
         }
@@ -731,12 +1311,13 @@ async fn home(State(s): Shared) -> ApiResult<Json<Home>> {
         .into_iter()
         .map(|seed| {
             let s = s.clone();
+            let hidden = hidden.clone();
             tokio::spawn(async move {
                 let id = format!("mix:{}", seed.id);
                 let tracks: Vec<_> = cached_list(&s, &id, ytdlp::mix(&seed.id))
                     .await?
                     .into_iter()
-                    .filter(|t| t.id != seed.id)
+                    .filter(|t| t.id != seed.id && !hidden.hides(t))
                     .collect();
                 (!tracks.is_empty()).then(|| Mix {
                     id,
@@ -751,6 +1332,7 @@ async fn home(State(s): Shared) -> ApiResult<Json<Home>> {
         .iter()
         .map(|&(key, title, subtitle, query)| {
             let s = s.clone();
+            let hidden = hidden.clone();
             tokio::spawn(async move {
                 let id = format!("pl:{key}");
                 let fetch = async {
@@ -762,7 +1344,8 @@ async fn home(State(s): Shared) -> ApiResult<Json<Home>> {
                         .take(20)
                         .collect())
                 };
-                let tracks = cached_list(&s, &id, fetch).await?;
+                let mut tracks = cached_list(&s, &id, fetch).await?;
+                tracks.retain(|t| !hidden.hides(t));
                 (!tracks.is_empty()).then(|| Mix {
                     id,
                     title: title.to_string(),
@@ -773,14 +1356,17 @@ async fn home(State(s): Shared) -> ApiResult<Json<Home>> {
         })
         .collect();
 
+    let daily = daily_mixes(&s, &hidden).await?;
     let home = Home {
         recent,
         mixes: join_sections(mixes).await,
         playlists: join_sections(playlists).await,
+        daily,
     };
     let firsts = home.recent.iter().take(2).chain(
-        home.mixes
+        home.daily
             .iter()
+            .chain(&home.mixes)
             .chain(&home.playlists)
             .flat_map(|m| m.tracks.iter().take(2)),
     );
@@ -856,6 +1442,49 @@ mod tests {
         let mut bad_id = listen(10.0);
         bad_id.track.id = "--exec=ls".into();
         assert!(valid_listen(&bad_id).is_err());
+    }
+
+    #[test]
+    fn covers_are_sniffed_by_magic_bytes() {
+        assert_eq!(sniff_image(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"), Some("png"));
+        assert_eq!(sniff_image(&[0xFF, 0xD8, 0xFF, 0xE0, 0, 0x10]), Some("jpg"));
+        assert_eq!(sniff_image(b"RIFF\x24\0\0\0WEBPVP8 "), Some("webp"));
+        for bad in [
+            &b""[..],
+            b"GIF89a",
+            b"<svg xmlns='http://www.w3.org/2000/svg'/>",
+            b"RIFF\x24\0\0\0WAVEfmt ",
+            b"RIFF",
+            b"\x89PNG",
+        ] {
+            assert_eq!(sniff_image(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn playlist_links_and_ids_are_parsed() {
+        let id = "PLzgVPDDV8B8dWJbuhdUcxgW0yLYTJ9-IQ";
+        for ok in [
+            id.to_string(),
+            format!(" {id} "),
+            format!("https://www.youtube.com/playlist?list={id}"),
+            format!("https://youtube.com/watch?v=z-eSwXoTSjk&list={id}&index=2"),
+            format!("https://music.youtube.com/playlist?list={id}&si=abc"),
+            format!("https://m.youtube.com/playlist?list={id}"),
+            format!("https://youtu.be/z-eSwXoTSjk?list={id}"),
+        ] {
+            assert_eq!(playlist_ref(&ok).as_deref(), Some(id), "{ok}");
+        }
+        for bad in [
+            "https://www.youtube.com/watch?v=z-eSwXoTSjk".to_string(),
+            format!("https://evil.com/playlist?list={id}"),
+            format!("https://youtube.com.evil.com/playlist?list={id}"),
+            format!("ftp://youtube.com/playlist?list={id}"),
+            "https://www.youtube.com/playlist?list=--exec%20x".to_string(),
+            "short".to_string(),
+        ] {
+            assert_eq!(playlist_ref(&bad), None, "{bad}");
+        }
     }
 
     #[test]

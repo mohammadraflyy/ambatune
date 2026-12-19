@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use shared::Track;
 
 use crate::MAX_SONG_SECS;
+use crate::db::Hidden;
 
 const MAX_TRACKS: usize = 25;
 const TOP_CHANNEL_BOOST: usize = 8;
@@ -54,14 +55,15 @@ pub fn normalize_title(title: &str) -> String {
 }
 
 /// Builds an autoplay list from a seed's YouTube mix: filters out the seed, long tracks,
-/// recent plays and duplicate songs, favours the user's top channels and known tracks, and
-/// avoids more than two tracks in a row from one channel.
+/// recent plays, hidden items and duplicate songs, favours the user's top channels and known
+/// tracks, and avoids more than two tracks in a row from one channel.
 pub fn rank(
     seed_id: &str,
     candidates: Vec<Track>,
     top_channels: &[String],
     recently_played: &HashSet<String>,
     played_before: &HashSet<String>,
+    hidden: &Hidden,
 ) -> Vec<Track> {
     let seed_title = candidates
         .iter()
@@ -71,7 +73,10 @@ pub fn rank(
     let kept: Vec<Track> = candidates
         .into_iter()
         .filter(|t| {
-            t.id != seed_id && t.duration <= MAX_SONG_SECS && !recently_played.contains(&t.id)
+            t.id != seed_id
+                && t.duration <= MAX_SONG_SECS
+                && !recently_played.contains(&t.id)
+                && !hidden.hides(t)
         })
         .filter(|t| {
             let norm = normalize_title(&t.title);
@@ -130,6 +135,33 @@ mod tests {
         tracks.iter().map(|t| t.id.as_str()).collect()
     }
 
+    fn none() -> Hidden {
+        Hidden::default()
+    }
+
+    #[test]
+    fn hidden_tracks_and_channels_are_dropped() {
+        let candidates = vec![
+            t("a1000000000", "a1", "UCa", 200),
+            t("b1000000000", "b1", "UCb", 200),
+            t("b2000000000", "b2", "UCb", 200),
+            t("c1000000000", "c1", "UCc", 200),
+        ];
+        let hidden = Hidden {
+            tracks: ["a1000000000".to_string()].into(),
+            channels: ["UCb".to_string()].into(),
+        };
+        let out = rank(
+            "x",
+            candidates,
+            &[],
+            &HashSet::new(),
+            &HashSet::new(),
+            &hidden,
+        );
+        assert_eq!(ids(&out), ["c1000000000"]);
+    }
+
     #[test]
     fn normalizes_reuploads_to_one_song() {
         let a = normalize_title("TULUS - Hati-Hati di Jalan (Official Lyric Video)");
@@ -160,7 +192,14 @@ mod tests {
             t("keep2000000", "Song E", "UCb", 200),
         ];
         let recent: HashSet<String> = ["recent00000".to_string()].into();
-        let out = rank("seed0000000", candidates, &[], &recent, &HashSet::new());
+        let out = rank(
+            "seed0000000",
+            candidates,
+            &[],
+            &recent,
+            &HashSet::new(),
+            &none(),
+        );
         assert_eq!(ids(&out), ["keep1000000", "keep2000000"]);
     }
 
@@ -173,7 +212,14 @@ mod tests {
             t("a4000000000", "a4", "UCa", 200),
             t("b1000000000", "b1", "UCb", 200),
         ];
-        let out = rank("x", candidates, &[], &HashSet::new(), &HashSet::new());
+        let out = rank(
+            "x",
+            candidates,
+            &[],
+            &HashSet::new(),
+            &HashSet::new(),
+            &none(),
+        );
         assert_eq!(
             ids(&out),
             [
@@ -196,7 +242,7 @@ mod tests {
         ];
         let top = ["UCd".to_string()];
         let before: HashSet<String> = ["c1000000000".to_string()].into();
-        let out = rank("x", candidates, &top, &HashSet::new(), &before);
+        let out = rank("x", candidates, &top, &HashSet::new(), &before, &none());
         assert_eq!(
             ids(&out),
             ["d1000000000", "c1000000000", "a1000000000", "b1000000000"]
