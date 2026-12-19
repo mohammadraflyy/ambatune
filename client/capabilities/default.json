@@ -14,7 +14,9 @@
     "allow-discord-update",
     "allow-discord-clear",
     "allow-server-error",
+    "allow-server-url",
     "updater:default",
-    "process:allow-restart"
+    "process:allow-restart",
+    "shell:allow-open"
   ]
 }

@@ -499,7 +499,7 @@ tr.row.playing .idx { visibility: hidden; }
 .q-item img { width: 44px; height: 44px; border-radius: 4px; object-fit: cover; flex: none; }
 .q-item .tt-title { font-size: 14px; white-space: nowrap; }
 .q-item .tt-sub { display: block; color: var(--muted); white-space: nowrap; }
-.q-item.current .tt-title { color: var(--accent); }
+.q-row.current .tt-title, .q-row.playing .tt-title { color: var(--accent); }
 .q-empty { padding: 8px; color: var(--muted); }
 
 /* Menu, toasts, dialogs */
@@ -695,3 +695,39 @@ html.reduce-motion {
 .artist-row .tt { flex: 1; }
 .artist-row .tt-sub { display: block; color: var(--muted); }
 .artist-time { color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* Play/pause glyph pairs: pause shows while that song or list is playing. */
+.i-play, .playing-now .i-pause { display: contents; }
+.i-pause, .playing-now .i-play { display: none; }
+
+/* Side-panel rows: play button plus a ⋯ menu that appears on hover or focus. */
+.q-row { position: relative; display: flex; align-items: center; border-radius: 4px; }
+.q-row:hover, .q-row:focus-within { background: var(--raise); }
+.q-row .q-item:hover { background: none; }
+.q-row .row-more { flex: none; margin-right: 4px; }
+.q-row:hover .row-more, .q-row:focus-within .row-more { opacity: 1; }
+.q-thumb { position: relative; flex: none; width: 44px; height: 44px; }
+.thumb-play {
+  position: absolute; inset: 0; display: grid; place-items: center; border-radius: 4px;
+  background: rgb(0 0 0 / .55); color: #fff; opacity: 0; transition: opacity .15s;
+}
+.thumb-play [data-icon] { width: 18px; height: 18px; }
+.q-row:hover .thumb-play, .q-item:focus-visible .thumb-play, .q-row.playing-now .thumb-play { opacity: 1; }
+
+/* Sidebar playlist tiles get a play button over the cover. */
+.pl-play {
+  position: absolute; left: 8px; top: 50%; width: 48px; height: 48px; margin-top: -24px; display: grid; place-items: center;
+  border-radius: 4px; background: rgb(0 0 0 / .55); color: #fff; opacity: 0; transition: opacity .15s;
+}
+.pl-play [data-icon] { width: 20px; height: 20px; }
+.pl-row:hover .pl-play, .pl-play:focus-visible, .pl-row.playing-now .pl-play { opacity: 1; }
+.app.rail .pl-play { left: 50%; margin-left: -24px; }
+
+/* Submenu row and filter. */
+.menu-item.has-sub .menu-text { flex: 1; }
+.menu-item.has-sub > [data-icon]:last-child { width: 14px; height: 14px; }
+.menu-item.has-sub[aria-expanded="true"] { background: var(--float-hover); }
+.menu-filter { width: calc(100% - 8px); height: 36px; margin: 4px; padding: 0 10px; border-radius: 4px; border: 1px solid var(--border); background: var(--raise); color: var(--text); }
+.menu-filter:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.toast-action { flex: none; padding: 6px 12px; border-radius: 500px; font-weight: 700; color: inherit; border: 1px solid currentColor; }
+.toast-action:hover { background: rgb(128 128 128 / .25); }

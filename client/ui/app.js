@@ -67,8 +67,15 @@ function h(tag, props = {}, ...children) {
 /* Server API */
 
 // The server binds IPv4 loopback only; "localhost" can resolve to ::1 first.
-const DEFAULT_SERVER = 'http://127.0.0.1:7878';
-const server = () => (localStorage.getItem('server') || DEFAULT_SERVER).replace(/\/+$/, '');
+// The desktop app moves its server off 7878 when another program holds that port or the server
+// restarts, so the default comes from the app; an address saved in Settings still wins.
+let defaultServer = 'http://127.0.0.1:7878';
+const server = () => (localStorage.getItem('server') || defaultServer).replace(/\/+$/, '');
+if (localStorage.getItem('server') === defaultServer) localStorage.removeItem('server');
+if (window.__TAURI__) {
+  defaultServer = await window.__TAURI__.core.invoke('server_url');
+  window.__TAURI__.event.listen('server-url', (e) => { defaultServer = e.payload; });
+}
 
 async function api(path, { method = 'GET', body } = {}) {
   let res;
@@ -245,10 +252,12 @@ function applyTint(view) {
 
 /* Toasts */
 
-function toast(message, kind = 'info') {
+// action: optional { label, run } shown as a button, e.g. "View" after creating a playlist.
+function toast(message, kind = 'info', action = null) {
   const box = $('#toasts');
   const el = h('div', { class: `toast ${kind}`, role: kind === 'error' ? 'alert' : 'status' }, h('span', {}, message));
   const remove = () => el.remove();
+  if (action) el.append(h('button', { type: 'button', class: 'toast-action', onclick: () => { remove(); action.run(); } }, action.label));
   el.append(h('button', { type: 'button', class: 'icon-btn', 'aria-label': tx('dismiss'), onclick: remove }, icon('close')));
   box.append(el);
   while (box.children.length > 3) box.firstElementChild.remove();
@@ -258,12 +267,35 @@ function toast(message, kind = 'info') {
 /* Menu */
 
 let menuTrigger = null;
+let submenuParent = null;
+const submenu = h('div', { class: 'menu', id: 'submenu', role: 'menu', hidden: true });
+document.body.append(submenu);
 
 function menuItem(label, iconName, onSelect, cls = '') {
   return h('button', {
     type: 'button', role: 'menuitem', class: `menu-item ${cls}`, tabindex: '-1',
     onclick: () => { closeMenu(true); onSelect(); },
   }, icon(iconName), label);
+}
+
+// An item that opens a nested menu: on hover, click, Enter or ArrowRight. buildItems runs on every open.
+function submenuItem(label, iconName, buildItems) {
+  const item = h('button', {
+    type: 'button', role: 'menuitem', class: 'menu-item has-sub', tabindex: '-1', 'aria-haspopup': 'menu', 'aria-expanded': 'false',
+    onclick: () => openSubmenu(item, buildItems()),
+  }, icon(iconName), h('span', { class: 'menu-text' }, label), icon('forward'));
+  item.addEventListener('mouseenter', () => { if (submenuParent !== item) openSubmenu(item, buildItems(), false); });
+  return item;
+}
+
+// Places a menu at (x, y), flipping left or up when it would leave the window.
+function placeMenu(menu, x, y, flipX, flipY) {
+  let left = x;
+  let top = y;
+  if (left + menu.offsetWidth > innerWidth - 8) left = flipX - menu.offsetWidth;
+  if (top + menu.offsetHeight > innerHeight - 8) top = flipY - menu.offsetHeight;
+  menu.style.left = `${Math.max(8, left)}px`;
+  menu.style.top = `${Math.max(8, top)}px`;
 }
 
 function openMenu(trigger, items, pointer) {
@@ -274,16 +306,35 @@ function openMenu(trigger, items, pointer) {
   menuTrigger = trigger;
   trigger.setAttribute('aria-expanded', 'true');
   const rect = trigger.getBoundingClientRect();
-  let left = pointer ? pointer.clientX : rect.right - menu.offsetWidth;
-  let top = pointer ? pointer.clientY : rect.bottom + 4;
-  left = Math.max(8, Math.min(left, innerWidth - menu.offsetWidth - 8));
-  if (top + menu.offsetHeight > innerHeight - 8) top = Math.max(8, (pointer ? pointer.clientY : rect.top - 4) - menu.offsetHeight);
-  menu.style.left = `${left}px`;
-  menu.style.top = `${top}px`;
+  if (pointer) placeMenu(menu, pointer.clientX, pointer.clientY, pointer.clientX, pointer.clientY);
+  else placeMenu(menu, rect.right - menu.offsetWidth, rect.bottom + 4, rect.right, rect.top - 4);
+  for (const item of menu.querySelectorAll('[role="menuitem"]:not(.has-sub)')) {
+    item.addEventListener('mouseenter', () => closeSubmenu(false));
+  }
   menu.querySelector('[role="menuitem"]')?.focus();
 }
 
+function openSubmenu(parent, items, focusFirst = true) {
+  closeSubmenu(false);
+  submenu.replaceChildren(...items);
+  submenu.hidden = false;
+  submenuParent = parent;
+  parent.setAttribute('aria-expanded', 'true');
+  const rect = parent.getBoundingClientRect();
+  placeMenu(submenu, rect.right + 4, rect.top - 4, rect.left - 4, rect.bottom + 4);
+  if (focusFirst) submenu.querySelector('input, [role="menuitem"]')?.focus();
+}
+
+function closeSubmenu(focusParent) {
+  if (submenu.hidden) return;
+  submenu.hidden = true;
+  submenuParent?.setAttribute('aria-expanded', 'false');
+  if (focusParent) submenuParent?.focus();
+  submenuParent = null;
+}
+
 function closeMenu(restoreFocus = false) {
+  closeSubmenu(false);
   const menu = $('#menu');
   if (menu.hidden) return;
   menu.hidden = true;
@@ -292,23 +343,30 @@ function closeMenu(restoreFocus = false) {
   menuTrigger = null;
 }
 
-$('#menu').addEventListener('keydown', (e) => {
-  const items = [...$('#menu').querySelectorAll('[role="menuitem"]')];
-  const at = items.indexOf(document.activeElement);
-  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-    e.preventDefault();
-    const step = e.key === 'ArrowDown' ? 1 : -1;
-    items[(at + step + items.length) % items.length]?.focus();
-  } else if (e.key === 'Escape') {
-    e.preventDefault();
-    closeMenu(true);
-  } else if (e.key === 'Tab') {
-    closeMenu(true);
-  }
-});
+for (const menu of [$('#menu'), submenu]) {
+  menu.addEventListener('keydown', (e) => {
+    const inSub = menu === submenu;
+    const items = [...menu.querySelectorAll('[role="menuitem"]')].filter((el) => !el.hidden);
+    const at = items.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const step = e.key === 'ArrowDown' ? 1 : -1;
+      items[at < 0 ? (step > 0 ? 0 : items.length - 1) : (at + step + items.length) % items.length]?.focus();
+    } else if (e.key === 'ArrowRight' && document.activeElement?.classList.contains('has-sub')) {
+      e.preventDefault();
+      document.activeElement.click();
+    } else if ((e.key === 'ArrowLeft' && e.target.tagName !== 'INPUT') || e.key === 'Escape') {
+      e.preventDefault();
+      if (inSub) closeSubmenu(true);
+      else if (e.key === 'Escape') closeMenu(true);
+    } else if (e.key === 'Tab') {
+      closeMenu(true);
+    }
+  });
+}
 
 document.addEventListener('pointerdown', (e) => {
-  if (!e.target.closest('#menu') && !e.target.closest('[aria-expanded="true"]')) closeMenu();
+  if (!e.target.closest('.menu') && !e.target.closest('[aria-expanded="true"]')) closeMenu();
 });
 addEventListener('resize', () => closeMenu());
 $('#main').addEventListener('scroll', () => {
@@ -317,11 +375,12 @@ $('#main').addEventListener('scroll', () => {
 
 /* Dialogs */
 
-function confirmDialog(title, text, okLabel) {
+function confirmDialog(title, text, okLabel, danger = true) {
   const dialog = $('#confirm');
   $('#confirm-title').textContent = title;
   $('#confirm-text').textContent = text;
   $('#confirm-ok').textContent = okLabel;
+  $('#confirm-ok').className = danger ? 'btn-danger' : 'btn-primary';
   dialog.returnValue = '';
   dialog.showModal();
   return new Promise((resolve) => dialog.addEventListener('close', () => resolve(dialog.returnValue === 'ok'), { once: true }));
@@ -373,7 +432,8 @@ $('#settings-form').addEventListener('submit', (e) => {
   $('#settings').close();
   syncPresence();
   if (url.origin !== server()) {
-    localStorage.setItem('server', url.origin);
+    if (url.origin === defaultServer) localStorage.removeItem('server');
+    else localStorage.setItem('server', url.origin);
     state.home = null;
     loadPlaylists();
     go({ type: 'home' });
@@ -512,18 +572,19 @@ function cardSection(title, mixes, kind, emptyText) {
 }
 
 function tile(track, list, index) {
-  const el = h('button', { type: 'button', class: 'tile', 'data-id': track.id, 'aria-label': tx('playItem', { title: track.title }), onclick: () => playList(list, index, tx('recentlyPlayed')) },
+  const el = h('button', { type: 'button', class: 'tile', 'data-id': track.id, 'aria-label': tx('playItem', { title: track.title }), onclick: () => playOrToggle(track.id, () => playList(list, index, tx('recentlyPlayed'), 'recent')) },
     cover([track]), h('span', { class: 'tile-title' }, track.title),
-    h('span', { class: 'round-play', 'aria-hidden': 'true' }, icon('play')));
+    h('span', { class: 'round-play', 'aria-hidden': 'true' }, playPauseIcons()));
   prepareOnHover(el, track);
   return el;
 }
 
 function card(mix, kind) {
   const open = () => go({ type: 'list', kind, title: mix.title, subtitle: mix.subtitle, tracks: mix.tracks });
-  const el = h('article', { class: 'card' },
+  const key = `${kind}:${mix.title}`;
+  const el = h('article', { class: 'card', 'data-context': key },
     h('div', { class: 'card-art' }, cover(mix.tracks),
-      h('button', { type: 'button', class: 'round-play', 'aria-label': tx('playItem', { title: mix.title }), onclick: () => playList(mix.tracks, 0, mix.title), disabled: !mix.tracks.length }, icon('play'))),
+      h('button', { type: 'button', class: 'round-play', 'aria-label': tx('playItem', { title: mix.title }), onclick: () => playOrToggle(player.contextKey === key, () => playList(mix.tracks, 0, mix.title, key)), disabled: !mix.tracks.length }, playPauseIcons())),
     h('h3', { class: 'card-title' }, h('button', { type: 'button', class: 'card-open', onclick: open }, mix.title)),
     h('p', { class: 'card-sub' }, mix.subtitle));
   prepareOnHover(el, mix.tracks[0]);
@@ -951,20 +1012,20 @@ function trackTable(view) {
 
 function trackRow(view, track, index) {
   const play = () => playFromView(view, index);
-  const more = h('button', {
-    type: 'button', class: 'icon-btn row-more', 'aria-label': tx('moreOptions', { title: track.title }), 'aria-haspopup': 'menu', 'aria-expanded': 'false',
-    onclick: (e) => { e.stopPropagation(); trackMenu(more, view, track, index); },
-  }, icon('more'));
-  const row = h('tr', { class: 'row', tabindex: '0', 'data-id': track.id },
+  const row = h('tr', { class: 'row', tabindex: '0', 'data-id': track.id });
+  const more = attachTrackMenu(row, view, track, index);
+  // The optional extra column is absent outside the stats page; append() would print it as "undefined".
+  row.append(...[
     h('td', { class: 'num' }, h('span', { class: 'num-cell' },
       h('span', { class: 'idx' }, String(index + 1)),
       h('span', { class: 'eq', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')),
-      h('button', { type: 'button', class: 'row-play', tabindex: '-1', 'aria-label': tx('playItem', { title: track.title }), onclick: (e) => { e.stopPropagation(); play(); } }, icon('play')))),
+      h('button', { type: 'button', class: 'row-play', tabindex: '-1', 'aria-label': tx('playItem', { title: track.title }), onclick: (e) => { e.stopPropagation(); playOrToggle(track.id, play); } }, playPauseIcons()))),
     h('td', {}, h('div', { class: 'title-cell' }, img(track.id),
       h('div', { class: 'tt' }, h('span', { class: 'tt-title', title: track.title }, track.title), h('span', { class: 'tt-sub' }, track.channel)))),
     h('td', { class: 'ch' }, h('button', { type: 'button', class: 'ch-link', tabindex: '-1', onclick: (e) => { e.stopPropagation(); openChannel(track); } }, track.channel)),
     view.extra && h('td', { class: 'extra' }, view.extra.values[index]),
-    h('td', { class: 'dur' }, h('span', { class: 'dur-cell' }, clock(track.duration), more)));
+    h('td', { class: 'dur' }, h('span', { class: 'dur-cell' }, clock(track.duration), more)),
+  ].filter(Boolean));
   row.addEventListener('click', () => {
     document.querySelectorAll('tr.row.selected').forEach((r) => r.classList.remove('selected'));
     row.classList.add('selected');
@@ -978,25 +1039,93 @@ function trackRow(view, track, index) {
     else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       (e.key === 'ArrowDown' ? row.nextElementSibling : row.previousElementSibling)?.focus();
-    } else if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
-      e.preventDefault();
-      trackMenu(more, view, track, index);
     }
   });
-  row.addEventListener('contextmenu', (e) => { e.preventDefault(); trackMenu(more, view, track, index, e); });
   return row;
 }
 
-function trackMenu(trigger, view, track, index, pointer) {
-  const items = [h('p', { class: 'menu-label', role: 'presentation' }, tx('addToPlaylist'))];
-  if (state.playlists?.length) {
-    for (const p of state.playlists) items.push(menuItem(p.name, 'plus', () => addToPlaylist(p, track)));
-  } else {
-    items.push(h('p', { class: 'menu-note', role: 'presentation' }, tx('noPlaylists')));
+const watchUrl = (t) => `https://www.youtube.com/watch?v=${t.id}`;
+
+// "New playlist" first, a filter once the list gets long, then every playlist.
+function playlistSubmenu(track) {
+  const items = [menuItem(tx('newPlaylist'), 'plus', () => newPlaylistWith(track))];
+  const lists = state.playlists || [];
+  if (lists.length) items.push(h('div', { class: 'menu-sep', role: 'separator' }));
+  const rows = lists.map((p) => menuItem(p.name, 'library', () => addToPlaylist(p, track)));
+  if (lists.length > 8) {
+    const filter = h('input', { class: 'menu-filter', type: 'search', placeholder: tx('findPlaylist'), 'aria-label': tx('findPlaylist') });
+    filter.addEventListener('input', () => {
+      const q = filter.value.trim().toLowerCase();
+      rows.forEach((row, i) => { row.hidden = q !== '' && !lists[i].name.toLowerCase().includes(q); });
+    });
+    filter.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowDown') return;
+      e.preventDefault();
+      rows.find((row) => !row.hidden)?.focus();
+    });
+    items.push(filter);
   }
-  items.push(h('div', { class: 'menu-sep', role: 'separator' }), menuItem(tx('goToChannel'), 'person', () => openChannel(track)));
-  if (view.kind === 'Playlist') items.push(menuItem(tx('removeFromPlaylist'), 'minus', () => removeFromPlaylist(view, index), 'danger'));
+  return [...items, ...rows];
+}
+
+// ctx is the list the row lives in; only a user playlist offers removal.
+function trackMenu(trigger, ctx, track, index, pointer) {
+  const items = [
+    submenuItem(tx('addToPlaylist'), 'plus', () => playlistSubmenu(track)),
+    menuItem(tx('addToQueue'), 'queue', () => addToQueue(track)),
+    h('div', { class: 'menu-sep', role: 'separator' }),
+    menuItem(tx('goToChannel'), 'person', () => openChannel(track)),
+    menuItem(tx('openOnYouTube'), 'forward', () => openExternal(watchUrl(track))),
+    menuItem(tx('copyLink'), 'edit', () => copyLink(track)),
+  ];
+  if (ctx?.kind === 'Playlist') items.push(h('div', { class: 'menu-sep', role: 'separator' }), menuItem(tx('removeFromPlaylist'), 'minus', () => removeFromPlaylist(ctx, index), 'danger'));
   openMenu(trigger, items, pointer);
+}
+
+// The system browser through the shell plugin in the desktop app; a new tab in a plain browser.
+function openExternal(url) {
+  if (!invoke) {
+    window.open(url, '_blank', 'noopener');
+    return;
+  }
+  invoke('plugin:shell|open', { path: url }).catch((e) => toast(tx('openError', { msg: String(e) }), 'error'));
+}
+
+async function copyLink(track) {
+  try {
+    await navigator.clipboard.writeText(watchUrl(track));
+    toast(tx('linkCopied'));
+  } catch (e) {
+    toast(tx('copyError', { msg: e.message }), 'error');
+  }
+}
+
+async function newPlaylistWith(track) {
+  try {
+    const p = { ...(await api('/playlists', { method: 'POST', body: { name: songMeta(track).song || track.title } })), tracks: [] };
+    state.playlists = [...(state.playlists || []), p];
+    await api(`/playlists/${p.id}/tracks`, { method: 'POST', body: track });
+    await refreshPlaylist(p);
+    toast(tx('addedTo', { name: p.name }), 'info', { label: tx('view'), run: () => openPlaylist(p) });
+  } catch (e) {
+    toast(tx('createError', { msg: e.message }), 'error');
+  }
+}
+
+// Wraps a ⋯ button and right-click / Shift+F10 / ContextMenu around any track element.
+function attachTrackMenu(el, ctx, track, index) {
+  const more = h('button', {
+    type: 'button', class: 'icon-btn row-more', 'aria-label': tx('moreOptions', { title: track.title }), 'aria-haspopup': 'menu', 'aria-expanded': 'false',
+    onclick: (e) => { e.stopPropagation(); trackMenu(more, ctx, track, index); },
+  }, icon('more'));
+  el.addEventListener('contextmenu', (e) => { e.preventDefault(); trackMenu(more, ctx, track, index, e); });
+  el.addEventListener('keydown', (e) => {
+    if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+      e.preventDefault();
+      trackMenu(more, ctx, track, index);
+    }
+  });
+  return more;
 }
 
 /* Playlists */
@@ -1022,6 +1151,8 @@ async function refreshPlaylist(p) {
 }
 
 async function addToPlaylist(p, track) {
+  if (p.tracks?.some((x) => x.id === track.id)
+    && !(await confirmDialog(tx('alreadyAddedTitle'), tx('alreadyAddedText', { title: track.title, name: p.name }), tx('addAnyway'), false))) return;
   try {
     await api(`/playlists/${p.id}/tracks`, { method: 'POST', body: track });
     toast(tx('addedTo', { name: p.name }));
@@ -1069,10 +1200,15 @@ function playlistRow(p) {
     type: 'button', class: 'icon-btn pl-more', 'aria-label': tx('playlistOptions', { name: p.name }), 'aria-haspopup': 'menu', 'aria-expanded': 'false',
     onclick: () => playlistMenu(more, p),
   }, icon('more'));
-  const row = h('li', { class: `pl-row${active ? ' active' : ''}` },
+  const key = `playlist:${p.id}`;
+  const row = h('li', { class: `pl-row${active ? ' active' : ''}`, 'data-context': key },
     h('button', { type: 'button', class: 'pl-open', 'aria-label': p.name, title: p.name, 'aria-current': active ? 'page' : null, onclick: () => openPlaylist(p) },
       cover(p.tracks, p.name),
       h('span', { class: 'pl-text', 'aria-hidden': 'true' }, h('span', { class: 'pl-name' }, p.name), h('span', { class: 'pl-meta' }, tx('playlistMeta', { songs: songs(p.tracks.length) })))),
+    p.tracks.length > 0 && h('button', {
+      type: 'button', class: 'pl-play', 'aria-label': tx('playItem', { title: p.name }),
+      onclick: () => playOrToggle(player.contextKey === key, () => playList(p.tracks, 0, p.name, key)),
+    }, playPauseIcons()),
     more);
   row.addEventListener('contextmenu', (e) => { e.preventDefault(); playlistMenu(more, p, e); });
   return row;
@@ -1184,6 +1320,8 @@ const player = {
   queue: [], labels: [], order: [], pos: -1, context: '', session: 0,
   shuffle: false, repeat: 'off', failures: 0, reported: false, seeking: false, started: false,
   played: new Set(), radioSeeds: new Set(), radio: null, waiting: false,
+  // Queue indices added with "Add to queue"; they play before the rest of the list.
+  manual: new Set(), contextKey: '',
 };
 const current = () => player.queue[player.order[player.pos]];
 const autoplayOn = () => localStorage.getItem('autoplay') !== 'off';
@@ -1197,8 +1335,11 @@ function shuffled(items) {
   return a;
 }
 
-function startQueue(tracks, first, label) {
+// key identifies the list being played (e.g. "playlist:3") so its play button can show pause.
+function startQueue(tracks, first, label, key = '') {
   player.session += 1;
+  player.contextKey = key;
+  player.manual.clear();
   player.queue = tracks.slice();
   player.labels = tracks.map(() => label);
   player.context = label;
@@ -1215,9 +1356,9 @@ function startQueue(tracks, first, label) {
   }
 }
 
-function playList(tracks, start, label) {
+function playList(tracks, start, label, key = '') {
   if (!tracks.length) return;
-  startQueue(tracks, start, label);
+  startQueue(tracks, start, label, key);
   startCurrent(300);
 }
 
@@ -1229,9 +1370,29 @@ function playRadio(track) {
   startCurrent(300);
 }
 
+const viewKey = (view) => (view.playlistId ? `playlist:${view.playlistId}` : `${view.kind}:${view.title}`);
+
 function playFromView(view, index) {
   if (view.kind === 'Search') playRadio(view.tracks[index]);
-  else playList(view.tracks, index, view.title);
+  else playList(view.tracks, index, view.title, viewKey(view));
+}
+
+// Inserts after the songs already added this way, ahead of the rest of the list.
+function addToQueue(track) {
+  if (!current()) {
+    playList([track], 0, tx('nextInQueue'));
+    return;
+  }
+  let at = player.pos + 1;
+  while (at < player.order.length && player.manual.has(player.order[at])) at += 1;
+  player.queue.push(track);
+  player.labels.push(tx('nextInQueue'));
+  player.manual.add(player.queue.length - 1);
+  player.order.splice(at, 0, player.queue.length - 1);
+  retargetPreload();
+  renderQueue();
+  updatePlayButton();
+  toast(tx('addedToQueue'));
 }
 
 function appendTracks(tracks, label, shuffle) {
@@ -1446,6 +1607,17 @@ function updatePlayButton() {
   for (const id of ['prev', 'next', 'seek']) $(`#${id}`).disabled = !current();
 }
 
+// Both glyphs are always present; CSS shows pause inside anything marked .playing-now.
+function playPauseIcons() {
+  return [h('span', { class: 'i-play' }, icon('play')), h('span', { class: 'i-pause' }, icon('pause'))];
+}
+
+// Hover play buttons pause the song or list that is already playing instead of restarting it.
+function playOrToggle(isCurrent, start) {
+  if (isCurrent === true || (typeof isCurrent === 'string' && current()?.id === isCurrent)) togglePlay();
+  else start();
+}
+
 function markPlaying() {
   const id = current()?.id;
   const live = id && !audio.paused;
@@ -1454,6 +1626,11 @@ function markPlaying() {
     el.classList.toggle('playing', on);
     el.classList.toggle('playing-now', on && live);
     if (el.tagName === 'TR') el.toggleAttribute('aria-current', on);
+  });
+  document.querySelectorAll('[data-context]').forEach((el) => {
+    const on = !!id && el.dataset.context === player.contextKey;
+    el.classList.toggle('playing', on);
+    el.classList.toggle('playing-now', on && live);
   });
 }
 
@@ -1543,9 +1720,10 @@ $('#shuffle').addEventListener('click', () => {
   $('#shuffle').setAttribute('aria-pressed', String(player.shuffle));
   // Only the upcoming songs of the chosen list or radio move; autoplay additions keep their place at the end.
   const rest = player.order.slice(player.pos + 1);
-  const inContext = rest.filter((i) => player.labels[i] === player.context);
-  const others = rest.filter((i) => player.labels[i] !== player.context);
-  player.order = [...player.order.slice(0, player.pos + 1), ...(player.shuffle ? shuffled(inContext) : inContext.sort((a, b) => a - b)), ...others];
+  const manual = rest.filter((i) => player.manual.has(i));
+  const inContext = rest.filter((i) => !player.manual.has(i) && player.labels[i] === player.context);
+  const others = rest.filter((i) => !player.manual.has(i) && player.labels[i] !== player.context);
+  player.order = [...player.order.slice(0, player.pos + 1), ...manual, ...(player.shuffle ? shuffled(inContext) : inContext.sort((a, b) => a - b)), ...others];
   retargetPreload();
   renderQueue();
 });
@@ -1618,7 +1796,7 @@ function renderQueue() {
   player.order.slice(player.pos + 1).forEach((index, k) => {
     if (player.labels[index] !== group) {
       group = player.labels[index];
-      parts.push(h('h3', {}, tx('nextFrom', { from: group })));
+      parts.push(h('h3', {}, player.manual.has(index) ? group : tx('nextFrom', { from: group })));
     }
     parts.push(queueItem(player.pos + 1 + k));
   });
@@ -1631,14 +1809,23 @@ function renderQueue() {
   body.replaceChildren(...parts);
 }
 
+// A side-panel row: the main button plays (or pauses the current song), the thumbnail shows a play/pause overlay.
+function panelRow(t, label, onPlay, isCurrent = false, ctx = null) {
+  const row = h('div', { class: `q-row${isCurrent ? ' current' : ''}`, 'data-id': t.id });
+  const play = h('button', {
+    type: 'button', class: 'q-item', 'aria-current': isCurrent ? 'true' : null, 'aria-label': label,
+    onclick: () => playOrToggle(t.id, onPlay),
+  }, h('span', { class: 'q-thumb' }, img(t.id), h('span', { class: 'thumb-play', 'aria-hidden': 'true' }, playPauseIcons())),
+  h('span', { class: 'tt' }, h('span', { class: 'tt-title' }, t.title), h('span', { class: 'tt-sub' }, t.channel)));
+  row.append(play, attachTrackMenu(row, ctx, t, 0));
+  return row;
+}
+
 function queueItem(pos) {
   const t = player.queue[player.order[pos]];
   const isCurrent = pos === player.pos;
-  return h('button', {
-    type: 'button', class: `q-item${isCurrent ? ' current' : ''}`, 'aria-current': isCurrent ? 'true' : null,
-    'aria-label': tx(isCurrent ? 'nowPlayingBy' : 'playBy', { title: t.title, channel: t.channel }),
-    onclick: () => { if (!isCurrent) { player.pos = pos; startCurrent(300); } },
-  }, img(t.id), h('span', { class: 'tt' }, h('span', { class: 'tt-title' }, t.title), h('span', { class: 'tt-sub' }, t.channel)));
+  return panelRow(t, tx(isCurrent ? 'nowPlayingBy' : 'playBy', { title: t.title, channel: t.channel }),
+    () => { player.pos = pos; startCurrent(300); }, isCurrent);
 }
 
 let panelTab = 'queue';
@@ -1676,10 +1863,8 @@ async function loadRecentPanel() {
     body.replaceChildren(h('p', { class: 'q-empty' }, tx('emptyRecent')));
     return;
   }
-  body.replaceChildren(...tracks.map((t, i) => h('button', {
-    type: 'button', class: 'q-item', 'data-id': t.id, 'aria-label': tx('playBy', { title: t.title, channel: t.channel }),
-    onclick: () => playList(tracks, i, tx('recentlyPlayed')),
-  }, img(t.id), h('span', { class: 'tt' }, h('span', { class: 'tt-title' }, t.title), h('span', { class: 'tt-sub' }, t.channel)))));
+  body.replaceChildren(...tracks.map((t, i) => panelRow(t, tx('playBy', { title: t.title, channel: t.channel }),
+    () => playList(tracks, i, tx('recentlyPlayed'), 'recent'))));
   markPlaying();
 }
 
