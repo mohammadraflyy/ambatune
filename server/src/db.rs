@@ -28,6 +28,11 @@ pub fn open(path: &str) -> Result<Connection> {
              channel_id TEXT NOT NULL,
              duration INTEGER NOT NULL,
              played_at INTEGER NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS lyrics (
+             id TEXT PRIMARY KEY,
+             json TEXT NOT NULL,
+             fetched_at INTEGER NOT NULL
          );",
     )?;
     Ok(conn)
@@ -193,6 +198,24 @@ pub fn top_channels(conn: &Connection, since: i64, limit: u32) -> Result<Vec<Str
     )?;
     stmt.query_map(params![since, limit], |r| r.get(0))?
         .collect()
+}
+
+/// Cached lyrics JSON for a video and when it was fetched.
+pub fn cached_lyrics(conn: &Connection, id: &str) -> Result<Option<(String, i64)>> {
+    conn.query_row(
+        "SELECT json, fetched_at FROM lyrics WHERE id = ?1",
+        [id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )
+    .optional()
+}
+
+pub fn cache_lyrics(conn: &Connection, id: &str, json: &str, fetched_at: i64) -> Result<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO lyrics (id, json, fetched_at) VALUES (?1, ?2, ?3)",
+        params![id, json, fetched_at],
+    )?;
+    Ok(())
 }
 
 #[cfg(test)]

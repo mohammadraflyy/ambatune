@@ -1,4 +1,5 @@
 mod db;
+mod lyrics;
 mod radio;
 mod ytdlp;
 
@@ -14,7 +15,7 @@ use axum::routing::{delete, get, put};
 use axum::{Json, Router};
 use rusqlite::Connection;
 use serde::Deserialize;
-use shared::{ApiError, Home, Mix, NewPlaylist, Playlist, Track};
+use shared::{ApiError, Home, Lyrics, Mix, NewPlaylist, Playlist, Track};
 use tower_http::cors::{AllowOrigin, CorsLayer};
 
 struct AppState {
@@ -88,6 +89,7 @@ async fn main() {
         .route("/channels/{channel_id}/tracks", get(channel_tracks))
         .route("/tracks/{id}/stream", get(stream))
         .route("/tracks/{id}/radio", get(radio))
+        .route("/tracks/{id}/lyrics", get(track_lyrics))
         .route("/playlists", get(list_playlists).post(create_playlist))
         .route(
             "/playlists/{id}",
@@ -431,6 +433,68 @@ async fn radio(State(s): Shared, Path(id): Path<String>) -> ApiResult<Json<Vec<T
         )
     };
     Ok(Json(radio::rank(&id, candidates, &top, &recent, &before)))
+}
+
+#[derive(Deserialize)]
+struct LyricsParams {
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    channel: String,
+    duration: Option<String>,
+}
+
+/// Not-found lookups are retried after this long; found lyrics are cached forever.
+const LYRICS_MISS_TTL: i64 = 24 * 3600;
+
+async fn track_lyrics(
+    State(s): Shared,
+    Path(id): Path<String>,
+    Query(p): Query<LyricsParams>,
+) -> ApiResult<Json<Lyrics>> {
+    if !ytdlp::valid_video_id(&id) {
+        return Err(AppError::bad_request("invalid video id"));
+    }
+    if p.title.trim().is_empty() || p.title.chars().count() > 300 {
+        return Err(AppError::bad_request("title must be 1-300 characters"));
+    }
+    if p.channel.chars().count() > 300 {
+        return Err(AppError::bad_request(
+            "channel must be at most 300 characters",
+        ));
+    }
+    let duration = match p.duration.as_deref().filter(|d| !d.is_empty()) {
+        None => None,
+        Some(d) => Some(
+            d.parse::<f64>()
+                .ok()
+                .filter(|d| d.is_finite() && *d >= 0.0)
+                .ok_or_else(|| AppError::bad_request("duration must be a number of seconds"))?,
+        ),
+    };
+    let now = ytdlp::now_secs() as i64;
+    let cached = db::cached_lyrics(&s.db.lock().unwrap(), &id)?;
+    let found = match cached {
+        Some((json, at)) if json != "null" || now - at < LYRICS_MISS_TTL => {
+            serde_json::from_str::<Option<Lyrics>>(&json).map_err(|e| {
+                AppError(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("bad lyrics cache: {e}"),
+                )
+            })?
+        }
+        _ => {
+            let found = lyrics::fetch(&s.http, &p.title, &p.channel, duration)
+                .await
+                .map_err(AppError::bad_gateway)?;
+            let json = serde_json::to_string(&found).expect("lyrics serialize to JSON");
+            db::cache_lyrics(&s.db.lock().unwrap(), &id, &json, now)?;
+            found
+        }
+    };
+    found
+        .map(Json)
+        .ok_or_else(|| AppError(StatusCode::NOT_FOUND, "no lyrics".to_string()))
 }
 
 async fn home(State(s): Shared) -> ApiResult<Json<Home>> {

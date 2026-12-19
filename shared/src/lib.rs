@@ -46,3 +46,16 @@ pub struct Home {
     pub mixes: Vec<Mix>,
     pub playlists: Vec<Mix>,
 }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LyricLine {
+    /// Seconds from the start of the song.
+    pub t: f64,
+    pub line: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Lyrics {
+    pub synced: Option<Vec<LyricLine>>,
+    pub plain: Option<String>,
+}

@@ -10,7 +10,7 @@ const TOP_CHANNEL_BOOST: usize = 8;
 const FAMILIAR_BOOST: usize = 3;
 
 /// Trailing upload decorations that don't change which song it is, longest first.
-const NOISE: [&str; 13] = [
+pub const NOISE: [&str; 13] = [
     "official music video",
     "official lyric video",
     "official video",
