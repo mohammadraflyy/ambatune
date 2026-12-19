@@ -29,6 +29,16 @@ pub fn open(path: &str) -> Result<Connection> {
              duration INTEGER NOT NULL,
              played_at INTEGER NOT NULL
          );
+         CREATE TABLE IF NOT EXISTS listens (
+             id TEXT NOT NULL,
+             title TEXT NOT NULL,
+             channel TEXT NOT NULL,
+             channel_id TEXT NOT NULL,
+             duration INTEGER NOT NULL,
+             started_at INTEGER NOT NULL,
+             seconds REAL NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS listens_started_at ON listens(started_at);
          CREATE TABLE IF NOT EXISTS lyrics (
              id TEXT PRIMARY KEY,
              json TEXT NOT NULL,
@@ -146,6 +156,23 @@ pub fn record_play(conn: &Connection, t: &Track, played_at: i64) -> Result<()> {
             t.channel_id,
             t.duration,
             played_at
+        ],
+    )?;
+    Ok(())
+}
+
+pub fn record_listen(conn: &Connection, t: &Track, started_at: i64, seconds: f64) -> Result<()> {
+    conn.execute(
+        "INSERT INTO listens (id, title, channel, channel_id, duration, started_at, seconds)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            t.id,
+            t.title,
+            t.channel,
+            t.channel_id,
+            t.duration,
+            started_at,
+            seconds
         ],
     )?;
     Ok(())

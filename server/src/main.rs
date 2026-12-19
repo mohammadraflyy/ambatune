@@ -2,6 +2,7 @@ mod db;
 mod lyrics;
 mod meta;
 mod radio;
+mod stats;
 mod ytdlp;
 
 use std::collections::HashMap;
@@ -16,7 +17,10 @@ use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use rusqlite::Connection;
 use serde::Deserialize;
-use shared::{ApiError, Home, Lyrics, Mix, NewPlaylist, Playlist, SongMeta, Track};
+use shared::{
+    ApiError, Health, Home, Lyrics, Mix, NewListen, NewPlaylist, Playlist, SongMeta, Stats,
+    StatsRange, Track,
+};
 use tokio::sync::{OnceCell, Semaphore};
 use tower_http::cors::{AllowOrigin, CorsLayer};
 
@@ -33,6 +37,7 @@ struct AppState {
     prepares: Semaphore,
     /// yt-dlp-backed home sections by key ("mix:<id>", "pl:<key>"), with fetch time.
     lists: Mutex<HashMap<String, (Instant, Vec<Track>)>>,
+    ytdlp_version: OnceCell<String>,
 }
 
 type Shared = State<Arc<AppState>>;
@@ -72,7 +77,15 @@ type ApiResult<T> = Result<T, AppError>;
 
 #[tokio::main]
 async fn main() {
-    let conn = db::open("ambatune.db").expect("open ambatune.db");
+    let data_dir = std::env::var("AMBATUNE_DATA_DIR").unwrap_or_else(|_| ".".to_string());
+    std::fs::create_dir_all(&data_dir).expect("create AMBATUNE_DATA_DIR");
+    let db_path = std::path::Path::new(&data_dir).join("ambatune.db");
+    let conn = db::open(&db_path.to_string_lossy())
+        .unwrap_or_else(|e| panic!("open {}: {e}", db_path.display()));
+    let port: u16 = std::env::var("AMBATUNE_PORT")
+        .map_or(Ok(7878), |p| p.parse())
+        .expect("AMBATUNE_PORT must be a port number");
+    ytdlp::spawn_self_update();
     let state = Arc::new(AppState {
         db: Mutex::new(conn),
         http: reqwest::Client::new(),
@@ -80,6 +93,7 @@ async fn main() {
         resolving: Mutex::new(HashMap::new()),
         prepares: Semaphore::new(3),
         lists: Mutex::new(HashMap::new()),
+        ytdlp_version: OnceCell::new(),
     });
     // LAN-only single-user app, so any origin (Tauri webview, test pages) is fine.
     let cors = CorsLayer::new()
@@ -115,11 +129,14 @@ async fn main() {
         .route("/playlists/{id}/tracks/{position}", delete(remove_track))
         .route("/history", get(history).post(record_play))
         .route("/home", get(home))
+        .route("/listens", post(record_listen))
+        .route("/stats", get(stats))
+        .route("/health", get(health))
         .layer(cors)
         .with_state(state);
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:7878")
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
         .await
-        .expect("bind 127.0.0.1:7878");
+        .unwrap_or_else(|e| panic!("bind 127.0.0.1:{port}: {e}"));
     axum::serve(listener, app).await.expect("server error");
 }
 
@@ -461,6 +478,47 @@ async fn record_play(State(s): Shared, Json(t): Json<Track>) -> ApiResult<Status
     Ok(StatusCode::NO_CONTENT)
 }
 
+fn valid_listen(l: &NewListen) -> ApiResult<()> {
+    valid_track(&l.track)?;
+    if !(l.seconds > 0.0 && l.seconds <= f64::from(l.track.duration) + 30.0) {
+        return Err(AppError::bad_request(
+            "seconds must be above 0 and at most the track duration plus 30",
+        ));
+    }
+    Ok(())
+}
+
+async fn record_listen(State(s): Shared, Json(l): Json<NewListen>) -> ApiResult<StatusCode> {
+    valid_listen(&l)?;
+    db::record_listen(&s.db.lock().unwrap(), &l.track, l.started_at, l.seconds)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct StatsParams {
+    #[serde(default)]
+    range: StatsRange,
+}
+
+async fn stats(State(s): Shared, Query(p): Query<StatsParams>) -> ApiResult<Json<Stats>> {
+    let now = chrono::Local::now();
+    Ok(Json(stats::stats(&s.db.lock().unwrap(), p.range, now)?))
+}
+
+async fn health(State(s): Shared) -> Json<Health> {
+    // Failures are not cached, so a yt-dlp installed after startup shows up on the next call.
+    let ytdlp = s
+        .ytdlp_version
+        .get_or_try_init(ytdlp::version)
+        .await
+        .ok()
+        .cloned();
+    Json(Health {
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        ytdlp,
+    })
+}
+
 /// (key, title, subtitle, search query). Plain genre queries mostly return multi-hour
 /// compilations; "official music video/audio" steers results toward single songs.
 const CURATED: [(&str, &str, &str, &str); 5] = [
@@ -774,6 +832,30 @@ mod tests {
         assert_eq!(runs.load(Ordering::SeqCst), 1);
         assert!(map.lock().unwrap().is_empty());
         assert_eq!(dedup(&map, "x", work()).await, 8);
+    }
+
+    #[test]
+    fn listen_seconds_are_bounded_by_duration() {
+        let listen = |seconds: f64| NewListen {
+            track: Track {
+                id: "n61ULEU7CO0".into(),
+                title: "t".into(),
+                channel: "c".into(),
+                channel_id: "UCSJ4gkVC6NrvII8umztf0Ow".into(),
+                duration: 100,
+            },
+            started_at: 1_700_000_000,
+            seconds,
+        };
+        for ok in [0.5, 100.0, 130.0] {
+            assert!(valid_listen(&listen(ok)).is_ok(), "{ok}");
+        }
+        for bad in [0.0, -1.0, 130.5, f64::NAN, f64::INFINITY] {
+            assert!(valid_listen(&listen(bad)).is_err(), "{bad}");
+        }
+        let mut bad_id = listen(10.0);
+        bad_id.track.id = "--exec=ls".into();
+        assert!(valid_listen(&bad_id).is_err());
     }
 
     #[test]

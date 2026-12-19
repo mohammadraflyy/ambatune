@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::LazyLock;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
@@ -17,11 +18,20 @@ fn id_byte(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_' || b == b'-'
 }
 
+/// Set by packaged builds, which ship their own yt-dlp; otherwise it comes from PATH.
+static BUNDLED: LazyLock<Option<String>> = LazyLock::new(|| std::env::var("AMBATUNE_YTDLP").ok());
+static JS_RUNTIME: LazyLock<String> =
+    LazyLock::new(|| std::env::var("AMBATUNE_JS_RUNTIME").unwrap_or_else(|_| "node".to_string()));
+
+fn program() -> &'static str {
+    BUNDLED.as_deref().unwrap_or("yt-dlp")
+}
+
 /// Runs yt-dlp and returns stdout, or the last non-empty stderr line on failure.
 async fn run(args: &[&str]) -> Result<Vec<u8>, String> {
-    let child = Command::new("yt-dlp")
+    let child = Command::new(program())
         // Without a JS runtime googlevideo returns 403 for ranges past ~1MB.
-        .args(["--js-runtimes", "node"])
+        .args(["--js-runtimes", JS_RUNTIME.as_str()])
         .args(args)
         // A dropped request (client gone, timeout) must not leave yt-dlp running.
         .kill_on_drop(true)
@@ -41,6 +51,29 @@ async fn run(args: &[&str]) -> Result<Vec<u8>, String> {
         .unwrap_or("yt-dlp failed")
         .trim()
         .to_string())
+}
+
+pub async fn version() -> Result<String, String> {
+    let out = run(&["--version"]).await?;
+    Ok(String::from_utf8_lossy(&out).trim().to_string())
+}
+
+/// Updates a bundled standalone yt-dlp in the background; PATH installs (winget, pip)
+/// cannot self-update, so they are left alone.
+pub fn spawn_self_update() {
+    let Some(path) = BUNDLED.clone() else {
+        return;
+    };
+    tokio::spawn(async move {
+        match Command::new(&path).arg("-U").output().await {
+            Ok(out) if out.status.success() => {}
+            Ok(out) => eprintln!(
+                "yt-dlp -U failed: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            ),
+            Err(e) => eprintln!("yt-dlp -U failed to start: {e}"),
+        }
+    });
 }
 
 #[derive(Deserialize)]
