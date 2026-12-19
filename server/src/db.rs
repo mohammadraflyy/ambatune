@@ -158,6 +158,25 @@ pub fn recent_plays(conn: &Connection, limit: u32) -> Result<Vec<Track>> {
     .collect()
 }
 
+/// Distinct tracks played since `since` (unix secs), most played first, ties broken by recency.
+pub fn top_plays(conn: &Connection, since: i64, limit: u32) -> Result<Vec<Track>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, title, channel, channel_id, duration, COUNT(*) AS n, MAX(rowid) AS last
+         FROM plays WHERE played_at >= ?1
+         GROUP BY id ORDER BY n DESC, last DESC LIMIT ?2",
+    )?;
+    stmt.query_map(params![since, limit], |r| {
+        Ok(Track {
+            id: r.get(0)?,
+            title: r.get(1)?,
+            channel: r.get(2)?,
+            channel_id: r.get(3)?,
+            duration: r.get(4)?,
+        })
+    })?
+    .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -234,5 +253,28 @@ mod tests {
             .collect();
         assert_eq!(ids, ["ccccccccccc", "aaaaaaaaaaa", "bbbbbbbbbbb"]);
         assert_eq!(recent_plays(&conn, 1).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn top_plays_rank_by_count_within_window() {
+        let conn = open(":memory:").unwrap();
+        let plays = [
+            ("aaaaaaaaaaa", 10), // old, outside the window
+            ("aaaaaaaaaaa", 11),
+            ("aaaaaaaaaaa", 12),
+            ("bbbbbbbbbbb", 100),
+            ("bbbbbbbbbbb", 101),
+            ("ccccccccccc", 102),
+            ("ddddddddddd", 103),
+        ];
+        for (id, at) in plays {
+            record_play(&conn, &track(id), at).unwrap();
+        }
+        let ids: Vec<_> = top_plays(&conn, 50, 12)
+            .unwrap()
+            .into_iter()
+            .map(|t| t.id)
+            .collect();
+        assert_eq!(ids, ["bbbbbbbbbbb", "ddddddddddd", "ccccccccccc"]);
     }
 }

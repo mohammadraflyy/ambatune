@@ -410,8 +410,11 @@ async fn join_sections(handles: Vec<tokio::task::JoinHandle<Option<Mix>>>) -> Ve
 
 async fn home(State(s): Shared) -> ApiResult<Json<Home>> {
     let recent = db::recent_plays(&s.db.lock().unwrap(), 12)?;
+    // Mixes follow what the user plays most over the last 30 days, one per channel.
+    let month_ago = ytdlp::now_secs() as i64 - 30 * 24 * 3600;
+    let top = db::top_plays(&s.db.lock().unwrap(), month_ago, 50)?;
     let mut seeds: Vec<Track> = Vec::new();
-    for t in &recent {
+    for t in &top {
         if seeds.len() < 3 && !seeds.iter().any(|seed| seed.channel_id == t.channel_id) {
             seeds.push(t.clone());
         }
