@@ -10,6 +10,24 @@
   <script src="app.js" type="module"></script>
 </head>
 <body>
+  <header class="titlebar" data-tauri-drag-region>
+    <div class="titlebar-left" data-tauri-drag-region>
+      <button type="button" class="history-btn" id="nav-back" aria-label="Go back" disabled><span data-icon="back"></span></button>
+      <button type="button" class="history-btn" id="nav-forward" aria-label="Go forward" disabled><span data-icon="forward"></span></button>
+    </div>
+    <form class="search" id="search-form" role="search">
+      <span data-icon="search"></span>
+      <label class="sr-only" for="search-input">Search YouTube</label>
+      <input id="search-input" type="search" placeholder="What do you want to play?" autocomplete="off" maxlength="200">
+    </form>
+    <div class="titlebar-right" data-tauri-drag-region>
+      <div class="window-controls" id="window-controls" hidden>
+        <button type="button" class="win-btn" id="win-min" aria-label="Minimize"><span data-icon="win-min"></span></button>
+        <button type="button" class="win-btn" id="win-max" aria-label="Maximize"><span data-icon="win-max"></span></button>
+        <button type="button" class="win-btn close" id="win-close" aria-label="Close"><span data-icon="win-close"></span></button>
+      </div>
+    </div>
+  </header>
   <div class="app" id="app">
     <nav class="sidebar" aria-label="Main">
       <div class="panel nav-panel">
@@ -34,13 +52,6 @@
     </nav>
 
     <main class="panel main" id="main">
-      <div class="topbar">
-        <form class="search" id="search-form" role="search">
-          <span data-icon="search"></span>
-          <label class="sr-only" for="search-input">Search YouTube</label>
-          <input id="search-input" type="search" placeholder="What do you want to play?" autocomplete="off" maxlength="200">
-        </form>
-      </div>
       <div class="view" id="view"></div>
     </main>
 
@@ -102,6 +113,15 @@
       </div>
       <input type="range" class="slider crossfade" id="crossfade" min="0" max="12" step="1" value="0">
       <p class="hint">Overlap the end of a song with the start of the next.</p>
+      <div class="switch-row">
+        <label for="motion">Animations</label>
+        <select id="motion" class="select">
+          <option value="system">Follow Windows</option>
+          <option value="on">Always on</option>
+          <option value="off">Off</option>
+        </select>
+      </div>
+      <p class="hint" id="motion-hint" hidden>Windows has animations turned off; choose Always on for smooth lyrics.</p>
       <div class="switch-row">
         <label for="autoplay">Autoplay</label>
         <input type="checkbox" role="switch" class="switch" id="autoplay">

@@ -21,6 +21,12 @@ const ICONS = {
   muted: '<path d="M3 9h4l5-4.2v14.4L7 15H3z"/><path d="m16 9.5 5 5m0-5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
   more: '<circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/>',
   note: '<path d="M9 17.5V6l11-2.2v11.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="6.5" cy="17.5" r="2.7"/><circle cx="17.5" cy="15.5" r="2.7"/>',
+  back: '<path d="M15.5 4 7.5 12l8 8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
+  forward: '<path d="m8.5 4 8 8-8 8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
+  'win-min': '<path d="M2 12h20" stroke="currentColor" stroke-width="1.6"/>',
+  'win-max': '<rect x="3" y="3" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6"/>',
+  'win-restore': '<path d="M7 7V3h14v14h-4" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="3" y="7" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6"/>',
+  'win-close': '<path d="m3 3 18 18M21 3 3 21" stroke="currentColor" stroke-width="1.6"/>',
   mic: '<path d="M12 2.5a3.5 3.5 0 0 1 3.5 3.5v5a3.5 3.5 0 0 1-7 0V6A3.5 3.5 0 0 1 12 2.5z"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21m-3.5 0h7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
   clock: '<path d="M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zm0 2a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm-1 2h2v4.6l3.2 3.2-1.4 1.4-3.8-3.8z"/>',
   edit: '<path d="M4 20h4L19 9l-4-4L4 16z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
@@ -243,7 +249,6 @@ document.addEventListener('pointerdown', (e) => {
 addEventListener('resize', () => closeMenu());
 $('#main').addEventListener('scroll', () => {
   closeMenu();
-  $('.topbar').classList.toggle('scrolled', $('#main').scrollTop > 40);
 }, { passive: true });
 
 /* Dialogs */
@@ -264,6 +269,8 @@ $('#open-settings').addEventListener('click', () => {
   $('#discord-error').hidden = true;
   $('#crossfade').value = String(crossfadeSeconds());
   showCrossfade();
+  $('#motion').value = localStorage.getItem('motion') || 'system';
+  $('#motion-hint').hidden = !systemReducedMotion.matches;
   $('#autoplay').checked = autoplayOn();
   $('#discord-on').checked = discordOn();
   $('#discord-id').value = localStorage.getItem('discordAppId') || '';
@@ -302,6 +309,8 @@ $('#settings-form').addEventListener('submit', (e) => {
     return;
   }
   localStorage.setItem('crossfade', $('#crossfade').value);
+  localStorage.setItem('motion', $('#motion').value);
+  applyMotion();
   localStorage.setItem('autoplay', $('#autoplay').checked ? 'on' : 'off');
   localStorage.setItem('discord', $('#discord-on').checked ? 'on' : 'off');
   localStorage.setItem('discordAppId', appId);
@@ -327,7 +336,16 @@ const state = {
   lastSearch: null,
 };
 
-function go(view) {
+const viewHistory = { stack: [], index: -1 };
+
+function go(view, fromHistory = false) {
+  if (!fromHistory) {
+    // ponytail: unbounded within a session; trim the stack if sessions ever get very long.
+    viewHistory.stack = [...viewHistory.stack.slice(0, viewHistory.index + 1), view];
+    viewHistory.index = viewHistory.stack.length - 1;
+  }
+  $('#nav-back').disabled = viewHistory.index <= 0;
+  $('#nav-forward').disabled = viewHistory.index >= viewHistory.stack.length - 1;
   state.view = view;
   closeMenu();
   render();
@@ -573,7 +591,6 @@ function withBreaks(synced) {
   return out;
 }
 
-const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 // Highlights land slightly early; exactly on the timestamp they read as late.
 const LYRIC_LEAD = 0.15;
 
@@ -1531,6 +1548,41 @@ function syncPresence() {
 }
 
 for (const ev of ['playing', 'pause', 'seeked', 'ended', 'error']) onActive(ev, syncPresence);
+
+/* Motion preference and window chrome */
+
+const systemReducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+
+// Windows' animation switch shows up as prefers-reduced-motion; Settings can override it either way.
+function applyMotion() {
+  const choice = localStorage.getItem('motion') || 'system';
+  const reduce = choice === 'off' || (choice === 'system' && systemReducedMotion.matches);
+  document.documentElement.classList.toggle('reduce-motion', reduce);
+}
+systemReducedMotion.addEventListener('change', applyMotion);
+applyMotion();
+
+$('#nav-back').addEventListener('click', () => {
+  if (viewHistory.index > 0) go(viewHistory.stack[--viewHistory.index], true);
+});
+$('#nav-forward').addEventListener('click', () => {
+  if (viewHistory.index < viewHistory.stack.length - 1) go(viewHistory.stack[++viewHistory.index], true);
+});
+
+const appWindow = window.__TAURI__?.window?.getCurrentWindow();
+if (appWindow) {
+  $('#window-controls').hidden = false;
+  const syncMaximized = async () => {
+    const max = await appWindow.isMaximized();
+    setIcon($('#win-max').firstElementChild, max ? 'win-restore' : 'win-max');
+    $('#win-max').setAttribute('aria-label', max ? 'Restore' : 'Maximize');
+  };
+  $('#win-min').addEventListener('click', () => appWindow.minimize());
+  $('#win-max').addEventListener('click', () => appWindow.toggleMaximize());
+  $('#win-close').addEventListener('click', () => appWindow.close());
+  appWindow.onResized(syncMaximized);
+  syncMaximized();
+}
 
 /* Start */
 

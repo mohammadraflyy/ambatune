@@ -18,6 +18,7 @@
   --radius: 8px;
   --side: 300px;
   --tint: #2d4a3a;
+  --bar: 64px;
   color-scheme: dark;
 }
 
@@ -55,9 +56,8 @@ svg { display: block; width: 100%; height: 100%; fill: currentColor; }
   grid-template-rows: minmax(0, 1fr) 88px;
   grid-template-areas: "side main" "player player";
   gap: 8px;
-  padding: 8px;
-  height: 100vh;
-  height: 100dvh;
+  padding: 0 8px 8px;
+  height: calc(100dvh - var(--bar));
 }
 .app.queue-open {
   grid-template-columns: var(--side) minmax(0, 1fr) 320px;
@@ -125,14 +125,9 @@ svg { display: block; width: 100%; height: 100%; fill: currentColor; }
 .pl-row .cover { width: 48px; }
 
 /* Main view */
-.topbar {
-  position: sticky; top: 0; z-index: 5; display: flex; align-items: center; padding: 12px 24px;
-  transition: background .2s;
-}
-.topbar.scrolled { background: color-mix(in srgb, var(--tint) 70%, #121212); }
 .main, .playlists, .queue-body, .menu { scrollbar-width: thin; scrollbar-color: #5a5a5a transparent; }
 .search {
-  display: flex; align-items: center; gap: 10px; width: min(100%, 420px); height: 48px; padding: 0 16px;
+  display: flex; align-items: center; gap: 10px; width: min(100%, 480px); height: 48px; padding: 0 16px;
   border-radius: 500px; background: var(--raise); color: var(--muted);
   border: 1px solid transparent; transition: background .15s, border-color .15s;
 }
@@ -142,8 +137,27 @@ svg { display: block; width: 100%; height: 100%; fill: currentColor; }
 .search input::placeholder { color: var(--muted); }
 .view { padding: 0 24px 32px; }
 
+/* Custom title bar: same black as the app background so it reads as one surface. */
+.titlebar {
+  display: grid; grid-template-columns: 1fr minmax(0, 480px) 1fr; align-items: center; gap: 16px;
+  height: var(--bar); padding-left: 16px; background: var(--bg); user-select: none;
+}
+.titlebar-left { display: flex; align-items: center; gap: 8px; height: 100%; }
+.titlebar-right { display: flex; justify-content: flex-end; align-self: start; height: 100%; }
+.history-btn { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--panel); color: var(--text); }
+.history-btn [data-icon] { width: 18px; height: 18px; }
+.history-btn:hover:not(:disabled) { background: var(--raise); }
+.window-controls { display: flex; height: 40px; }
+.win-btn { display: grid; place-items: center; width: 46px; height: 100%; color: var(--muted); }
+.win-btn [data-icon] { width: 12px; height: 12px; }
+.win-btn:hover { background: var(--raise-2); color: var(--text); }
+.win-btn:active { background: #3a3a3a; }
+.win-btn.close:hover { background: #e81123; color: #fff; }
+.win-btn.close:active { background: #f1707a; }
+.win-btn:focus-visible { outline-offset: -2px; }
+
 .hero {
-  margin: -72px -24px 0; padding: 96px 24px 24px;
+  margin: 0 -24px; padding: 40px 24px 24px;
   background: linear-gradient(180deg, var(--tint) 0%, rgb(18 18 18 / 0) 100%);
 }
 .greeting { font-size: 32px; font-weight: 700; letter-spacing: -.02em; margin-bottom: 20px; }
@@ -208,7 +222,7 @@ svg { display: block; width: 100%; height: 100%; fill: currentColor; }
 
 /* List view */
 .list-head {
-  display: flex; align-items: flex-end; gap: 24px; margin: -72px -24px 0; padding: 96px 24px 24px;
+  display: flex; align-items: flex-end; gap: 24px; margin: 0 -24px; padding: 40px 24px 24px;
   background: linear-gradient(180deg, var(--tint) 0%, color-mix(in srgb, var(--tint) 45%, #121212) 100%);
 }
 .list-head .cover { width: clamp(128px, 18vw, 232px); border-radius: 6px; box-shadow: 0 8px 40px rgb(0 0 0 / .5); }
@@ -410,6 +424,7 @@ dialog { max-height: calc(100dvh - 32px); overflow-y: auto; }
 .settings-sub { font-size: 16px; margin-top: 28px; }
 .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; margin-top: 16px; }
 .switch-row label { margin: 0; cursor: pointer; }
+.select { height: 40px; padding: 0 10px; border-radius: 4px; border: 1px solid #727272; background: var(--raise); color: var(--text); cursor: pointer; }
 dialog .field-label { margin-top: 12px; }
 .discord-status { color: var(--text) !important; }
 .switch {
@@ -426,7 +441,7 @@ dialog .field-label { margin-top: 12px; }
 .switch:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 dialog input.crossfade { width: 100%; height: 16px; padding: 0; border: 0; background: none; }
 #crossfade-value { color: var(--muted); font-variant-numeric: tabular-nums; }
-.main.lyrics-mode, .main.lyrics-mode .topbar { background: color-mix(in srgb, var(--tint) 60%, #121212); }
+.main.lyrics-mode { background: color-mix(in srgb, var(--tint) 60%, #121212); }
 .lyrics { padding: 24px 0 45vh; max-width: 900px; }
 .lyrics-note { color: rgb(255 255 255 / .75); margin-bottom: 16px; }
 /* Synced lyrics: the viewport is fixed and only the track's transform moves. */
@@ -448,7 +463,7 @@ dialog input.crossfade { width: 100%; height: 16px; padding: 0; border: 0; backg
 .notes { display: inline-flex; gap: 10px; vertical-align: middle; }
 .notes i { width: 14px; height: 14px; border-radius: 50%; background: currentColor; opacity: .6; }
 .lyric-break.current .notes i { opacity: 1; }
-@media (prefers-reduced-motion: no-preference) {
+html:not(.reduce-motion) {
   /* Each dot lights up a third of the way through the break, then breathes until the next line. */
   .main.is-playing .lyric-break.current .notes i {
     opacity: .3;
@@ -475,13 +490,14 @@ dialog input.crossfade { width: 100%; height: 16px; padding: 0; border: 0; backg
 .btn-ghost:hover { border-color: #fff; }
 .btn-primary:active, .btn-ghost:active, .btn-danger:active { transform: scale(.97); }
 
-@media (prefers-reduced-motion: no-preference) {
+/* .reduce-motion follows Windows' animation setting unless Settings overrides it. */
+html:not(.reduce-motion) {
   .sk { background: linear-gradient(90deg, var(--raise) 0%, var(--raise-2) 50%, var(--raise) 100%); background-size: 200% 100%; animation: shimmer 1.4s ease-in-out infinite; }
   .playing-now .eq i { animation: eq 1s ease-in-out infinite alternate; }
   .playing-now .eq i:nth-child(2) { animation-duration: .7s; }
   .playing-now .eq i:nth-child(3) { animation-duration: 1.2s; }
 }
-@media (prefers-reduced-motion: reduce) {
+html.reduce-motion {
   *, *::before, *::after { transition: none !important; }
   .play-btn.loading [data-icon] { animation-duration: 2.4s; }
 }
@@ -511,13 +527,12 @@ dialog input.crossfade { width: 100%; height: 16px; padding: 0; border: 0; backg
   .player { grid-template-columns: minmax(0, 1fr) minmax(260px, 1.4fr) auto; }
   .volume { display: none; }
   .app.queue-open { grid-template-columns: var(--side) minmax(0, 1fr); grid-template-areas: "side main" "player player"; }
-  .app.queue-open .queue { position: fixed; top: 8px; right: 8px; bottom: 104px; width: min(320px, calc(100vw - 96px)); z-index: 30; box-shadow: -8px 0 32px rgb(0 0 0 / .6); background: #181818; }
+  .app.queue-open .queue { position: fixed; top: var(--bar); right: 8px; bottom: 104px; width: min(320px, calc(100vw - 96px)); z-index: 30; box-shadow: -8px 0 32px rgb(0 0 0 / .6); background: #181818; }
   .list-head { gap: 16px; }
 }
 @media (max-width: 640px) {
   .view { padding: 0 16px 24px; }
-  .topbar { padding: 12px 16px; }
-  .hero, .list-head { margin: -72px -16px 0; padding: 96px 16px 20px; }
+  .hero, .list-head { margin: 0 -16px; padding: 32px 16px 20px; }
   .list-actions { margin: 0 -16px; padding: 20px 16px; }
   .tiles { grid-template-columns: minmax(0, 1fr); }
   .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
