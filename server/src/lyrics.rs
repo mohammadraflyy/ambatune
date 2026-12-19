@@ -83,9 +83,6 @@ pub fn parse_lrc(lrc: &str) -> Vec<LyricLine> {
             rest = after;
         }
         let line = rest.trim();
-        if line.is_empty() {
-            continue;
-        }
         out.extend(times.into_iter().map(|t| LyricLine {
             t,
             line: line.to_string(),
@@ -198,6 +195,7 @@ mod tests {
             [
                 (5.1, "Chorus"),
                 (13.24, "Perjalanan membawamu"),
+                (20.0, ""),
                 (30.0, "Akhir"),
                 (62.5, "Chorus"),
             ]
