@@ -11,6 +11,8 @@ import { createHidden } from './hidden.js';
 import { createDownloads } from './downloads.js';
 import { createAudioFx, renderFxSettings, loadFx, fxActive } from './audiofx.js';
 import { createSleepTimer } from './sleep.js';
+import { initPlaylistEditor } from './playlistedit.js';
+import { exportPlaylist, playlistAsText, parsePlaylistFile } from './share.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -427,6 +429,7 @@ $('#open-settings').addEventListener('click', () => {
   $('#close-to-tray').checked = localStorage.getItem('closeToTray') !== '0';
   renderFxSettings($('#fx-settings'), { h, tx, settings: fxSettings, onChange: (next) => { fxSettings = next; applyFx(); } });
   renderHiddenSettings();
+  showAbout();
   $('#discord-on').checked = discordOn();
   showDiscordStatus();
   $('#settings').showModal();
@@ -732,7 +735,16 @@ function openChannel(track) {
 }
 
 function openPlaylist(p) {
-  go({ type: 'list', kind: 'Playlist', playlistId: p.id, title: p.name, tracks: p.tracks });
+  go({ type: 'list', kind: 'Playlist', playlistId: p.id, title: p.name, subtitle: p.description, tracks: p.tracks });
+}
+
+// Covers change under the same URL, so each upload bumps a version in the query string.
+const coverVersions = new Map();
+const coverUrl = (p) => `${server()}/playlists/${p.id}/cover?v=${coverVersions.get(p.id) || 0}`;
+
+function coverFor(p) {
+  if (!p.has_cover) return cover(p.tracks, p.name);
+  return h('div', { class: 'cover' }, h('img', { src: coverUrl(p), alt: '', width: 300, height: 300, loading: 'lazy', decoding: 'async' }));
 }
 
 /* Lyrics */
@@ -1080,7 +1092,7 @@ function renderList(root, view) {
   let meta = tx('loading');
   if (tracks) meta = tracks.length && view.kind !== 'Recent' ? `${songs(tracks.length)} · ${length(tracks)}` : songs(tracks.length);
   const head = h('header', { class: 'list-head' },
-    tracks ? cover(tracks, view.kind === 'Playlist' ? view.title : null) : h('div', { class: 'cover sk' }),
+    tracks ? (playlistOf(view) ? coverFor(playlistOf(view)) : cover(tracks, null)) : h('div', { class: 'cover sk' }),
     h('div', { class: 'list-info' },
       h('p', { class: 'list-type' }, tx(`kind${view.kind}`)),
       h('h1', { class: 'list-title', title: view.title }, view.title),
@@ -1352,7 +1364,7 @@ function playlistRow(p) {
   const key = `playlist:${p.id}`;
   const row = h('li', { class: `pl-row${active ? ' active' : ''}`, 'data-context': key },
     h('button', { type: 'button', class: 'pl-open', 'aria-label': p.name, title: p.name, 'aria-current': active ? 'page' : null, onclick: () => openPlaylist(p) },
-      cover(p.tracks, p.name),
+      coverFor(p),
       h('span', { class: 'pl-text', 'aria-hidden': 'true' }, h('span', { class: 'pl-name' }, p.name), h('span', { class: 'pl-meta' }, tx('playlistMeta', { songs: songs(p.tracks.length) })))),
     p.tracks.length > 0 && h('button', {
       type: 'button', class: 'pl-play', 'aria-label': tx('playItem', { title: p.name }),
@@ -1366,9 +1378,48 @@ function playlistRow(p) {
 function playlistMenu(trigger, p, pointer) {
   openMenu(trigger, [
     menuItem(tx('rename'), 'edit', () => startRename(p)),
+    menuItem(tx('editDetails'), 'edit', () => playlistEditor.open(p, p.has_cover ? coverUrl(p) : null)),
+    menuItem(tx('exportPlaylist'), 'download', () => exportPlaylist(p, p.tracks)),
+    menuItem(tx('copyAsText'), 'edit', () => navigator.clipboard.writeText(playlistAsText(p, p.tracks)).then(() => toast(tx('copied')), (e) => toast(tx('copyError', { msg: e.message }), 'error'))),
+    h('div', { class: 'menu-sep', role: 'separator' }),
     menuItem(tx('delete'), 'trash', () => deletePlaylist(p), 'danger'),
   ], pointer);
 }
+
+const playlistOf = (view) => (view.playlistId ? state.playlists?.find((x) => x.id === view.playlistId) : null);
+
+const playlistEditor = initPlaylistEditor({
+  h, tx, api, server,
+  onSaved: async (id) => {
+    coverVersions.set(id, Date.now());
+    await loadPlaylists();
+    const p = state.playlists?.find((x) => x.id === id);
+    if (p && state.view?.playlistId === id) {
+      Object.assign(state.view, { title: p.name, subtitle: p.description });
+      render();
+    }
+  },
+});
+
+// Ambatune playlist file → a new playlist with the same name, description and songs.
+const playlistFilePicker = h('input', { type: 'file', accept: '.json,application/json', class: 'sr-only', tabindex: '-1' });
+document.body.append(playlistFilePicker);
+playlistFilePicker.addEventListener('change', async () => {
+  const file = playlistFilePicker.files[0];
+  playlistFilePicker.value = '';
+  if (!file) return;
+  try {
+    const data = parsePlaylistFile(await file.text(), tx('playlistFileInvalid'));
+    const created = await api('/playlists', { method: 'POST', body: { name: data.name } });
+    if (data.description) await api(`/playlists/${created.id}`, { method: 'PUT', body: { name: data.name, description: data.description } });
+    if (data.tracks.length) await api(`/playlists/${created.id}/tracks/bulk`, { method: 'POST', body: data.tracks });
+    await loadPlaylists();
+    openPlaylistById(created.id);
+    toast(tx('playlistFileImported', { name: data.name, n: data.tracks.length }));
+  } catch (e) {
+    toast(tx('importFailed', { msg: e.message }), 'error');
+  }
+});
 
 function startRename(p) {
   const row = [...$('#playlists').children].find((li) => li.querySelector('.pl-open')?.getAttribute('aria-label') === p.name);
@@ -1438,6 +1489,7 @@ $('#new-playlist').setAttribute('aria-expanded', 'false');
 $('#new-playlist').addEventListener('click', () => openMenu($('#new-playlist'), [
   menuItem(tx('createPlaylist'), 'plus', showCreateForm),
   menuItem(tx('importPlaylist'), 'library', () => playlistImport.open()),
+  menuItem(tx('importPlaylistFile'), 'download', () => playlistFilePicker.click()),
 ]));
 createInput.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
@@ -2507,6 +2559,40 @@ $('#sleep-btn').addEventListener('click', () => openMenu($('#sleep-btn'), [
   menuItem(tx('sleepEndOfTrack'), 'moon', () => sleepTimer.setEndOfTrack()),
   sleepTimer.active() && menuItem(tx('sleepOff'), 'close', () => sleepTimer.off()),
 ].filter(Boolean)));
+
+/* About and feedback */
+
+const ISSUES = 'https://github.com/mohammadraflyy/ambatune/issues/new';
+
+async function appVersion() {
+  return window.__TAURI__?.app ? window.__TAURI__.app.getVersion() : 'web';
+}
+
+async function showAbout() {
+  $('#about-version').textContent = tx('aboutVersion', { version: await appVersion() });
+}
+
+// Opens a prefilled GitHub issue with the versions that matter for a bug report.
+async function sendFeedback() {
+  const version = await appVersion();
+  let health = null;
+  try {
+    health = await api('/health');
+  } catch (e) {
+    health = { error: e.message };
+  }
+  const os = navigator.userAgentData?.platform || navigator.userAgent;
+  const body = [
+    '**What happened**', '', '', '**What did you expect**', '', '', '**Steps to reproduce**', '1. ', '',
+    '---',
+    `App: ${version}`,
+    `Server: ${health.version || '?'} (yt-dlp ${health.ytdlp || '?'})${health.error ? ` - unreachable: ${health.error}` : ''}`,
+    `OS: ${os}`,
+  ].join('\n');
+  openExternal(`${ISSUES}?title=${encodeURIComponent('[Bug] ')}&body=${encodeURIComponent(body)}`);
+}
+
+$('#feedback-btn').addEventListener('click', sendFeedback);
 
 /* Start */
 

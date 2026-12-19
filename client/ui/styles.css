@@ -831,3 +831,20 @@ html.mini .quality-badge { display: none; }
 .fx-band { writing-mode: vertical-lr; direction: rtl; width: 16px !important; height: 110px !important; }
 dialog input.fx-slider, dialog input.fx-band { padding: 0; border: 0; background: none; }
 dialog input.fx-slider { height: 16px; }
+
+/* Edit playlist details, about */
+#edit-dialog { width: min(560px, calc(100vw - 32px)); }
+.edit-grid { display: grid; grid-template-columns: 180px 1fr; gap: 20px; }
+.edit-cover-col { display: flex; flex-direction: column; gap: 8px; }
+.edit-cover { width: 180px; border-radius: 6px; }
+.edit-cover img { width: 100%; height: 100%; object-fit: cover; }
+.edit-cover-col .btn-ghost { min-height: 36px; padding: 0 12px; font-size: 13px; }
+.edit-fields label { margin-top: 0; }
+.edit-fields label + input + label { margin-top: 12px; }
+#edit-dialog textarea {
+  width: 100%; padding: 10px 12px; border-radius: 4px; border: 1px solid var(--border); background: var(--raise);
+  color: var(--text); font: 14px/1.5 Inter, system-ui, sans-serif; resize: vertical;
+}
+#edit-dialog textarea:focus-visible { outline: none; border-color: var(--strong); box-shadow: 0 0 0 1px var(--strong); }
+.feedback-btn { margin-top: 8px; }
+@media (max-width: 560px) { .edit-grid { grid-template-columns: 1fr; } }

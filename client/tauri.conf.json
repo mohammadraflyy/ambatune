@@ -25,7 +25,7 @@
         "script-src": "'self'",
         "style-src": "'self'",
         "font-src": "'self'",
-        "img-src": "'self' https://i.ytimg.com https://*.mzstatic.com https://*.ggpht.com data: blob:",
+        "img-src": "'self' https://i.ytimg.com https://*.mzstatic.com https://*.ggpht.com http://127.0.0.1:* http://localhost:* data: blob:",
         "connect-src": "'self' ipc: http://ipc.localhost http://localhost:* http://127.0.0.1:*",
         "media-src": "'self' blob: http://localhost:* http://127.0.0.1:*"
       }
