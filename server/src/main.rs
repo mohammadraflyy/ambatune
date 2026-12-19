@@ -1,4 +1,5 @@
 mod db;
+mod radio;
 mod ytdlp;
 
 use std::collections::HashMap;
@@ -86,6 +87,7 @@ async fn main() {
         .route("/search", get(search))
         .route("/channels/{channel_id}/tracks", get(channel_tracks))
         .route("/tracks/{id}/stream", get(stream))
+        .route("/tracks/{id}/radio", get(radio))
         .route("/playlists", get(list_playlists).post(create_playlist))
         .route(
             "/playlists/{id}",
@@ -406,6 +408,25 @@ async fn join_sections(handles: Vec<tokio::task::JoinHandle<Option<Mix>>>) -> Ve
         }
     }
     out
+}
+
+async fn radio(State(s): Shared, Path(id): Path<String>) -> ApiResult<Json<Vec<Track>>> {
+    if !ytdlp::valid_video_id(&id) {
+        return Err(AppError::bad_request("invalid video id"));
+    }
+    let candidates = cached_list(&s, &format!("mix:{id}"), ytdlp::mix(&id))
+        .await
+        .ok_or_else(|| AppError(StatusCode::BAD_GATEWAY, "could not load radio".to_string()))?;
+    let now = ytdlp::now_secs() as i64;
+    let (top, recent, before) = {
+        let db = s.db.lock().unwrap();
+        (
+            db::top_channels(&db, now - 30 * 24 * 3600, 5)?,
+            db::played_ids_since(&db, now - 3 * 3600)?,
+            db::played_ids_since(&db, 0)?,
+        )
+    };
+    Ok(Json(radio::rank(&id, candidates, &top, &recent, &before)))
 }
 
 async fn home(State(s): Shared) -> ApiResult<Json<Home>> {

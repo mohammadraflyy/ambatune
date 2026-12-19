@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use rusqlite::{Connection, OptionalExtension, Result, params};
 use shared::{Playlist, Track};
 
@@ -177,6 +179,22 @@ pub fn top_plays(conn: &Connection, since: i64, limit: u32) -> Result<Vec<Track>
     .collect()
 }
 
+/// Ids of tracks played since `since` (unix secs).
+pub fn played_ids_since(conn: &Connection, since: i64) -> Result<HashSet<String>> {
+    let mut stmt = conn.prepare("SELECT DISTINCT id FROM plays WHERE played_at >= ?1")?;
+    stmt.query_map([since], |r| r.get(0))?.collect()
+}
+
+/// Channel ids played since `since` (unix secs), most played first, ties broken by recency.
+pub fn top_channels(conn: &Connection, since: i64, limit: u32) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT channel_id FROM plays WHERE played_at >= ?1
+         GROUP BY channel_id ORDER BY COUNT(*) DESC, MAX(rowid) DESC LIMIT ?2",
+    )?;
+    stmt.query_map(params![since, limit], |r| r.get(0))?
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -276,5 +294,22 @@ mod tests {
             .map(|t| t.id)
             .collect();
         assert_eq!(ids, ["bbbbbbbbbbb", "ddddddddddd", "ccccccccccc"]);
+    }
+
+    #[test]
+    fn played_ids_and_top_channels_respect_window() {
+        let conn = open(":memory:").unwrap();
+        let mut b = track("bbbbbbbbbbb");
+        b.channel_id = "UCbbbbbbbbbbbbbbbbbbbbbb".into();
+        record_play(&conn, &track("aaaaaaaaaaa"), 10).unwrap();
+        record_play(&conn, &b, 100).unwrap();
+        record_play(&conn, &b, 101).unwrap();
+        record_play(&conn, &track("ccccccccccc"), 102).unwrap();
+        let ids = played_ids_since(&conn, 100).unwrap();
+        assert_eq!(ids, ["bbbbbbbbbbb", "ccccccccccc"].map(String::from).into());
+        assert_eq!(
+            top_channels(&conn, 100, 5).unwrap(),
+            ["UCbbbbbbbbbbbbbbbbbbbbbb", "UCSJ4gkVC6NrvII8umztf0Ow"]
+        );
     }
 }
