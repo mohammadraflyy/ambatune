@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "tunebox",
+  "productName": "ambatune",
   "version": "0.1.0",
   "identifier": "app.tunebox.desktop",
   "build": {
@@ -10,7 +10,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "tunebox",
+        "title": "ambatune",
         "width": 1280,
         "height": 800,
         "minWidth": 800,

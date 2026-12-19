@@ -112,5 +112,5 @@ fn main() {
         .manage(Presence::default())
         .invoke_handler(tauri::generate_handler![discord_update, discord_clear])
         .run(tauri::generate_context!())
-        .expect("failed to start tunebox");
+        .expect("failed to start ambatune");
 }

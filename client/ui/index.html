@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>tunebox</title>
+  <title>ambatune</title>
   <link rel="icon" href="data:,">
   <link rel="preload" href="fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
@@ -13,7 +13,7 @@
   <div class="app" id="app">
     <nav class="sidebar" aria-label="Main">
       <div class="panel nav-panel">
-        <div class="brand"><span class="brand-mark" data-icon="brand"></span><span class="label">tunebox</span></div>
+        <div class="brand"><span class="brand-mark" data-icon="brand"></span><span class="label">ambatune</span></div>
         <button type="button" class="nav-item" id="nav-home" aria-label="Home"><span data-icon="home"></span><span class="label">Home</span></button>
         <button type="button" class="nav-item" id="nav-search" aria-label="Search"><span data-icon="search"></span><span class="label">Search</span></button>
         <button type="button" class="nav-item" id="nav-recent" aria-label="Recently played"><span data-icon="clock"></span><span class="label">Recently played</span></button>
@@ -44,12 +44,16 @@
       <div class="view" id="view"></div>
     </main>
 
-    <aside class="panel queue" id="queue" aria-labelledby="queue-title" hidden>
+    <aside class="panel queue" id="queue" aria-label="Side panel" hidden>
       <header class="queue-head">
-        <h2 id="queue-title">Queue</h2>
-        <button type="button" class="icon-btn" id="close-queue" aria-label="Close queue"><span data-icon="close"></span></button>
+        <div class="tabs" role="tablist" aria-label="Side panel">
+          <button type="button" role="tab" class="tab" id="tab-queue" aria-controls="queue-body" aria-selected="true">Queue</button>
+          <button type="button" role="tab" class="tab" id="tab-recent" aria-controls="recent-body" aria-selected="false" tabindex="-1">Recently played</button>
+        </div>
+        <button type="button" class="icon-btn" id="close-queue" aria-label="Close panel"><span data-icon="close"></span></button>
       </header>
-      <div class="queue-body" id="queue-body"></div>
+      <div class="queue-body" id="queue-body" role="tabpanel" aria-labelledby="tab-queue"></div>
+      <div class="queue-body" id="recent-body" role="tabpanel" aria-labelledby="tab-recent" hidden></div>
     </aside>
 
     <footer class="panel player" aria-label="Player">
@@ -70,7 +74,9 @@
         </div>
       </div>
       <div class="extras">
+        <button type="button" class="ctl" id="lyrics-btn" aria-label="Lyrics" aria-pressed="false"><span data-icon="mic"></span></button>
         <button type="button" class="ctl" id="queue-btn" aria-label="Queue" aria-pressed="false"><span data-icon="queue"></span></button>
+        <button type="button" class="ctl" id="recent-btn" aria-label="Recently played" aria-pressed="false"><span data-icon="clock"></span></button>
         <button type="button" class="ctl" id="mute" aria-label="Mute"><span data-icon="volume"></span></button>
         <label class="sr-only" for="volume">Volume</label>
         <input type="range" class="slider volume" id="volume" min="0" max="1" step="0.01" value="1">
@@ -86,7 +92,7 @@
       <h2 id="settings-title">Settings</h2>
       <label for="server-url">Server address</label>
       <input id="server-url" type="url" required placeholder="http://127.0.0.1:7878" autocomplete="off">
-      <p class="hint">The tunebox server on this computer. It must be a localhost or 127.0.0.1 address, for example http://127.0.0.1:7878.</p>
+      <p class="hint">The ambatune server on this computer. It must be a localhost or 127.0.0.1 address, for example http://127.0.0.1:7878.</p>
       <p class="field-error" id="server-error" hidden></p>
 
       <h3 class="settings-sub">Playback</h3>
@@ -108,8 +114,8 @@
         <input type="checkbox" role="switch" class="switch" id="discord-on">
       </div>
       <label for="discord-id" class="field-label">Discord Application ID (optional)</label>
-      <input id="discord-id" inputmode="numeric" autocomplete="off" placeholder="Leave empty to use tunebox's own">
-      <p class="hint">To use your own, create an application named tunebox at discord.com/developers/applications and paste its Application ID.</p>
+      <input id="discord-id" inputmode="numeric" autocomplete="off" placeholder="Leave empty to use ambatune's own">
+      <p class="hint">To use your own, create an application named ambatune at discord.com/developers/applications and paste its Application ID.</p>
       <p class="field-error" id="discord-error" hidden></p>
       <p class="hint discord-status" id="discord-status" role="status"></p>
       <div class="dialog-actions">

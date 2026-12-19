@@ -21,6 +21,7 @@ const ICONS = {
   muted: '<path d="M3 9h4l5-4.2v14.4L7 15H3z"/><path d="m16 9.5 5 5m0-5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
   more: '<circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/>',
   note: '<path d="M9 17.5V6l11-2.2v11.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="6.5" cy="17.5" r="2.7"/><circle cx="17.5" cy="15.5" r="2.7"/>',
+  mic: '<path d="M12 2.5a3.5 3.5 0 0 1 3.5 3.5v5a3.5 3.5 0 0 1-7 0V6A3.5 3.5 0 0 1 12 2.5z"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21m-3.5 0h7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
   clock: '<path d="M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zm0 2a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm-1 2h2v4.6l3.2 3.2-1.4 1.4-3.8-3.8z"/>',
   edit: '<path d="M4 20h4L19 9l-4-4L4 16z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
   trash: '<path d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
@@ -71,7 +72,7 @@ async function api(path, { method = 'GET', body } = {}) {
   }
   if (!res.ok) {
     const data = await res.json().catch(() => null);
-    throw new Error(data?.error || `The server replied ${res.status}.`);
+    throw Object.assign(new Error(data?.error || `The server replied ${res.status}.`), { status: res.status });
   }
   return res.status === 204 ? null : res.json();
 }
@@ -358,8 +359,12 @@ function render() {
     if (on) $(`#nav-${name}`).setAttribute('aria-current', 'page');
     else $(`#nav-${name}`).removeAttribute('aria-current');
   }
+  $('#main').classList.toggle('lyrics-mode', view.type === 'lyrics');
+  $('#main').classList.remove('lyrics-synced');
+  $('#lyrics-btn').setAttribute('aria-pressed', String(view.type === 'lyrics'));
   if (view.type === 'home') renderHome(root);
   else if (view.type === 'search') renderSearchStart(root);
+  else if (view.type === 'lyrics') renderLyrics(root, view);
   else renderList(root, view);
   $('#main').scrollTop = scroll;
   renderPlaylists();
@@ -469,6 +474,183 @@ function openChannel(track) {
 function openPlaylist(p) {
   go({ type: 'list', kind: 'Playlist', playlistId: p.id, title: p.name, tracks: p.tracks });
 }
+
+/* Lyrics */
+
+const lyricsCache = new Map();
+let lyricsReturn = null;
+let userScrolledAt = 0;
+
+// Resolves to { synced, plain } or null when the server has none; a failed request is not cached.
+function fetchLyrics(t) {
+  if (!lyricsCache.has(t.id)) {
+    const q = new URLSearchParams({ title: t.title, channel: t.channel, duration: String(t.duration) });
+    const request = api(`/tracks/${encodeURIComponent(t.id)}/lyrics?${q}`).catch((e) => {
+      if (e.status === 404) return null;
+      lyricsCache.delete(t.id);
+      throw e;
+    });
+    lyricsCache.set(t.id, request);
+  }
+  return lyricsCache.get(t.id);
+}
+
+// Warms the cache so the lyrics view opens without a wait; a failure is retried when the view asks again.
+function prefetchLyrics(t) {
+  fetchLyrics(t).catch(() => {});
+}
+
+function renderLyrics(root, view) {
+  const t = current();
+  view.lineEls = [];
+  view.track = null;
+  if (!t) {
+    root.append(h('div', { class: 'empty' }, h('h1', {}, 'Lyrics'), h('p', {}, 'Play a song to see its lyrics here.')));
+    return;
+  }
+  view.title = t.title;
+  view.tracks = [t];
+  applyTint(view);
+  const box = h('section', { class: 'lyrics', 'aria-label': `Lyrics for ${t.title}` });
+  root.append(box);
+  if (view.trackId !== t.id || !view.loaded) {
+    view.trackId = t.id;
+    view.loaded = false;
+    box.append(h('p', { class: 'sr-only', role: 'status' }, 'Loading lyrics'),
+      ...Array.from({ length: 7 }, () => h('div', { class: 'sk sk-line' })));
+    fetchLyrics(t).then((lyrics) => {
+      if (state.view !== view || current() !== t) return;
+      view.loaded = true;
+      view.lyrics = lyrics;
+      render();
+    }, (e) => {
+      if (state.view !== view || current() !== t) return;
+      view.loaded = true;
+      view.lyrics = { error: e.message };
+      render();
+    });
+    return;
+  }
+  const lyrics = view.lyrics;
+  if (lyrics?.error) {
+    box.append(errorBox("Couldn't load lyrics", lyrics.error, () => { view.loaded = false; render(); }));
+  } else if (lyrics?.synced?.length) {
+    const lines = withBreaks(lyrics.synced);
+    view.times = lines.map((l) => l.t);
+    view.lineEls = lines.map((l, i) => {
+      const seek = () => { audio.currentTime = l.t; userScrolledAt = 0; };
+      if (l.line) return h('button', { type: 'button', class: 'lyric-line', onclick: seek }, l.line);
+      const gap = (lines[i + 1]?.t ?? duration()) - l.t;
+      const el = h('button', { type: 'button', class: 'lyric-line lyric-break', 'aria-label': 'Instrumental', onclick: seek },
+        h('span', { class: 'notes', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')));
+      el.style.setProperty('--gap', `${Math.max(gap, 1).toFixed(2)}s`);
+      return el;
+    });
+    view.track = h('div', { class: 'lyrics-track' }, view.lineEls);
+    box.classList.add('synced');
+    $('#main').classList.add('lyrics-synced');
+    box.append(view.track);
+    view.lineIndex = -1;
+    // After render() restores its saved scroll position.
+    requestAnimationFrame(() => { syncLyrics(true); startLyricsLoop(); });
+  } else if (lyrics?.plain) {
+    box.append(h('p', { class: 'lyrics-note' }, "These lyrics aren't synced yet."), h('p', { class: 'lyrics-plain' }, lyrics.plain));
+  } else {
+    box.append(h('p', { class: 'lyrics-note' }, "Lyrics aren't available for this song."));
+  }
+}
+
+// Adds an instrumental marker for a long intro and for long gaps the LRC file leaves unmarked.
+function withBreaks(synced) {
+  const out = synced[0].t > 5 ? [{ t: 0, line: '' }] : [];
+  synced.forEach((l, i) => {
+    out.push(l);
+    const next = synced[i + 1];
+    // ponytail: assumes a sung line lasts ~5 s; timing per word would place the marker exactly.
+    if (l.line && next?.line && next.t - l.t > 10) out.push({ t: l.t + 5, line: '' });
+  });
+  return out;
+}
+
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+// Highlights land slightly early; exactly on the timestamp they read as late.
+const LYRIC_LEAD = 0.15;
+
+// Last line whose timestamp has passed, or -1 before the first one.
+function lineAt(times, now) {
+  let lo = 0;
+  let hi = times.length - 1;
+  let found = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (times[mid] <= now) {
+      found = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return found;
+}
+
+let lyricsFrame = 0;
+
+// Per-frame sync while playing; timeupdate only fires about every 250 ms.
+function lyricsLoop() {
+  lyricsFrame = 0;
+  if (state.view?.type !== 'lyrics' || !state.view.track || audio.paused || document.hidden) return;
+  syncLyrics();
+  lyricsFrame = requestAnimationFrame(lyricsLoop);
+}
+
+function startLyricsLoop() {
+  if (!lyricsFrame) lyricsFrame = requestAnimationFrame(lyricsLoop);
+}
+
+function setTrackOffset(view, offset, instant) {
+  const max = view.track.parentElement.clientHeight / 3;
+  view.offset = Math.min(max, Math.max(max - view.track.offsetHeight, offset));
+  if (instant) view.track.classList.add('instant');
+  view.track.style.transform = `translateY(${view.offset}px)`;
+  if (instant) requestAnimationFrame(() => view.track.classList.remove('instant'));
+}
+
+// Runs every frame but touches the DOM only when the active line changes: two class flips and one transform.
+function syncLyrics(jump = false) {
+  const view = state.view;
+  if (view?.type !== 'lyrics' || !view.track) return;
+  const index = lineAt(view.times, audio.currentTime + LYRIC_LEAD);
+  if (index === view.lineIndex && !jump) return;
+  view.lineEls[view.lineIndex]?.classList.remove('current');
+  view.lineEls[index]?.classList.add('current');
+  if (jump) view.lineEls.forEach((el, i) => el.classList.toggle('past', i < index));
+  else if (index > view.lineIndex) for (let i = Math.max(view.lineIndex, 0); i < index; i++) view.lineEls[i].classList.add('past');
+  else for (let i = index; i < view.lineIndex; i++) view.lineEls[i]?.classList.remove('past');
+  view.lineIndex = index;
+  if (Date.now() - userScrolledAt < 3000) return;
+  const target = view.lineEls[Math.max(index, 0)];
+  setTrackOffset(view, view.track.parentElement.clientHeight / 3 - target.offsetTop - target.offsetHeight / 2, jump);
+}
+
+// The lyrics viewport doesn't scroll natively; the wheel moves the track and pauses auto-follow for 3 s.
+$('#main').addEventListener('wheel', (e) => {
+  const view = state.view;
+  if (view?.type !== 'lyrics' || !view.track) return;
+  userScrolledAt = Date.now();
+  setTrackOffset(view, view.offset - e.deltaY, true);
+}, { passive: true });
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) startLyricsLoop();
+});
+
+$('#lyrics-btn').addEventListener('click', () => {
+  if (state.view.type === 'lyrics') go(lyricsReturn || { type: 'home' });
+  else {
+    lyricsReturn = state.view;
+    go({ type: 'lyrics' });
+  }
+});
 
 function openRecent() {
   go({ type: 'list', kind: 'Recent', title: 'Recently played', load: () => api('/history') });
@@ -886,6 +1068,7 @@ function retargetPreload() {
   if (!t || deck.dataset.id === t.id) return;
   deck.dataset.id = t.id;
   deck.src = streamUrl(t);
+  prefetchLyrics(t);
 }
 
 // Moves sound from `from` to `to` over `ms` with an equal-power curve, then silences and frees `from`.
@@ -940,6 +1123,8 @@ function startCurrent(fadeMs = 0) {
   });
   updateProgress();
   renderNow();
+  prefetchLyrics(t);
+  if (state.view?.type === 'lyrics') render();
   prefetchRadio();
   renderQueue();
   markPlaying();
@@ -1078,13 +1263,18 @@ onActive('playing', () => {
   if (t && !player.reported) {
     player.reported = true;
     // History only feeds Home recommendations; a failed write must not interrupt playback.
-    api('/history', { method: 'POST', body: t }).then(refreshRecent, () => {});
+    api('/history', { method: 'POST', body: t }).then(() => {
+      refreshRecent();
+      if (panelShows('recent')) loadRecentPanel();
+    }, () => {});
   }
 });
 onActive('waiting', () => setLoading(true));
-for (const ev of ['play', 'pause']) onActive(ev, () => { updatePlayButton(); markPlaying(); });
+for (const ev of ['play', 'pause']) onActive(ev, () => { updatePlayButton(); markPlaying(); $('#main').classList.toggle('is-playing', !audio.paused); });
 for (const ev of ['timeupdate', 'durationchange', 'loadedmetadata']) onActive(ev, updateProgress);
 onActive('timeupdate', maybeCrossfade);
+onActive('playing', startLyricsLoop);
+onActive('seeked', () => syncLyrics(true));
 onActive('ended', () => next('ended'));
 onActive('error', () => {
   const t = current();
@@ -1200,17 +1390,61 @@ function queueItem(pos) {
   }, img(t.id), h('span', { class: 'tt' }, h('span', { class: 'tt-title' }, t.title), h('span', { class: 'tt-sub' }, t.channel)));
 }
 
-function setQueueOpen(open) {
+let panelTab = 'queue';
+
+// tab: 'queue' | 'recent', or null to close the side panel.
+function setPanel(tab) {
+  const open = tab !== null;
+  if (open) panelTab = tab;
   $('#queue').hidden = !open;
   $('#app').classList.toggle('queue-open', open);
-  $('#queue-btn').setAttribute('aria-pressed', String(open));
+  for (const name of ['queue', 'recent']) {
+    const on = panelTab === name;
+    $(`#tab-${name}`).setAttribute('aria-selected', String(on));
+    $(`#tab-${name}`).tabIndex = on ? 0 : -1;
+    $(`#${name}-body`).hidden = !on;
+    $(`#${name}-btn`).setAttribute('aria-pressed', String(open && on));
+  }
   renderQueue();
+  if (open && panelTab === 'recent') loadRecentPanel();
 }
 
-$('#queue-btn').addEventListener('click', () => setQueueOpen($('#queue').hidden));
+const panelShows = (tab) => !$('#queue').hidden && panelTab === tab;
+
+async function loadRecentPanel() {
+  const body = $('#recent-body');
+  if (!body.firstChild) body.replaceChildren(...Array.from({ length: 6 }, () => h('div', { class: 'sk-row' }, h('div', { class: 'sk sk-thumb' }), h('div', { class: 'sk sk-line sk-col' }))));
+  let tracks;
+  try {
+    tracks = await api('/history');
+  } catch (e) {
+    body.replaceChildren(h('p', { class: 'q-empty', role: 'alert' }, `Couldn't load Recently played: ${e.message}`));
+    return;
+  }
+  if (!tracks.length) {
+    body.replaceChildren(h('p', { class: 'q-empty' }, 'Songs you play will show up here.'));
+    return;
+  }
+  body.replaceChildren(...tracks.map((t, i) => h('button', {
+    type: 'button', class: 'q-item', 'data-id': t.id, 'aria-label': `Play ${t.title} by ${t.channel}`,
+    onclick: () => playList(tracks, i, 'Recently played'),
+  }, img(t.id), h('span', { class: 'tt' }, h('span', { class: 'tt-title' }, t.title), h('span', { class: 'tt-sub' }, t.channel)))));
+  markPlaying();
+}
+
+$('#queue-btn').addEventListener('click', () => setPanel(panelShows('queue') ? null : 'queue'));
+$('#recent-btn').addEventListener('click', () => setPanel(panelShows('recent') ? null : 'recent'));
+for (const name of ['queue', 'recent']) $(`#tab-${name}`).addEventListener('click', () => setPanel(name));
+$('#queue .tabs').addEventListener('keydown', (e) => {
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+  e.preventDefault();
+  setPanel(panelTab === 'queue' ? 'recent' : 'queue');
+  $(`#tab-${panelTab}`).focus();
+});
 $('#close-queue').addEventListener('click', () => {
-  setQueueOpen(false);
-  $('#queue-btn').focus();
+  const tab = panelTab;
+  setPanel(null);
+  $(`#${tab}-btn`).focus();
 });
 
 /* Keyboard and media keys */
@@ -1227,7 +1461,7 @@ function updateMediaSession(t) {
   navigator.mediaSession.metadata = new MediaMetadata({
     title: t.title,
     artist: t.channel,
-    album: 'tunebox',
+    album: 'ambatune',
     artwork: [
       { src: thumb(t.id), sizes: '320x180', type: 'image/jpeg' },
       { src: `https://i.ytimg.com/vi/${t.id}/hqdefault.jpg`, sizes: '480x360', type: 'image/jpeg' },
