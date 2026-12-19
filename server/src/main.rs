@@ -98,7 +98,7 @@ async fn main() {
             get(playlist_tracks).post(add_track),
         )
         .route("/playlists/{id}/tracks/{position}", delete(remove_track))
-        .route("/history", post(record_play))
+        .route("/history", get(history).post(record_play))
         .route("/home", get(home))
         .layer(cors)
         .with_state(state);
@@ -325,6 +325,10 @@ async fn remove_track(
         return Err(AppError::not_found());
     }
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn history(State(s): Shared) -> ApiResult<Json<Vec<Track>>> {
+    Ok(Json(db::recent_plays(&s.db.lock().unwrap(), 50)?))
 }
 
 async fn record_play(State(s): Shared, Json(t): Json<Track>) -> ApiResult<StatusCode> {
