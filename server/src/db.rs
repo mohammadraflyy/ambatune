@@ -18,7 +18,15 @@ pub fn open(path: &str) -> Result<Connection> {
              channel_id TEXT NOT NULL,
              duration INTEGER NOT NULL
          );
-         CREATE INDEX IF NOT EXISTS playlist_tracks_order ON playlist_tracks(playlist_id, position);",
+         CREATE INDEX IF NOT EXISTS playlist_tracks_order ON playlist_tracks(playlist_id, position);
+         CREATE TABLE IF NOT EXISTS plays (
+             id TEXT NOT NULL,
+             title TEXT NOT NULL,
+             channel TEXT NOT NULL,
+             channel_id TEXT NOT NULL,
+             duration INTEGER NOT NULL,
+             played_at INTEGER NOT NULL
+         );",
     )?;
     Ok(conn)
 }
@@ -115,6 +123,41 @@ pub fn remove_track(conn: &Connection, id: i64, position: i64) -> Result<bool> {
     Ok(true)
 }
 
+pub fn record_play(conn: &Connection, t: &Track, played_at: i64) -> Result<()> {
+    conn.execute(
+        "INSERT INTO plays (id, title, channel, channel_id, duration, played_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            t.id,
+            t.title,
+            t.channel,
+            t.channel_id,
+            t.duration,
+            played_at
+        ],
+    )?;
+    Ok(())
+}
+
+/// Distinct tracks, most recently played first.
+pub fn recent_plays(conn: &Connection, limit: u32) -> Result<Vec<Track>> {
+    // SQLite takes the bare columns from the row holding MAX(rowid), i.e. the latest play.
+    let mut stmt = conn.prepare(
+        "SELECT id, title, channel, channel_id, duration, MAX(rowid) AS last FROM plays
+         GROUP BY id ORDER BY last DESC LIMIT ?1",
+    )?;
+    stmt.query_map([limit], |r| {
+        Ok(Track {
+            id: r.get(0)?,
+            title: r.get(1)?,
+            channel: r.get(2)?,
+            channel_id: r.get(3)?,
+            duration: r.get(4)?,
+        })
+    })?
+    .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -173,5 +216,23 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM playlist_tracks", [], |r| r.get(0))
             .unwrap();
         assert_eq!(left, 0);
+    }
+
+    #[test]
+    fn recent_plays_are_distinct_newest_first() {
+        let conn = open(":memory:").unwrap();
+        for (i, id) in ["aaaaaaaaaaa", "bbbbbbbbbbb", "aaaaaaaaaaa", "ccccccccccc"]
+            .iter()
+            .enumerate()
+        {
+            record_play(&conn, &track(id), 100 + i as i64).unwrap();
+        }
+        let ids: Vec<_> = recent_plays(&conn, 12)
+            .unwrap()
+            .into_iter()
+            .map(|t| t.id)
+            .collect();
+        assert_eq!(ids, ["ccccccccccc", "aaaaaaaaaaa", "bbbbbbbbbbb"]);
+        assert_eq!(recent_plays(&conn, 1).unwrap().len(), 1);
     }
 }

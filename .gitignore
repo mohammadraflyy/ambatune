@@ -1,3 +1,4 @@
 target/
 spike/
 *.db
+*.log

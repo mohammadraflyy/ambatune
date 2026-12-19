@@ -31,3 +31,18 @@ pub struct NewPlaylist {
 pub struct ApiError {
     pub error: String,
 }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Mix {
+    pub id: String,
+    pub title: String,
+    pub subtitle: String,
+    pub tracks: Vec<Track>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Home {
+    pub recent: Vec<Track>,
+    pub mixes: Vec<Mix>,
+    pub playlists: Vec<Mix>,
+}

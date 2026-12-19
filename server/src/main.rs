@@ -3,22 +3,25 @@ mod ytdlp;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::body::Body;
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, put};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use rusqlite::Connection;
 use serde::Deserialize;
-use shared::{ApiError, NewPlaylist, Playlist, Track};
+use shared::{ApiError, Home, Mix, NewPlaylist, Playlist, Track};
+use tower_http::cors::{AllowOrigin, CorsLayer};
 
 struct AppState {
     db: Mutex<Connection>,
     http: reqwest::Client,
     streams: Mutex<HashMap<String, ytdlp::Resolved>>,
+    /// yt-dlp-backed home sections by key ("mix:<id>", "pl:<key>"), with fetch time.
+    lists: Mutex<HashMap<String, (Instant, Vec<Track>)>>,
 }
 
 type Shared = State<Arc<AppState>>;
@@ -63,7 +66,22 @@ async fn main() {
         db: Mutex::new(conn),
         http: reqwest::Client::new(),
         streams: Mutex::new(HashMap::new()),
+        lists: Mutex::new(HashMap::new()),
     });
+    // LAN-only single-user app, so any origin (Tauri webview, test pages) is fine.
+    let cors = CorsLayer::new()
+        // Only the Tauri webview and local pages: any other site the user visits must not
+        // be able to drive this unauthenticated server from their browser.
+        .allow_origin(AllowOrigin::predicate(|origin, _| {
+            trusted_origin(origin.as_bytes())
+        }))
+        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
+        .allow_headers([header::CONTENT_TYPE])
+        .expose_headers([
+            header::CONTENT_RANGE,
+            header::CONTENT_LENGTH,
+            header::ACCEPT_RANGES,
+        ]);
     let app = Router::new()
         .route("/search", get(search))
         .route("/channels/{channel_id}/tracks", get(channel_tracks))
@@ -78,11 +96,35 @@ async fn main() {
             get(playlist_tracks).post(add_track),
         )
         .route("/playlists/{id}/tracks/{position}", delete(remove_track))
+        .route("/history", post(record_play))
+        .route("/home", get(home))
+        .layer(cors)
         .with_state(state);
-    let listener = tokio::net::TcpListener::bind("0.0.0.0:7878")
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:7878")
         .await
-        .expect("bind 0.0.0.0:7878");
+        .expect("bind 127.0.0.1:7878");
     axum::serve(listener, app).await.expect("server error");
+}
+
+fn trusted_origin(origin: &[u8]) -> bool {
+    let Ok(origin) = std::str::from_utf8(origin) else {
+        return false;
+    };
+    if origin == "tauri://localhost" || origin == "http://tauri.localhost" {
+        return true;
+    }
+    let host = origin
+        .strip_prefix("http://")
+        .or_else(|| origin.strip_prefix("https://"))
+        .unwrap_or("");
+    let host = host.rsplit_once(':').map_or(host, |(h, port)| {
+        if port.bytes().all(|b| b.is_ascii_digit()) {
+            h
+        } else {
+            ""
+        }
+    });
+    host == "localhost" || host == "127.0.0.1"
 }
 
 #[derive(Deserialize)]
@@ -95,7 +137,7 @@ async fn search(Query(p): Query<SearchParams>) -> ApiResult<Json<Vec<Track>>> {
     if p.q.trim().is_empty() || p.q.chars().count() > 200 {
         return Err(AppError::bad_request("q must be 1-200 characters"));
     }
-    ytdlp::search(&p.q)
+    ytdlp::search(&p.q, 20)
         .await
         .map(Json)
         .map_err(AppError::bad_gateway)
@@ -115,6 +157,9 @@ async fn stream(State(s): Shared, Path(id): Path<String>, req: HeaderMap) -> Api
     if !ytdlp::valid_video_id(&id) {
         return Err(AppError::bad_request("invalid video id"));
     }
+    let range = req.get(header::RANGE).map(|v| v.to_str().unwrap_or(""));
+    let (start, end) =
+        upstream_range(range).ok_or_else(|| AppError::bad_request("unsupported Range header"))?;
     let cached = s
         .streams
         .lock()
@@ -137,9 +182,7 @@ async fn stream(State(s): Shared, Path(id): Path<String>, req: HeaderMap) -> Api
         for (k, v) in &resolved.headers {
             rb = rb.header(k, v);
         }
-        if let Some(range) = req.get(header::RANGE) {
-            rb = rb.header(header::RANGE, range);
-        }
+        rb = rb.header(header::RANGE, format!("bytes={start}-{end}"));
         let resp = rb
             .send()
             .await
@@ -158,6 +201,14 @@ async fn stream(State(s): Shared, Path(id): Path<String>, req: HeaderMap) -> Api
         }
         break resp;
     };
+    if upstream.status() == StatusCode::RANGE_NOT_SATISFIABLE {
+        let mut resp =
+            AppError(upstream.status(), "range not satisfiable".to_string()).into_response();
+        if let Some(v) = upstream.headers().get(header::CONTENT_RANGE) {
+            resp.headers_mut().insert(header::CONTENT_RANGE, v.clone());
+        }
+        return Ok(resp);
+    }
     if !upstream.status().is_success() {
         return Err(AppError::bad_gateway(format!(
             "upstream returned {}",
@@ -179,6 +230,32 @@ async fn stream(State(s): Shared, Path(id): Path<String>, req: HeaderMap) -> Api
     }
     out.body(Body::from_stream(upstream.bytes_stream()))
         .map_err(|e| AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+}
+
+const CHUNK: u64 = 2 * 1024 * 1024;
+
+/// Parses a single `bytes=start-[end]` range (no header = from 0) and caps it to one chunk,
+/// because googlevideo stalls on large or open-ended fetches. None = malformed or multi-range.
+fn upstream_range(header: Option<&str>) -> Option<(u64, u64)> {
+    let Some(header) = header else {
+        return Some((0, CHUNK - 1));
+    };
+    let (start, end) = header.trim().strip_prefix("bytes=")?.split_once('-')?;
+    let start: u64 = start.parse().ok()?;
+    let cap = start.checked_add(CHUNK - 1)?;
+    let end = if end.is_empty() {
+        cap
+    } else {
+        end.parse::<u64>().ok()?.min(cap)
+    };
+    (end >= start).then_some((start, end))
+}
+
+fn valid_track(t: &Track) -> ApiResult<()> {
+    if !ytdlp::valid_video_id(&t.id) || !ytdlp::valid_channel_id(&t.channel_id) {
+        return Err(AppError::bad_request("invalid track id or channel id"));
+    }
+    Ok(())
 }
 
 fn valid_name(name: &str) -> ApiResult<&str> {
@@ -231,9 +308,7 @@ async fn add_track(
     Path(id): Path<i64>,
     Json(t): Json<Track>,
 ) -> ApiResult<StatusCode> {
-    if !ytdlp::valid_video_id(&t.id) || !ytdlp::valid_channel_id(&t.channel_id) {
-        return Err(AppError::bad_request("invalid track id or channel id"));
-    }
+    valid_track(&t)?;
     if !db::add_track(&s.db.lock().unwrap(), id, &t)? {
         return Err(AppError::not_found());
     }
@@ -248,4 +323,204 @@ async fn remove_track(
         return Err(AppError::not_found());
     }
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn record_play(State(s): Shared, Json(t): Json<Track>) -> ApiResult<StatusCode> {
+    valid_track(&t)?;
+    db::record_play(&s.db.lock().unwrap(), &t, ytdlp::now_secs() as i64)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// (key, title, subtitle, search query). Plain genre queries mostly return multi-hour
+/// compilations; "official music video/audio" steers results toward single songs.
+const CURATED: [(&str, &str, &str, &str); 5] = [
+    (
+        "top-hits-id",
+        "Top Hits Indonesia",
+        "The biggest songs in Indonesia right now",
+        "lagu indonesia terbaru official music video",
+    ),
+    (
+        "viral",
+        "Viral Now",
+        "Songs blowing up on TikTok",
+        "lagu viral tiktok official music video",
+    ),
+    (
+        "lofi",
+        "Lofi & Chill",
+        "Mellow beats to relax and focus",
+        "chill lofi beats official audio",
+    ),
+    (
+        "galau",
+        "Galau",
+        "Indonesian heartbreak songs",
+        "lagu galau indonesia official music video",
+    ),
+    (
+        "pop",
+        "Pop Hits",
+        "This year's pop favourites",
+        "pop hits 2026 official music video",
+    ),
+];
+
+/// Longest track kept in curated lists, so they hold songs rather than multi-hour mixes.
+const MAX_SONG_SECS: u32 = 15 * 60;
+
+/// Returns the list cached under `key` if under an hour old, else fetches and caches it.
+/// A failed fetch is logged and yields None so one section never breaks /home.
+async fn cached_list(
+    s: &AppState,
+    key: &str,
+    fetch: impl Future<Output = Result<Vec<Track>, String>>,
+) -> Option<Vec<Track>> {
+    if let Some((at, tracks)) = s.lists.lock().unwrap().get(key)
+        && at.elapsed() < Duration::from_secs(3600)
+    {
+        return Some(tracks.clone());
+    }
+    match fetch.await {
+        Ok(tracks) => {
+            s.lists
+                .lock()
+                .unwrap()
+                .insert(key.to_string(), (Instant::now(), tracks.clone()));
+            Some(tracks)
+        }
+        Err(e) => {
+            eprintln!("home section {key} failed: {e}");
+            None
+        }
+    }
+}
+
+async fn join_sections(handles: Vec<tokio::task::JoinHandle<Option<Mix>>>) -> Vec<Mix> {
+    let mut out = Vec::new();
+    for h in handles {
+        match h.await {
+            Ok(Some(mix)) => out.push(mix),
+            Ok(None) => {}
+            Err(e) => eprintln!("home section task failed: {e}"),
+        }
+    }
+    out
+}
+
+async fn home(State(s): Shared) -> ApiResult<Json<Home>> {
+    let recent = db::recent_plays(&s.db.lock().unwrap(), 12)?;
+    let mut seeds: Vec<Track> = Vec::new();
+    for t in &recent {
+        if seeds.len() < 3 && !seeds.iter().any(|seed| seed.channel_id == t.channel_id) {
+            seeds.push(t.clone());
+        }
+    }
+
+    // Spawned up front so cold fetches run concurrently.
+    let mixes: Vec<_> = seeds
+        .into_iter()
+        .map(|seed| {
+            let s = s.clone();
+            tokio::spawn(async move {
+                let id = format!("mix:{}", seed.id);
+                let tracks: Vec<_> = cached_list(&s, &id, ytdlp::mix(&seed.id))
+                    .await?
+                    .into_iter()
+                    .filter(|t| t.id != seed.id)
+                    .collect();
+                (!tracks.is_empty()).then(|| Mix {
+                    id,
+                    title: format!("{} Mix", seed.channel),
+                    subtitle: format!("Based on {}", seed.title),
+                    tracks,
+                })
+            })
+        })
+        .collect();
+    let playlists: Vec<_> = CURATED
+        .iter()
+        .map(|&(key, title, subtitle, query)| {
+            let s = s.clone();
+            tokio::spawn(async move {
+                let id = format!("pl:{key}");
+                let fetch = async {
+                    // Over-fetch since the duration filter drops many results.
+                    let tracks = ytdlp::search(query, 40).await?;
+                    Ok(tracks
+                        .into_iter()
+                        .filter(|t| t.duration <= MAX_SONG_SECS)
+                        .take(20)
+                        .collect())
+                };
+                let tracks = cached_list(&s, &id, fetch).await?;
+                (!tracks.is_empty()).then(|| Mix {
+                    id,
+                    title: title.to_string(),
+                    subtitle: subtitle.to_string(),
+                    tracks,
+                })
+            })
+        })
+        .collect();
+
+    Ok(Json(Home {
+        recent,
+        mixes: join_sections(mixes).await,
+        playlists: join_sections(playlists).await,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn range_is_parsed_and_capped() {
+        assert_eq!(upstream_range(None), Some((0, CHUNK - 1)));
+        assert_eq!(upstream_range(Some("bytes=0-")), Some((0, CHUNK - 1)));
+        assert_eq!(upstream_range(Some("bytes=100-199")), Some((100, 199)));
+        assert_eq!(
+            upstream_range(Some("bytes=0-99999999")),
+            Some((0, CHUNK - 1))
+        );
+        assert_eq!(
+            upstream_range(Some("bytes=5000000-")),
+            Some((5_000_000, 5_000_000 + CHUNK - 1))
+        );
+        for bad in [
+            "",
+            "bytes=",
+            "bytes=-500",
+            "bytes=200-100",
+            "bytes=0-1,5-9",
+            "items=0-1",
+            "bytes=x-",
+        ] {
+            assert_eq!(upstream_range(Some(bad)), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn only_local_origins_are_trusted() {
+        for ok in [
+            "http://tauri.localhost",
+            "tauri://localhost",
+            "http://localhost:5173",
+            "http://127.0.0.1:8000",
+            "http://localhost",
+        ] {
+            assert!(trusted_origin(ok.as_bytes()), "{ok}");
+        }
+        for bad in [
+            "https://evil.com",
+            "http://localhost.evil.com",
+            "http://evil.com:localhost",
+            "http://127.0.0.1.nip.io",
+            "null",
+            "",
+        ] {
+            assert!(!trusted_origin(bad.as_bytes()), "{bad}");
+        }
+    }
 }

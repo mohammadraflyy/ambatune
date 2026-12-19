@@ -84,13 +84,19 @@ async fn listing(args: &[&str]) -> Result<Vec<Track>, String> {
     parse_listing(&out).map_err(|e| format!("bad yt-dlp output: {e}"))
 }
 
-pub async fn search(q: &str) -> Result<Vec<Track>, String> {
-    listing(&[&format!("ytsearch20:{q}"), "--flat-playlist", "-J"]).await
+pub async fn search(q: &str, count: u32) -> Result<Vec<Track>, String> {
+    listing(&[&format!("ytsearch{count}:{q}"), "--flat-playlist", "-J"]).await
 }
 
 pub async fn channel_tracks(channel_id: &str) -> Result<Vec<Track>, String> {
     let url = format!("https://www.youtube.com/channel/{channel_id}/videos");
     listing(&[&url, "--flat-playlist", "--playlist-end", "50", "-J"]).await
+}
+
+/// YouTube's auto-generated radio for a video; the first entry is usually the seed itself.
+pub async fn mix(seed_id: &str) -> Result<Vec<Track>, String> {
+    let url = format!("https://www.youtube.com/watch?v={seed_id}&list=RD{seed_id}");
+    listing(&[&url, "--flat-playlist", "--playlist-end", "25", "-J"]).await
 }
 
 #[derive(Clone)]
@@ -107,7 +113,7 @@ impl Resolved {
     }
 }
 
-fn now_secs() -> u64 {
+pub fn now_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
@@ -160,6 +166,15 @@ mod tests {
                 .iter()
                 .all(|t| t.channel == "Lofi Girl" && t.channel_id == "UCSJ4gkVC6NrvII8umztf0Ow")
         );
+    }
+
+    #[test]
+    fn parses_mix_fixture() {
+        let tracks = parse_listing(include_bytes!("../tests/fixtures/mix.json")).unwrap();
+        // 25 entries, one without duration/channel_id.
+        assert_eq!(tracks.len(), 24);
+        assert_eq!(tracks[0].id, "9II3OGZETo4");
+        assert_eq!(tracks[0].channel_id, "UCRggxhdYIz0zSvUgJmCWMGg");
     }
 
     #[test]
