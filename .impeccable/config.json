@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "createdAt": "2026-12-19T19:20:29.785Z",
+        "reason": "same font, lowercase match in index.html; user approved plan with Inter"
+      }
+    ]
+  }
+}

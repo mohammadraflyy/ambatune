@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>tunebox</title>
+  <link rel="icon" href="data:,">
+  <link rel="preload" href="fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" type="module"></script>
+</head>
+<body>
+  <div class="app" id="app">
+    <nav class="sidebar" aria-label="Main">
+      <div class="panel nav-panel">
+        <div class="brand"><span class="brand-mark" data-icon="brand"></span><span class="label">tunebox</span></div>
+        <button type="button" class="nav-item" id="nav-home"><span data-icon="home"></span><span class="label">Home</span></button>
+        <button type="button" class="nav-item" id="nav-search"><span data-icon="search"></span><span class="label">Search</span></button>
+      </div>
+      <section class="panel library" aria-labelledby="library-title">
+        <header class="library-head">
+          <h2 id="library-title" class="library-title"><span data-icon="library"></span><span class="label">Your Library</span></h2>
+          <button type="button" class="icon-btn" id="new-playlist" aria-label="Create playlist" title="Create playlist"><span data-icon="plus"></span></button>
+        </header>
+        <form class="create-form" id="create-form" hidden>
+          <label class="sr-only" for="create-name">Playlist name</label>
+          <input id="create-name" maxlength="100" placeholder="Playlist name" autocomplete="off">
+          <p class="hint">Enter to create, Esc to cancel</p>
+        </form>
+        <ul class="playlists" id="playlists"></ul>
+        <button type="button" class="nav-item settings-btn" id="open-settings"><span data-icon="settings"></span><span class="label">Settings</span></button>
+      </section>
+    </nav>
+
+    <main class="panel main" id="main">
+      <div class="topbar">
+        <form class="search" id="search-form" role="search">
+          <span data-icon="search"></span>
+          <label class="sr-only" for="search-input">Search YouTube</label>
+          <input id="search-input" type="search" placeholder="What do you want to play?" autocomplete="off" maxlength="200">
+        </form>
+      </div>
+      <div class="view" id="view"></div>
+    </main>
+
+    <aside class="panel queue" id="queue" aria-labelledby="queue-title" hidden>
+      <header class="queue-head">
+        <h2 id="queue-title">Queue</h2>
+        <button type="button" class="icon-btn" id="close-queue" aria-label="Close queue"><span data-icon="close"></span></button>
+      </header>
+      <div class="queue-body" id="queue-body"></div>
+    </aside>
+
+    <footer class="panel player" aria-label="Player">
+      <div class="now" id="now"></div>
+      <div class="controls">
+        <div class="buttons">
+          <button type="button" class="ctl" id="shuffle" aria-label="Shuffle" aria-pressed="false"><span data-icon="shuffle"></span></button>
+          <button type="button" class="ctl" id="prev" aria-label="Previous"><span data-icon="prev"></span></button>
+          <button type="button" class="play-btn" id="play" aria-label="Play"><span data-icon="play"></span></button>
+          <button type="button" class="ctl" id="next" aria-label="Next"><span data-icon="next"></span></button>
+          <button type="button" class="ctl" id="repeat" aria-label="Repeat: off"><span data-icon="repeat"></span></button>
+        </div>
+        <div class="progress">
+          <span class="time" id="elapsed">0:00</span>
+          <label class="sr-only" for="seek">Seek</label>
+          <input type="range" class="slider" id="seek" min="0" max="0" step="1" value="0" disabled>
+          <span class="time" id="total">0:00</span>
+        </div>
+      </div>
+      <div class="extras">
+        <button type="button" class="ctl" id="queue-btn" aria-label="Queue" aria-pressed="false"><span data-icon="queue"></span></button>
+        <button type="button" class="ctl" id="mute" aria-label="Mute"><span data-icon="volume"></span></button>
+        <label class="sr-only" for="volume">Volume</label>
+        <input type="range" class="slider volume" id="volume" min="0" max="1" step="0.01" value="1">
+      </div>
+    </footer>
+  </div>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+  <div class="menu" id="menu" role="menu" hidden></div>
+
+  <dialog id="settings" aria-labelledby="settings-title">
+    <form method="dialog" id="settings-form">
+      <h2 id="settings-title">Settings</h2>
+      <label for="server-url">Server address</label>
+      <input id="server-url" type="url" required placeholder="http://127.0.0.1:7878" autocomplete="off">
+      <p class="hint">The tunebox server on this computer. It must be a localhost or 127.0.0.1 address, for example http://127.0.0.1:7878.</p>
+      <p class="field-error" id="server-error" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn-ghost" id="settings-cancel">Cancel</button>
+        <button type="submit" class="btn-primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="confirm" aria-labelledby="confirm-title">
+    <form method="dialog">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-text"></p>
+      <div class="dialog-actions">
+        <button type="submit" value="cancel" class="btn-ghost">Cancel</button>
+        <button type="submit" value="ok" class="btn-danger" id="confirm-ok">Delete</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>
