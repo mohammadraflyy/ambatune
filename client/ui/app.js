@@ -115,6 +115,24 @@ function greeting() {
 // mqdefault is 16:9 without the letterbox bars hqdefault has, so a square object-fit crop stays clean.
 const thumb = (id) => `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
 
+// "TULUS - Monokrom (Official Music Video)" -> { song: "Monokrom", artist: "TULUS" }, so Discord
+// shows a clean title and artist instead of the raw upload name.
+function songInfo(t) {
+  const strip = (s) => s
+    .replace(/\s*[([{][^)\]}]*[)\]}]/g, '')
+    .replace(/\s*\|.*$/, '')
+    .replace(/\s*\b(official\s+)?(music\s+video|lyric\s+video|video\s+lirik|lyrics?|lirik|audio|mv|hd)\s*$/i, '')
+    .trim();
+  const [left, right] = t.title.split(/\s+[-–—]\s+/, 2);
+  const key = (x) => x.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  // "Song - Artist" uploads: the channel names the right-hand side.
+  if (right && key(t.channel) && key(strip(right)).includes(key(t.channel))) {
+    return { song: strip(left), artist: strip(right) };
+  }
+  if (right && strip(right)) return { song: strip(right), artist: strip(left) || t.channel };
+  return { song: strip(t.title) || t.title, artist: t.channel.replace(/\s*-\s*Topic$|VEVO$/i, '').trim() };
+}
+
 function img(id, eager = false) {
   return h('img', { crossorigin: 'anonymous', src: thumb(id), alt: '', width: 320, height: 180, loading: eager ? null : 'lazy', decoding: 'async' });
 }
@@ -1522,10 +1540,11 @@ async function pushPresence() {
   try {
     if (live && discordOn()) {
       const start = Date.now() - audio.currentTime * 1000;
+      const { song, artist } = songInfo(t);
       await invoke('discord_update', {
         appId: discordAppId(),
-        title: t.title,
-        channel: t.channel,
+        title: song,
+        channel: artist,
         thumbnailUrl: thumb(t.id),
         videoId: t.id,
         startMs: Math.round(start),

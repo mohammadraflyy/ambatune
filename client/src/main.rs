@@ -66,7 +66,7 @@ async fn discord_update(
         }
     }
     let details = clip(&title);
-    let by = clip(&format!("by {channel}"));
+    let by = clip(&channel);
     let watch = format!("https://www.youtube.com/watch?v={video_id}");
     // One retry: Discord may have restarted since the last write, leaving a dead pipe.
     for attempt in 0..2 {
@@ -75,10 +75,12 @@ async fn discord_update(
         }
         let client = slot.as_mut().expect("connected above");
         let activity = Activity::new()
+            .name("ambatune")
             .activity_type(ActivityType::Listening)
             .details(details.as_str())
+            .details_url(watch.as_str())
             .state(by.as_str())
-            .assets(Assets::new().large_image(thumbnail_url.as_str()).large_text(details.as_str()))
+            .assets(Assets::new().large_image(thumbnail_url.as_str()))
             .timestamps(Timestamps::new().start(start_ms).end(end_ms))
             .buttons(vec![Button::new("Open on YouTube", watch.as_str())]);
         match client.set_activity(activity).map_err(|e| e.to_string()).and_then(|()| check_reply(client)) {
