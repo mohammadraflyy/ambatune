@@ -140,7 +140,7 @@ async fn search(http: &reqwest::Client, params: &[(&str, &str)]) -> Result<Vec<H
         .get(url)
         .header(
             reqwest::header::USER_AGENT,
-            "tunebox/0.1 (personal music player)",
+            "ambatune/0.1 (personal music player)",
         )
         .timeout(Duration::from_secs(10))
         .send()

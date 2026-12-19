@@ -63,7 +63,7 @@ type ApiResult<T> = Result<T, AppError>;
 
 #[tokio::main]
 async fn main() {
-    let conn = db::open("tunebox.db").expect("open tunebox.db");
+    let conn = db::open("ambatune.db").expect("open ambatune.db");
     let state = Arc::new(AppState {
         db: Mutex::new(conn),
         http: reqwest::Client::new(),

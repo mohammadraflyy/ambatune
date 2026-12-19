@@ -1,4 +1,4 @@
-# tunebox design
+# ambatune design
 
 Personal music streaming app: Rust server streams YouTube audio (via yt-dlp) to a native Rust desktop client.
 Single user, LAN only, no auth. Using yt-dlp violates YouTube ToS; personal use only, never expose the server publicly.
@@ -6,7 +6,7 @@ Single user, LAN only, no auth. Using yt-dlp violates YouTube ToS; personal use 
 ## Workspace
 
 - `shared/` - serde API types used by both sides (`Track`, `Playlist`, `NewPlaylist`, `ApiError`).
-- `server/` - axum + rusqlite + tokio::process calling `yt-dlp`. Binds `0.0.0.0:7878`, DB `tunebox.db` in cwd.
+- `server/` - axum + rusqlite + tokio::process calling `yt-dlp`. Binds `127.0.0.1:7878`, DB `ambatune.db` in cwd.
 - `client/` - eframe/egui UI, rodio (symphonia-aac + symphonia-isomp4) audio, reqwest (blocking) HTTP.
 
 ## Types
