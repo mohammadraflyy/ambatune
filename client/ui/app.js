@@ -560,14 +560,15 @@ function renderLyrics(root, view) {
   }
 }
 
-// Adds an instrumental marker for a long intro and for long gaps the LRC file leaves unmarked.
+// Adds an instrumental marker for a long intro and for very long gaps the LRC file leaves
+// unmarked. Slow songs often have 10-15 s between sung lines, so shorter gaps stay unmarked.
 function withBreaks(synced) {
   const out = synced[0].t > 5 ? [{ t: 0, line: '' }] : [];
   synced.forEach((l, i) => {
     out.push(l);
     const next = synced[i + 1];
-    // ponytail: assumes a sung line lasts ~5 s; timing per word would place the marker exactly.
-    if (l.line && next?.line && next.t - l.t > 10) out.push({ t: l.t + 5, line: '' });
+    // ponytail: assumes a sung line lasts ~6 s; timing per word would place the marker exactly.
+    if (l.line && next?.line && next.t - l.t > 20) out.push({ t: l.t + 6, line: '' });
   });
   return out;
 }

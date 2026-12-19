@@ -48,11 +48,15 @@ pub fn split_title(title: &str, channel: &str) -> (String, String) {
             return (clean(artist), clean(track));
         }
     }
+    (channel_artist(channel), clean(title))
+}
+
+fn channel_artist(channel: &str) -> String {
     let mut artist = channel.trim();
     for suffix in [" - Topic", "VEVO", "Official"] {
         artist = artist.strip_suffix(suffix).unwrap_or(artist).trim();
     }
-    (artist.to_string(), clean(title))
+    artist.to_string()
 }
 
 fn timestamp(tag: &str) -> Option<f64> {
@@ -66,7 +70,9 @@ fn timestamp(tag: &str) -> Option<f64> {
     Some(m.parse::<f64>().ok()? * 60.0 + s.parse::<f64>().ok()?)
 }
 
-/// Parses LRC text into lines sorted by time; metadata tags and blank lines are dropped.
+/// Parses LRC text into lines sorted by time; metadata tags are dropped. A timestamped blank
+/// line becomes an empty `line` marking an instrumental break, but only when the next lyric is
+/// at least `MIN_BREAK` seconds away: many files put a blank between every line for short pauses.
 pub fn parse_lrc(lrc: &str) -> Vec<LyricLine> {
     let mut out = Vec::new();
     for raw in lrc.lines() {
@@ -89,8 +95,27 @@ pub fn parse_lrc(lrc: &str) -> Vec<LyricLine> {
         }));
     }
     out.sort_by(|a, b| a.t.total_cmp(&b.t));
-    out
+    let next_lyric: Vec<Option<f64>> = (0..out.len())
+        .map(|i| {
+            out[i + 1..]
+                .iter()
+                .find(|l| !l.line.is_empty())
+                .map(|l| l.t)
+        })
+        .collect();
+    let mut kept: Vec<LyricLine> = Vec::with_capacity(out.len());
+    for (l, next) in out.into_iter().zip(next_lyric) {
+        let short_pause = next.is_some_and(|n| n - l.t < MIN_BREAK);
+        let repeated_break = kept.last().is_some_and(|p| p.line.is_empty());
+        if l.line.is_empty() && (short_pause || repeated_break) {
+            continue;
+        }
+        kept.push(l);
+    }
+    kept
 }
+
+const MIN_BREAK: f64 = 5.0;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -163,9 +188,14 @@ pub async fn fetch(
     let (artist, track) = split_title(title, channel);
     let both = format!("{artist} {track}");
     let cleaned = clean(title);
-    let queries: [&[(&str, &str)]; 3] = [
+    // Titles like "Lesung Pipi - Rhyme Loud" put the song first and the uploader is the artist.
+    let by_channel = channel_artist(channel);
+    let left_with_channel = format!("{artist} {by_channel}");
+    let queries: [&[(&str, &str)]; 5] = [
         &[("track_name", &track), ("artist_name", &artist)],
+        &[("track_name", &artist), ("artist_name", &by_channel)],
         &[("q", both.trim())],
+        &[("q", left_with_channel.trim())],
         &[("q", &cleaned)],
     ];
     for params in queries {
@@ -198,6 +228,32 @@ mod tests {
                 (20.0, ""),
                 (30.0, "Akhir"),
                 (62.5, "Chorus"),
+            ]
+        );
+    }
+
+    #[test]
+    fn drops_blank_markers_for_short_pauses() {
+        let lrc = "[00:21.4]Bun
+[00:29.4]
+[00:31.8]Landak
+[00:40]
+[00:41]
+[00:52.5]Pangeran
+[03:00]";
+        // (time, is_break): the 2.4 s pause and the duplicate break go, the long ones stay.
+        let got: Vec<(f64, bool)> = parse_lrc(lrc)
+            .iter()
+            .map(|l| (l.t, l.line.is_empty()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (21.4, false),
+                (31.8, false),
+                (40.0, true),
+                (52.5, false),
+                (180.0, true)
             ]
         );
     }
