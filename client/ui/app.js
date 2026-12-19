@@ -260,9 +260,24 @@ function confirmDialog(title, text, okLabel) {
 $('#open-settings').addEventListener('click', () => {
   $('#server-url').value = server();
   $('#server-error').hidden = true;
+  $('#discord-error').hidden = true;
+  $('#crossfade').value = String(crossfadeSeconds());
+  showCrossfade();
+  $('#autoplay').checked = autoplayOn();
+  $('#discord-on').checked = discordOn();
+  $('#discord-id').value = localStorage.getItem('discordAppId') || '';
+  showDiscordStatus();
   $('#settings').showModal();
 });
 $('#settings-cancel').addEventListener('click', () => $('#settings').close());
+
+function showCrossfade() {
+  const s = Number($('#crossfade').value);
+  $('#crossfade-value').textContent = s ? `${s} s` : 'Off';
+  $('#crossfade').setAttribute('aria-valuetext', s ? `${s} seconds` : 'Off');
+  fill($('#crossfade'));
+}
+$('#crossfade').addEventListener('input', showCrossfade);
 $('#settings-form').addEventListener('submit', (e) => {
   e.preventDefault();
   const value = $('#server-url').value.trim();
@@ -278,11 +293,25 @@ $('#settings-form').addEventListener('submit', (e) => {
     $('#server-error').hidden = false;
     return;
   }
-  localStorage.setItem('server', url.origin);
+  const appId = $('#discord-id').value.trim();
+  if (appId && !/^\d{17,20}$/.test(appId)) {
+    $('#discord-error').textContent = 'An Application ID is 17 to 20 digits. Leave the field empty to use the built-in one.';
+    $('#discord-error').hidden = false;
+    $('#discord-id').focus();
+    return;
+  }
+  localStorage.setItem('crossfade', $('#crossfade').value);
+  localStorage.setItem('autoplay', $('#autoplay').checked ? 'on' : 'off');
+  localStorage.setItem('discord', $('#discord-on').checked ? 'on' : 'off');
+  localStorage.setItem('discordAppId', appId);
   $('#settings').close();
-  state.home = null;
-  loadPlaylists();
-  go({ type: 'home' });
+  syncPresence();
+  if (url.origin !== server()) {
+    localStorage.setItem('server', url.origin);
+    state.home = null;
+    loadPlaylists();
+    go({ type: 'home' });
+  }
 });
 
 /* App state and views */
@@ -324,10 +353,11 @@ function render() {
   const scroll = $('#main').scrollTop;
   root.replaceChildren();
   $('#main').style.removeProperty('--tint');
-  $('#nav-home').toggleAttribute('aria-current', view.type === 'home');
-  $('#nav-search').toggleAttribute('aria-current', view.type === 'search' || view.kind === 'Search');
-  if ($('#nav-home').hasAttribute('aria-current')) $('#nav-home').setAttribute('aria-current', 'page');
-  if ($('#nav-search').hasAttribute('aria-current')) $('#nav-search').setAttribute('aria-current', 'page');
+  const navOn = { home: view.type === 'home', search: view.type === 'search' || view.kind === 'Search', recent: view.kind === 'Recent' };
+  for (const [name, on] of Object.entries(navOn)) {
+    if (on) $(`#nav-${name}`).setAttribute('aria-current', 'page');
+    else $(`#nav-${name}`).removeAttribute('aria-current');
+  }
   if (view.type === 'home') renderHome(root);
   else if (view.type === 'search') renderSearchStart(root);
   else renderList(root, view);
@@ -376,6 +406,8 @@ function renderHome(root) {
   }
 
   const recent = data.recent.slice(0, 8);
+  hero.append(h('div', { class: 'section-head' }, h('h2', {}, 'Recently played'),
+    h('button', { type: 'button', class: 'show-all', onclick: openRecent }, 'Show all')));
   hero.append(recent.length
     ? h('div', { class: 'tiles' }, recent.map((t, i) => tile(t, recent, i)))
     : h('p', { class: 'muted-line' }, 'Nothing played yet. Search for a song and it will show up here.'));
@@ -398,7 +430,7 @@ function cardSection(title, mixes, kind, emptyText) {
 }
 
 function tile(track, list, index) {
-  return h('button', { type: 'button', class: 'tile', 'data-id': track.id, 'aria-label': `Play ${track.title}`, onclick: () => playList(list, index) },
+  return h('button', { type: 'button', class: 'tile', 'data-id': track.id, 'aria-label': `Play ${track.title}`, onclick: () => playList(list, index, 'Recently played') },
     cover([track]), h('span', { class: 'tile-title' }, track.title),
     h('span', { class: 'round-play', 'aria-hidden': 'true' }, icon('play')));
 }
@@ -407,7 +439,7 @@ function card(mix, kind) {
   const open = () => go({ type: 'list', kind, title: mix.title, subtitle: mix.subtitle, tracks: mix.tracks });
   return h('article', { class: 'card' },
     h('div', { class: 'card-art' }, cover(mix.tracks),
-      h('button', { type: 'button', class: 'round-play', 'aria-label': `Play ${mix.title}`, onclick: () => playList(mix.tracks, 0), disabled: !mix.tracks.length }, icon('play'))),
+      h('button', { type: 'button', class: 'round-play', 'aria-label': `Play ${mix.title}`, onclick: () => playList(mix.tracks, 0, mix.title), disabled: !mix.tracks.length }, icon('play'))),
     h('h3', { class: 'card-title' }, h('button', { type: 'button', class: 'card-open', onclick: open }, mix.title)),
     h('p', { class: 'card-sub' }, mix.subtitle));
 }
@@ -438,11 +470,27 @@ function openPlaylist(p) {
   go({ type: 'list', kind: 'Playlist', playlistId: p.id, title: p.name, tracks: p.tracks });
 }
 
-const KIND_LABEL = { Search: 'Search results', Channel: 'Channel', Mix: 'Mix', Playlist: 'Playlist' };
+function openRecent() {
+  go({ type: 'list', kind: 'Recent', title: 'Recently played', load: () => api('/history') });
+}
+
+// Keeps an open "Recently played" page current without flashing the loading state.
+function refreshRecent() {
+  const view = state.view;
+  if (view?.kind !== 'Recent' || !view.tracks) return;
+  view.load().then((tracks) => {
+    if (state.view !== view) return;
+    view.tracks = tracks;
+    render();
+  }, (e) => toast(`Couldn't refresh Recently played: ${e.message}`, 'error'));
+}
+
+const KIND_LABEL = { Search: 'Search results', Channel: 'Channel', Mix: 'Mix', Playlist: 'Playlist', Recent: 'History' };
 
 function renderList(root, view) {
   const tracks = view.tracks;
-  const meta = tracks ? (tracks.length ? `${songs(tracks.length)} · ${length(tracks)}` : songs(0)) : 'Loading';
+  let meta = 'Loading';
+  if (tracks) meta = tracks.length && view.kind !== 'Recent' ? `${songs(tracks.length)} · ${length(tracks)}` : songs(tracks.length);
   const head = h('header', { class: 'list-head' },
     tracks ? cover(tracks, view.kind === 'Playlist' ? view.title : null) : h('div', { class: 'cover sk' }),
     h('div', { class: 'list-info' },
@@ -470,13 +518,14 @@ function renderList(root, view) {
       Channel: 'This channel has no videos to play.',
       Playlist: 'This playlist is empty. Add songs with the More options button on any song.',
       Mix: 'This mix has no songs.',
+      Recent: 'Songs you play will show up here.',
     }[view.kind];
     root.append(h('div', { class: 'list-actions' }), h('div', { class: 'empty' }, h('p', {}, text)));
     return;
   }
   root.append(
     h('div', { class: 'list-actions' },
-      h('button', { type: 'button', class: 'big-play', 'aria-label': `Play ${view.title}`, onclick: () => playList(tracks, 0) }, icon('play'))),
+      h('button', { type: 'button', class: 'big-play', 'aria-label': `Play ${view.title}`, onclick: () => playFromView(view, 0) }, icon('play'))),
     trackTable(view));
 }
 
@@ -491,7 +540,7 @@ function trackTable(view) {
 }
 
 function trackRow(view, track, index) {
-  const play = () => playList(view.tracks, index);
+  const play = () => playFromView(view, index);
   const more = h('button', {
     type: 'button', class: 'icon-btn row-more', 'aria-label': `More options for ${track.title}`, 'aria-haspopup': 'menu', 'aria-expanded': 'false',
     onclick: (e) => { e.stopPropagation(); trackMenu(more, view, track, index); },
@@ -707,11 +756,24 @@ createForm.addEventListener('submit', async (e) => {
 
 /* Player */
 
-const audio = new Audio();
-audio.preload = 'auto';
+// Two decks: `audio` plays the current song while the other one preloads the next song or fades out the last.
+const decks = [new Audio(), new Audio()];
+for (const deck of decks) deck.preload = 'auto';
+let audio = decks[0];
+const spare = () => (audio === decks[0] ? decks[1] : decks[0]);
+const streamUrl = (t) => `${server()}/tracks/${encodeURIComponent(t.id)}/stream`;
+const crossfadeSeconds = () => Number(localStorage.getItem('crossfade')) || 0;
+let userVolume = 1;
+let fade = null;
 
-const player = { queue: [], order: [], pos: -1, shuffle: false, repeat: 'off', failures: 0, reported: false, seeking: false };
+// labels[i] names where queue[i] came from; `context` is the label the user picked, the rest came from autoplay.
+const player = {
+  queue: [], labels: [], order: [], pos: -1, context: '', session: 0,
+  shuffle: false, repeat: 'off', failures: 0, reported: false, seeking: false, started: false,
+  played: new Set(), radioSeeds: new Set(), radio: null, waiting: false,
+};
 const current = () => player.queue[player.order[player.pos]];
+const autoplayOn = () => localStorage.getItem('autoplay') !== 'off';
 
 function shuffled(items) {
   const a = items.slice();
@@ -722,8 +784,15 @@ function shuffled(items) {
   return a;
 }
 
-function setOrder(first) {
-  const all = player.queue.map((_, i) => i);
+function startQueue(tracks, first, label) {
+  player.session += 1;
+  player.queue = tracks.slice();
+  player.labels = tracks.map(() => label);
+  player.context = label;
+  player.radio = null;
+  player.waiting = false;
+  player.radioSeeds.clear();
+  const all = tracks.map((_, i) => i);
   if (player.shuffle) {
     player.order = [first, ...shuffled(all.filter((i) => i !== first))];
     player.pos = 0;
@@ -733,24 +802,145 @@ function setOrder(first) {
   }
 }
 
-function playList(tracks, start) {
+function playList(tracks, start, label) {
   if (!tracks.length) return;
-  player.queue = tracks.slice();
-  setOrder(start);
-  startCurrent();
+  startQueue(tracks, start, label);
+  startCurrent(300);
 }
 
-function startCurrent() {
+// A search result plays alone and pulls similar songs in behind it, instead of queueing the other results.
+function playRadio(track) {
+  const label = `${track.title} Radio`;
+  startQueue([track], 0, label);
+  loadRadio(track, label, true);
+  startCurrent(300);
+}
+
+function playFromView(view, index) {
+  if (view.kind === 'Search') playRadio(view.tracks[index]);
+  else playList(view.tracks, index, view.title);
+}
+
+function appendTracks(tracks, label, shuffle) {
+  const seen = new Set([...player.played, ...player.queue.map((t) => t.id)]);
+  const fresh = [];
+  for (const t of tracks) {
+    if (seen.has(t.id)) continue;
+    seen.add(t.id);
+    fresh.push(t);
+  }
+  const start = player.queue.length;
+  const added = fresh.map((_, k) => start + k);
+  player.queue.push(...fresh);
+  player.labels.push(...fresh.map(() => label));
+  player.order.push(...(shuffle ? shuffled(added) : added));
+  retargetPreload();
+  updatePlayButton();
+  return fresh.length;
+}
+
+// Resolves to how many songs were appended; each seed is fetched once per queue.
+function loadRadio(seed, label, isContext) {
+  if (player.radioSeeds.has(seed.id)) return player.radio || Promise.resolve(0);
+  player.radioSeeds.add(seed.id);
+  const session = player.session;
+  const request = api(`/tracks/${encodeURIComponent(seed.id)}/radio`).then(
+    (tracks) => {
+      if (session !== player.session) return 0;
+      const added = appendTracks(tracks, label, isContext && player.shuffle);
+      if (!added) toast(`No more songs like "${seed.title}" to play.`);
+      return added;
+    },
+    (e) => {
+      if (session === player.session) toast(`Couldn't load songs like "${seed.title}": ${e.message}`, 'error');
+      return 0;
+    },
+  ).finally(() => {
+    if (player.radio === request) player.radio = null;
+    renderQueue();
+  });
+  player.radio = request;
+  renderQueue();
+  return request;
+}
+
+// Autoplay fetches while one song is still left so the next one is ready when the queue would run out.
+function prefetchRadio() {
+  if (!autoplayOn() || player.repeat !== 'off' || player.radio) return;
+  if (player.order.length - player.pos - 1 > 1) return;
+  const last = player.queue[player.order[player.order.length - 1]];
+  loadRadio(last, `${last.title} Radio`, false);
+}
+
+function nextPos() {
+  if (player.pos + 1 < player.order.length) return player.pos + 1;
+  return player.repeat === 'all' && player.order.length > 1 ? 0 : -1;
+}
+
+// Loads the song after the current one on the idle deck so the server resolves it before it is needed.
+function retargetPreload() {
+  if (!player.started || fade) return;
+  const pos = nextPos();
+  const t = pos >= 0 ? player.queue[player.order[pos]] : null;
+  const deck = spare();
+  if (!t || deck.dataset.id === t.id) return;
+  deck.dataset.id = t.id;
+  deck.src = streamUrl(t);
+}
+
+// Moves sound from `from` to `to` over `ms` with an equal-power curve, then silences and frees `from`.
+function crossfade(from, to, ms) {
+  finishFade();
+  const started = performance.now();
+  const step = () => {
+    const p = ms > 0 ? Math.min(1, (performance.now() - started) / ms) : 1;
+    to.volume = userVolume * Math.sin((p * Math.PI) / 2);
+    from.volume = userVolume * Math.cos((p * Math.PI) / 2);
+    if (p >= 1) finishFade();
+  };
+  fade = { from, to, timer: setInterval(step, 50) };
+  step();
+}
+
+function finishFade() {
+  if (!fade) return;
+  const { from, to, timer } = fade;
+  fade = null;
+  clearInterval(timer);
+  from.pause();
+  from.removeAttribute('src');
+  from.load();
+  delete from.dataset.id;
+  to.volume = userVolume;
+  retargetPreload();
+}
+
+// fadeMs: 0 for gapless auto-advance, ~300 for a manual skip, the crossfade length near the end of a song.
+function startCurrent(fadeMs = 0) {
   const t = current();
   if (!t) return;
+  player.played.add(t.id);
   player.reported = false;
-  audio.src = `${server()}/tracks/${encodeURIComponent(t.id)}/stream`;
-  setLoading(true);
-  audio.play().catch((e) => {
+  player.started = false;
+  finishFade();
+  const old = audio;
+  const deck = spare();
+  if (deck.dataset.id !== t.id || deck.error) {
+    deck.dataset.id = t.id;
+    deck.src = streamUrl(t);
+  } else if (deck.currentTime > 0) {
+    deck.currentTime = 0;
+  }
+  audio = deck;
+  crossfade(old, deck, fadeMs);
+  setLoading(deck.readyState < HTMLMediaElement.HAVE_FUTURE_DATA);
+  deck.play().catch((e) => {
     // Media errors arrive through the 'error' event; only an autoplay refusal needs handling here.
     if (e.name === 'NotAllowedError') setLoading(false);
   });
+  updateProgress();
   renderNow();
+  prefetchRadio();
   renderQueue();
   markPlaying();
   updateMediaSession(t);
@@ -767,10 +957,24 @@ function next(mode = 'user') {
   if (player.pos + 1 < player.order.length) player.pos += 1;
   else if (player.repeat !== 'off') player.pos = 0;
   else {
-    if (mode !== 'user') setLoading(false);
+    const seed = current();
+    const pending = player.radio || (autoplayOn() && loadRadio(seed, `${seed.title} Radio`, false));
+    if (pending && !player.waiting) {
+      const session = player.session;
+      player.waiting = true;
+      if (mode !== 'user') setLoading(true);
+      pending.then((added) => {
+        if (session !== player.session) return;
+        player.waiting = false;
+        if (added) next(mode);
+        else if (mode !== 'user') setLoading(false);
+      });
+    } else if (!pending && mode !== 'user') {
+      setLoading(false);
+    }
     return;
   }
-  startCurrent();
+  startCurrent({ user: 300, crossfade: crossfadeSeconds() * 1000 }[mode] || 0);
 }
 
 function prev() {
@@ -780,7 +984,19 @@ function prev() {
     return;
   }
   player.pos -= 1;
-  startCurrent();
+  startCurrent(300);
+}
+
+// Starts the preloaded next song early so the two overlap; skipped when it isn't buffered yet.
+function maybeCrossfade() {
+  const seconds = crossfadeSeconds();
+  if (!seconds || fade || player.repeat === 'one' || !player.started || audio.paused) return;
+  const left = duration() - audio.currentTime;
+  if (left > seconds || left <= 0.5) return;
+  const pos = nextPos();
+  const deck = spare();
+  if (pos < 0 || deck.dataset.id !== player.queue[player.order[pos]].id || deck.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) return;
+  next('crossfade');
 }
 
 function togglePlay() {
@@ -848,21 +1064,29 @@ function updateProgress() {
   fill(seek);
 }
 
-audio.addEventListener('playing', () => {
+// Events from the idle deck (preloading, fading out) never drive the player.
+function onActive(type, handler) {
+  for (const deck of decks) deck.addEventListener(type, (e) => { if (e.target === audio) handler(e); });
+}
+
+onActive('playing', () => {
   setLoading(false);
   player.failures = 0;
+  player.started = true;
+  retargetPreload();
   const t = current();
   if (t && !player.reported) {
     player.reported = true;
     // History only feeds Home recommendations; a failed write must not interrupt playback.
-    api('/history', { method: 'POST', body: t }).catch(() => {});
+    api('/history', { method: 'POST', body: t }).then(refreshRecent, () => {});
   }
 });
-audio.addEventListener('waiting', () => setLoading(true));
-for (const ev of ['play', 'pause']) audio.addEventListener(ev, () => { updatePlayButton(); markPlaying(); });
-for (const ev of ['timeupdate', 'durationchange', 'loadedmetadata']) audio.addEventListener(ev, updateProgress);
-audio.addEventListener('ended', () => next('ended'));
-audio.addEventListener('error', () => {
+onActive('waiting', () => setLoading(true));
+for (const ev of ['play', 'pause']) onActive(ev, () => { updatePlayButton(); markPlaying(); });
+for (const ev of ['timeupdate', 'durationchange', 'loadedmetadata']) onActive(ev, updateProgress);
+onActive('timeupdate', maybeCrossfade);
+onActive('ended', () => next('ended'));
+onActive('error', () => {
   const t = current();
   if (!t || !audio.error) return;
   player.failures += 1;
@@ -882,7 +1106,12 @@ $('#prev').addEventListener('click', prev);
 $('#shuffle').addEventListener('click', () => {
   player.shuffle = !player.shuffle;
   $('#shuffle').setAttribute('aria-pressed', String(player.shuffle));
-  if (current()) setOrder(player.order[player.pos]);
+  // Only the upcoming songs of the chosen list or radio move; autoplay additions keep their place at the end.
+  const rest = player.order.slice(player.pos + 1);
+  const inContext = rest.filter((i) => player.labels[i] === player.context);
+  const others = rest.filter((i) => player.labels[i] !== player.context);
+  player.order = [...player.order.slice(0, player.pos + 1), ...(player.shuffle ? shuffled(inContext) : inContext.sort((a, b) => a - b)), ...others];
+  retargetPreload();
   renderQueue();
 });
 
@@ -895,6 +1124,7 @@ $('#repeat').addEventListener('click', () => {
   btn.classList.toggle('on', player.repeat !== 'off');
   btn.querySelector('.badge')?.remove();
   if (player.repeat === 'one') btn.append(h('span', { class: 'badge', 'aria-hidden': 'true' }, '1'));
+  retargetPreload();
   renderQueue();
 });
 
@@ -913,7 +1143,8 @@ const volume = $('#volume');
 let lastVolume = Number(localStorage.getItem('volume') ?? 1) || 1;
 
 function setVolume(v) {
-  audio.volume = v;
+  userVolume = v;
+  if (!fade) audio.volume = v;
   volume.value = String(v);
   localStorage.setItem('volume', String(v));
   fill(volume);
@@ -927,7 +1158,7 @@ volume.addEventListener('input', () => {
   if (v > 0) lastVolume = v;
   setVolume(v);
 });
-$('#mute').addEventListener('click', () => setVolume(audio.volume > 0 ? 0 : lastVolume));
+$('#mute').addEventListener('click', () => setVolume(userVolume > 0 ? 0 : lastVolume));
 
 /* Queue panel */
 
@@ -938,11 +1169,25 @@ function renderQueue() {
     body.replaceChildren(h('p', { class: 'q-empty' }, 'The queue is empty. Play a song or a list to fill it.'));
     return;
   }
-  const upcoming = player.order.slice(player.pos + 1).map((_, k) => queueItem(player.pos + 1 + k));
-  const endNote = player.repeat === 'off' ? 'Nothing after this song.' : 'The queue starts over after this song.';
-  body.replaceChildren(
-    h('h3', {}, 'Now playing'), queueItem(player.pos),
-    h('h3', {}, 'Next up'), ...(upcoming.length ? upcoming : [h('p', { class: 'q-empty' }, endNote)]));
+  const from = player.labels[player.order[player.pos]];
+  const parts = [h('h3', {}, 'Now playing'), queueItem(player.pos)];
+  // The "Next from" heading below already names the source while more songs from it are queued.
+  if (player.labels[player.order[player.pos + 1]] !== from) parts.push(h('p', { class: 'q-from' }, `Playing from: ${from}`));
+  let group = null;
+  player.order.slice(player.pos + 1).forEach((index, k) => {
+    if (player.labels[index] !== group) {
+      group = player.labels[index];
+      parts.push(h('h3', {}, `Next from: ${group}`));
+    }
+    parts.push(queueItem(player.pos + 1 + k));
+  });
+  if (player.radio) {
+    parts.push(h('p', { class: 'q-empty', role: 'status' }, 'Finding similar songs…'));
+  } else if (group === null) {
+    const endNote = player.repeat === 'off' ? 'Nothing after this song.' : 'The queue starts over after this song.';
+    parts.push(h('h3', {}, 'Next up'), h('p', { class: 'q-empty' }, endNote));
+  }
+  body.replaceChildren(...parts);
 }
 
 function queueItem(pos) {
@@ -951,7 +1196,7 @@ function queueItem(pos) {
   return h('button', {
     type: 'button', class: `q-item${isCurrent ? ' current' : ''}`, 'aria-current': isCurrent ? 'true' : null,
     'aria-label': `${isCurrent ? 'Now playing' : 'Play'} ${t.title} by ${t.channel}`,
-    onclick: () => { if (!isCurrent) { player.pos = pos; startCurrent(); } },
+    onclick: () => { if (!isCurrent) { player.pos = pos; startCurrent(300); } },
   }, img(t.id), h('span', { class: 'tt' }, h('span', { class: 'tt-title' }, t.title), h('span', { class: 'tt-sub' }, t.channel)));
 }
 
@@ -1001,10 +1246,62 @@ if ('mediaSession' in navigator) {
   for (const [action, fn] of Object.entries(handlers)) navigator.mediaSession.setActionHandler(action, fn);
 }
 
+/* Discord status (desktop app only) */
+
+const DEFAULT_DISCORD_APP_ID = '1583936187373060270';
+const invoke = window.__TAURI__?.core?.invoke;
+const discordOn = () => localStorage.getItem('discord') !== 'off';
+const discordAppId = () => localStorage.getItem('discordAppId') || DEFAULT_DISCORD_APP_ID;
+let discordState = 'waiting for a song';
+let presenceQueue = Promise.resolve();
+
+function showDiscordStatus() {
+  let text;
+  if (!invoke) text = 'Discord status works in the desktop app only.';
+  else if (!discordOn()) text = 'Discord: off';
+  else text = `Discord: ${discordState}`;
+  $('#discord-status').textContent = text;
+}
+
+// Paused or stopped clears the activity, which is what Discord shows for other players that stop.
+async function pushPresence() {
+  const t = current();
+  const live = t && !audio.paused && !$('#play').classList.contains('loading');
+  try {
+    if (live && discordOn()) {
+      const start = Date.now() - audio.currentTime * 1000;
+      await invoke('discord_update', {
+        appId: discordAppId(),
+        title: t.title,
+        channel: t.channel,
+        thumbnailUrl: thumb(t.id),
+        videoId: t.id,
+        startMs: Math.round(start),
+        endMs: Math.round(start + duration() * 1000),
+      });
+      discordState = 'connected';
+    } else {
+      await invoke('discord_clear');
+    }
+  } catch (e) {
+    discordState = String(e);
+  }
+  showDiscordStatus();
+}
+
+// Calls run one at a time and read the player state when they run, so the last change always wins.
+function syncPresence() {
+  if (!invoke) return;
+  presenceQueue = presenceQueue.then(pushPresence);
+}
+
+for (const ev of ['playing', 'pause', 'seeked', 'ended', 'error']) onActive(ev, syncPresence);
+
 /* Start */
 
 document.querySelectorAll('[data-icon]').forEach((el) => setIcon(el, el.dataset.icon));
 $('#nav-home').addEventListener('click', () => go({ type: 'home' }));
+$('#nav-recent').addEventListener('click', openRecent);
 $('#nav-search').addEventListener('click', () => {
   go(state.lastSearch || { type: 'search' });
   $('#search-input').focus();

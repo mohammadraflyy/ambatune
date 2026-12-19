@@ -14,8 +14,9 @@
     <nav class="sidebar" aria-label="Main">
       <div class="panel nav-panel">
         <div class="brand"><span class="brand-mark" data-icon="brand"></span><span class="label">tunebox</span></div>
-        <button type="button" class="nav-item" id="nav-home"><span data-icon="home"></span><span class="label">Home</span></button>
-        <button type="button" class="nav-item" id="nav-search"><span data-icon="search"></span><span class="label">Search</span></button>
+        <button type="button" class="nav-item" id="nav-home" aria-label="Home"><span data-icon="home"></span><span class="label">Home</span></button>
+        <button type="button" class="nav-item" id="nav-search" aria-label="Search"><span data-icon="search"></span><span class="label">Search</span></button>
+        <button type="button" class="nav-item" id="nav-recent" aria-label="Recently played"><span data-icon="clock"></span><span class="label">Recently played</span></button>
       </div>
       <section class="panel library" aria-labelledby="library-title">
         <header class="library-head">
@@ -28,7 +29,7 @@
           <p class="hint">Enter to create, Esc to cancel</p>
         </form>
         <ul class="playlists" id="playlists"></ul>
-        <button type="button" class="nav-item settings-btn" id="open-settings"><span data-icon="settings"></span><span class="label">Settings</span></button>
+        <button type="button" class="nav-item settings-btn" id="open-settings" aria-label="Settings"><span data-icon="settings"></span><span class="label">Settings</span></button>
       </section>
     </nav>
 
@@ -87,6 +88,30 @@
       <input id="server-url" type="url" required placeholder="http://127.0.0.1:7878" autocomplete="off">
       <p class="hint">The tunebox server on this computer. It must be a localhost or 127.0.0.1 address, for example http://127.0.0.1:7878.</p>
       <p class="field-error" id="server-error" hidden></p>
+
+      <h3 class="settings-sub">Playback</h3>
+      <div class="switch-row">
+        <label for="crossfade">Crossfade</label>
+        <output id="crossfade-value" for="crossfade">Off</output>
+      </div>
+      <input type="range" class="slider crossfade" id="crossfade" min="0" max="12" step="1" value="0">
+      <p class="hint">Overlap the end of a song with the start of the next.</p>
+      <div class="switch-row">
+        <label for="autoplay">Autoplay</label>
+        <input type="checkbox" role="switch" class="switch" id="autoplay">
+      </div>
+      <p class="hint">When the queue runs out, keep playing songs similar to the last one.</p>
+
+      <h3 class="settings-sub">Discord</h3>
+      <div class="switch-row">
+        <label for="discord-on">Show what you're listening to</label>
+        <input type="checkbox" role="switch" class="switch" id="discord-on">
+      </div>
+      <label for="discord-id" class="field-label">Discord Application ID (optional)</label>
+      <input id="discord-id" inputmode="numeric" autocomplete="off" placeholder="Leave empty to use tunebox's own">
+      <p class="hint">To use your own, create an application named tunebox at discord.com/developers/applications and paste its Application ID.</p>
+      <p class="field-error" id="discord-error" hidden></p>
+      <p class="hint discord-status" id="discord-status" role="status"></p>
       <div class="dialog-actions">
         <button type="button" class="btn-ghost" id="settings-cancel">Cancel</button>
         <button type="submit" class="btn-primary">Save</button>
