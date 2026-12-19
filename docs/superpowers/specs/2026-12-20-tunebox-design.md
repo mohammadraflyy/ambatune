@@ -20,7 +20,7 @@ Single user, LAN only, no auth. Using yt-dlp violates YouTube ToS; personal use 
 |---|---|---|
 | GET | `/search?q=` | `yt-dlp --js-runtimes node ytsearch20:<q> --flat-playlist -J`; drop entries with no duration or `live_status == "is_live"` |
 | GET | `/channels/{channel_id}/tracks` | same on `https://www.youtube.com/channel/{id}/videos`, `--playlist-end 50` |
-| GET | `/tracks/{id}/stream` | resolve via `yt-dlp --js-runtimes node -f bestaudio[ext=m4a] -j -- <id>` (url, http_headers, filesize), cache in memory until `expire` query param minus 5 min; proxy upstream forwarding `Range` + the format's `http_headers`; on upstream 403 drop the cache entry and re-resolve once; respond `audio/mp4` with upstream status / Content-Range / Content-Length / Accept-Ranges |
+| GET | `/tracks/{id}/stream` | resolve via `yt-dlp --js-runtimes node -f bestaudio[ext=m4a] -j -- <id>` (url, http_headers, filesize), cache in memory until `expire` query param minus 5 min; proxy upstream forwarding `Range` + the format's `http_headers`; a freshly resolved URL 403s for its first ~1-2s, so a 403 on a just-resolved URL waits 1s and retries it, a 403 on a cached URL drops it and re-resolves, at most 5 upstream tries; respond `audio/mp4` with upstream status / Content-Range / Content-Length / Accept-Ranges |
 | GET/POST | `/playlists` | list / create `{name}` |
 | PUT/DELETE | `/playlists/{id}` | rename `{name}` / delete |
 | GET/POST | `/playlists/{id}/tracks` | list / append a `Track` |
