@@ -73,6 +73,34 @@ struct GlyphCacheKey {
     /// Whether a color glyph was asked for, where the font has one, and for a font with color
     /// layers the text's color, which layers drawn in the text's color use (`[0; 3]` otherwise).
     color: Option<[u8; 3]>,
+    /// Coverage gamma step for the text's luminance (see `text_gamma_step`); 0 leaves it as is.
+    gamma_step: u8,
+}
+
+/// Ambatune patch: coverage blended in sRGB makes light text on a dark surface look thinner than
+/// Skia/DirectWrite render it, which raise coverage for light text. The glyph's coverage is raised
+/// to the power 1 / (1 + linear luminance of the text color): white gets gamma 2, mid grey ~1.2,
+/// dark text is left as is. Quantized to 16 steps so the glyph cache keeps few variants.
+const TEXT_GAMMA_STEPS: f32 = 16.;
+
+fn text_gamma_step([r, g, b]: [u8; 3]) -> u8 {
+    let lin = |c: u8| {
+        let c = c as f32 / 255.;
+        if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+    };
+    let luminance = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+    (luminance * TEXT_GAMMA_STEPS).round() as u8
+}
+
+fn apply_text_gamma(coverage: &mut [u8], step: u8) {
+    let exponent = 1. / (1. + step as f32 / TEXT_GAMMA_STEPS);
+    let mut lut = [0u8; 256];
+    for (i, v) in lut.iter_mut().enumerate() {
+        *v = ((i as f32 / 255.).powf(exponent) * 255.).round() as u8;
+    }
+    for c in coverage {
+        *c = lut[*c as usize];
+    }
 }
 
 struct RenderableGlyphWeightScale;
@@ -230,6 +258,10 @@ impl VectorFont {
             let mut cache = cache.borrow_mut();
 
             let skew_degrees = self.synthesis.skew();
+            let gamma_step = match (color, stroke_width) {
+                (Some(rgb), None) => text_gamma_step(rgb),
+                _ => 0,
+            };
             // A stroke is drawn from the outline, so color makes no difference to it. Only color
             // layers (a `COLR` table) can use the text's color: other glyphs keep one cache entry
             // whatever the text's color is.
@@ -249,6 +281,7 @@ impl VectorFont {
                 skew_bits: skew_degrees.map(f32::to_bits),
                 stroke_width,
                 color,
+                gamma_step,
             };
 
             if let Some(entry) = cache.get(&cache_key) {
@@ -331,7 +364,13 @@ impl VectorFont {
                         }
                         VectorGlyphPixels::Color(buffer)
                     }
-                    _ => VectorGlyphPixels::AlphaMap(image.data.into()),
+                    _ => {
+                        let mut coverage = image.data;
+                        if gamma_step > 0 {
+                            apply_text_gamma(&mut coverage, gamma_step);
+                        }
+                        VectorGlyphPixels::AlphaMap(coverage.into())
+                    }
                 };
 
                 Some(RenderableVectorGlyph {

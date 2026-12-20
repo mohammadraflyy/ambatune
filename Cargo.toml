@@ -12,3 +12,7 @@ strip = true
 # Most of the app crate is Slint's generated UI code; the renderer, audio DSP and server stay at 3.
 [profile.release.package.app]
 opt-level = "s"
+
+# Slint's software renderer with a text coverage gamma patch (vendor/i-slint-renderer-software/fonts/vectorfont.rs).
+[patch.crates-io]
+i-slint-renderer-software = { path = "vendor/i-slint-renderer-software" }
