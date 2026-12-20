@@ -170,7 +170,7 @@ impl Mixer {
         while let Ok(cmd) = self.cmds.try_recv() {
             self.apply(cmd);
         }
-        for frame in out.chunks_exact_mut(2) {
+        for frame in out.as_chunks_mut::<2>().0 {
             let [l, r] = if self.paused { [0.0; 2] } else { self.mix_frame() };
             frame[0] = l;
             frame[1] = r;

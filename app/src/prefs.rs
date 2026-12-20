@@ -368,6 +368,7 @@ impl App {
                         self.set_server(value);
                         return;
                     }
+                    "updates" => self.settings.updates = on,
                     _ => return,
                 }
                 if key.starts_with("fx") {
@@ -524,15 +525,15 @@ impl App {
     }
 
     pub fn updates_enabled(&self) -> bool {
-        self.settings.updates || std::env::var_os("AMBATUNE_UPDATES").is_some()
+        self.settings.updates
     }
 
-    pub fn check_updates(&mut self) {
-        if !self.updates_enabled() {
-            return;
+    /// `silent` checks (10 s after launch, then every 6 h) only speak up when an update exists.
+    pub fn check_updates(&mut self, silent: bool) {
+        if !silent {
+            self.update_status = self.s.updates_checking.to_string();
+            self.render_settings();
         }
-        self.update_status = self.s.updates_checking.to_string();
-        self.render_settings();
         let url = self.settings.update_url.clone().unwrap_or_else(|| crate::updater::DEFAULT_URL.into());
         std::thread::spawn(move || {
             let client = reqwest::blocking::Client::builder().timeout(Duration::from_secs(30)).build().expect("HTTP client");
@@ -541,40 +542,72 @@ impl App {
                 match res {
                     Ok(Some(u)) => {
                         app.update_status = fill(&app.s.updates_available, &[("version", &u.version)]);
-                        if !u.notes.is_empty() {
-                            app.update_status = format!("{}\n{}", app.update_status, u.notes);
-                        }
+                        let fresh = app.update.as_ref().is_none_or(|old| old.version != u.version);
                         app.update = Some(u);
+                        if fresh {
+                            let msg = app.update_status.clone();
+                            app.toast(msg, false, crate::Toast::Update);
+                        }
                     }
-                    Ok(None) => app.update_status = app.s.updates_latest.to_string(),
-                    Err(e) => app.update_status = fill(&app.s.updates_check_failed, &[("msg", &e)]),
+                    Ok(None) if !silent => app.update_status = app.s.updates_latest.to_string(),
+                    Err(e) if !silent => app.update_status = fill(&app.s.updates_check_failed, &[("msg", &e)]),
+                    _ => {}
                 }
                 app.render_settings();
             });
         });
     }
 
+    pub fn open_update(&mut self) {
+        let Some(u) = self.update.clone() else { return };
+        let ui = self.ui();
+        ui.set_update_title(fill(&self.s.update_title, &[("version", &u.version)]).into());
+        ui.set_update_notes(u.notes.clone().into());
+        ui.set_update_progress(-1.0);
+        ui.set_update_status(slint::SharedString::new());
+        ui.set_update_busy(false);
+        ui.invoke_show_update();
+        crate::pop_in(&ui, crate::AppWindow::set_pop);
+    }
+
     pub fn install_update(&mut self) {
         let Some(update) = self.update.clone() else { return };
-        self.update_status = self.s.updates_downloading.to_string();
-        self.render_settings();
+        let ui = self.ui();
+        ui.set_update_busy(true);
+        ui.set_update_progress(0.0);
+        ui.set_update_status(self.s.updates_downloading.clone());
         std::thread::spawn(move || {
             let client = reqwest::blocking::Client::new();
-            let res = crate::updater::download(&client, &update).and_then(|p| crate::updater::run_installer(&p));
+            let res = crate::updater::download(&client, &update, |done, total| {
+                if let Some(t) = total.filter(|t| *t > 0) {
+                    let p = done as f32 / t as f32;
+                    crate::with_app(move |app| app.ui().set_update_progress(p));
+                }
+            });
             crate::with_app(move |app| match res {
-                Ok(()) => {
-                    app.update_status = app.s.updates_installing.to_string();
-                    app.render_settings();
-                    // The installer replaces the exe; it can't while we run.
-                    slint::quit_event_loop().ok();
+                Ok(path) => {
+                    app.ui().set_update_status(app.s.updates_installing.clone());
+                    app.flush_listen();
+                    app.save_session();
+                    // The installer overwrites the server too: stop it (and its yt-dlp runs) first.
+                    crate::SERVER.with(|s| s.borrow_mut().take());
+                    match crate::updater::run_installer(&path) {
+                        Ok(()) => {
+                            slint::quit_event_loop().ok();
+                        }
+                        Err(e) => {
+                            let ui = app.ui();
+                            ui.set_update_busy(false);
+                            ui.set_update_status(fill(&app.s.updates_failed, &[("msg", &e)]).into());
+                        }
+                    }
                 }
                 Err(e) => {
-                    app.update_status = if e.contains("ignature") {
-                        app.s.updates_bad_signature.to_string()
-                    } else {
-                        fill(&app.s.updates_failed, &[("msg", &e)])
-                    };
-                    app.render_settings();
+                    let msg = if e.contains("ignature") { app.s.updates_bad_signature.to_string() } else { fill(&app.s.updates_failed, &[("msg", &e)]) };
+                    let ui = app.ui();
+                    ui.set_update_busy(false);
+                    ui.set_update_progress(-1.0);
+                    ui.set_update_status(msg.into());
                 }
             });
         });

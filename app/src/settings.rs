@@ -177,7 +177,7 @@ pub struct Settings {
     pub discord: String,
     /// A server address other than the bundled one.
     pub server: Option<String>,
-    /// In-app updates stay off until 2.0 GA; `updateUrl` overrides the latest.json endpoint.
+    /// Automatic update checks (on by default); `updateUrl` overrides the latest.json endpoint.
     pub updates: bool,
     pub update_url: Option<String>,
     /// The Settings category opened last.
@@ -206,7 +206,7 @@ impl Default for Settings {
             close_to_tray: "1".into(),
             discord: "on".into(),
             server: None,
-            updates: false,
+            updates: true,
             update_url: None,
             settings_section: 0,
         }

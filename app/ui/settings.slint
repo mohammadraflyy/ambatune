@@ -989,7 +989,7 @@ export component SettingsPage inherits Rectangle {
                         }
                         Setting {
                             query: root.q;
-                            words: L.updates-section + " " + L.updates-check;
+                            words: L.updates-section + " " + L.updates-check + " " + L.updates-auto;
                             HorizontalLayout {
                                 spacing: 12px;
                                 min-height: 44px;
@@ -1013,13 +1013,22 @@ export component SettingsPage inherits Rectangle {
                                     TextBtn {
                                         height: 36px;
                                         text: L.updates-check;
-                                        enabled: root.p.updates-enabled;
-                                        opacity: self.enabled ? 1 : 0.4;
                                         clicked => { root.check-updates(); }
                                     }
                                 }
                             }
-                            Hint { text: root.p.updates-enabled ? root.p.update-status : L.updates-disabled; }
+                            Row {
+                                label: L.updates-auto;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Switch {
+                                        checked: root.p.updates-enabled;
+                                        label: L.updates-auto;
+                                        toggled(on) => { root.pref("updates", on ? "on" : "off"); }
+                                    }
+                                }
+                            }
+                            if root.p.update-status != "": Hint { text: root.p.update-status; }
                         }
                     }
 

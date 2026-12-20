@@ -113,7 +113,7 @@ impl Biquad {
 
 /// Mid/side width: side scaled by `1 + amount`.
 pub fn widen(buf: &mut [f32], amount: f32) {
-    for f in buf.chunks_exact_mut(2) {
+    for f in buf.as_chunks_mut::<2>().0 {
         let mid = (f[0] + f[1]) * 0.5;
         let side = (f[0] - f[1]) * 0.5 * (1.0 + amount);
         f[0] = mid + side;
@@ -135,7 +135,7 @@ impl Crossfeed {
 
     pub fn run(&mut self, buf: &mut [f32]) {
         let direct = 1.0 / (1.0 + CROSS);
-        for f in buf.chunks_exact_mut(2) {
+        for f in buf.as_chunks_mut::<2>().0 {
             let (l, r) = (f[0], f[1]);
             let to_r = self.lp.run(0, l) * CROSS;
             let to_l = self.lp.run(1, r) * CROSS;
@@ -174,7 +174,7 @@ impl Compressor {
         if self.ratio == 1.0 {
             return;
         }
-        for f in buf.chunks_exact_mut(2) {
+        for f in buf.as_chunks_mut::<2>().0 {
             let peak = f[0].abs().max(f[1].abs()).max(1e-6);
             let db = 20.0 * peak.log10();
             let c = if db > self.env_db { self.attack } else { self.release };
@@ -213,7 +213,7 @@ impl Limiter {
     }
 
     pub fn run(&mut self, buf: &mut [f32]) {
-        for f in buf.chunks_exact_mut(2) {
+        for f in buf.as_chunks_mut::<2>().0 {
             let out = self.delay[self.pos];
             self.delay[self.pos] = [f[0], f[1]];
             self.peaks[self.pos] = f[0].abs().max(f[1].abs());
@@ -279,13 +279,13 @@ impl Fx {
         if !s.active() {
             return;
         }
-        for f in buf.chunks_exact_mut(2) {
-            for ch in 0..2 {
-                let mut v = self.bass.run(ch, f[ch]);
+        for f in buf.as_chunks_mut::<2>().0 {
+            for (ch, x) in f.iter_mut().enumerate() {
+                let mut v = self.bass.run(ch, *x);
                 for band in &mut self.eq {
                     v = band.run(ch, v);
                 }
-                f[ch] = v;
+                *x = v;
             }
         }
         widen(buf, s.spatial);
@@ -322,7 +322,7 @@ mod tests {
     fn gain_db(mut f: Biquad, hz: f64) -> f64 {
         let input = sine(hz, 0.25, 1.0);
         let mut out = input.clone();
-        for fr in out.chunks_exact_mut(2) {
+        for fr in out.as_chunks_mut::<2>().0 {
             fr[0] = f.run(0, fr[0]);
             fr[1] = f.run(1, fr[1]);
         }

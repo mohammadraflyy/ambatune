@@ -1,8 +1,8 @@
-; Minimal per-user installer for the v2 spike. It installs over a Tauri v0.x install:
-; same folder ($LOCALAPPDATA\Ambatune), same Uninstall and manufacturer keys, same
-; MainBinaryName (ambatune.exe), and it understands the switches the Tauri updater passes:
-; /P (passive), /UPDATE, /R (restart the app when done), /ARGS ... (ignored here).
-; Build: makensis /DVERSION=0.5.0-spike.1 /DSRC=<staging dir> /DOUT=<setup.exe> spike.nsi
+; Per-user installer for Ambatune 2. It installs over a Tauri v0.x install: same folder
+; ($LOCALAPPDATA\Ambatune), same Uninstall and manufacturer keys, same MainBinaryName (ambatune.exe)
+; and sidecar names, and it understands the switches the v0.x Tauri updater and v2's own updater
+; pass: /P (passive), /UPDATE, /R (start the app when done), /ARGS ... (ignored here).
+; Build: makensis /DVERSION=2.0.0 /DSRC=<staging dir> /DOUT=<setup.exe> installer.nsi
 
 Unicode true
 !include "FileFunc.nsh"
@@ -24,6 +24,14 @@ Name "${PRODUCTNAME}"
 OutFile "${OUT}"
 InstallDir "$LOCALAPPDATA\${PRODUCTNAME}"
 RequestExecutionLevel user
+Icon "${SRC}\icon.ico"
+UninstallIcon "${SRC}\icon.ico"
+VIProductVersion "${VIVERSION}"
+VIAddVersionKey "ProductName" "${PRODUCTNAME}"
+VIAddVersionKey "ProductVersion" "${VERSION}"
+VIAddVersionKey "FileVersion" "${VERSION}"
+VIAddVersionKey "CompanyName" "${MANUFACTURER}"
+VIAddVersionKey "FileDescription" "${PRODUCTNAME} installer"
 SetCompressor /SOLID lzma
 ShowInstDetails nevershow
 

@@ -26,26 +26,46 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         shell: pwsh
         run: |
-          $version = (Get-Content client/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $version = ([regex]'(?m)^version = "([^"]+)"').Match((Get-Content app/Cargo.toml -Raw)).Groups[1].Value
           if ("v$version" -ne $env:GITHUB_REF_NAME) { throw "tag $env:GITHUB_REF_NAME does not match version $version; run scripts/bump-version.ps1" }
 
-      - name: Build the server and fetch yt-dlp and deno
+      # The audio crate builds libopus from source with CMake; NSIS packs the installer.
+      - name: Check CMake and NSIS
+        shell: pwsh
+        run: |
+          cmake --version
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue) -and -not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) {
+            choco install nsis --no-progress -y
+          }
+
+      - name: Build the server and the app
+        run: cargo build --release -p server -p app
+
+      - name: Fetch the pinned yt-dlp and deno
         shell: pwsh
         run: ./scripts/prepare-bundle.ps1
 
-      - uses: tauri-apps/tauri-action@v1
+      - name: Build and sign the installer, write latest.json
+        shell: pwsh
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: ./scripts/build-installer.ps1 -Notes "See the release notes on GitHub."
+
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $v = $env:GITHUB_REF_NAME.TrimStart('v')
+          $dir = 'target/installer'
+          gh release create $env:GITHUB_REF_NAME --title "Ambatune $env:GITHUB_REF_NAME" --generate-notes `
+            "$dir/Ambatune_${v}_x64-setup.exe" "$dir/Ambatune_${v}_x64-setup.exe.sig" "$dir/latest.json"
+
+      - name: Keep the build of a manual run
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        uses: actions/upload-artifact@v4
         with:
-          projectPath: client
-          tauriScript: npx --yes @tauri-apps/cli@2.13.1
-          args: --config ${{ github.workspace }}/client/tauri.release.json
-          tagName: v__VERSION__
-          releaseName: Ambatune v__VERSION__
-          releaseDraft: false
-          prerelease: false
-          generateReleaseNotes: true
-          uploadUpdaterJson: true
-          updaterJsonPreferNsis: true
+          name: installer
+          path: target/installer/*.*

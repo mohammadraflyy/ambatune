@@ -8,6 +8,7 @@ mod i18n;
 mod images;
 mod library;
 mod lyrics;
+mod migrate;
 mod player;
 mod prefs;
 mod settings;
@@ -130,6 +131,8 @@ fn fill(template: &str, vars: &[(&str, &str)]) -> String {
 enum Toast {
     None,
     OpenPlaylist(i64),
+    /// Update banner: stays until dismissed and opens the update dialog.
+    Update,
 }
 
 struct LyricsState {
@@ -917,14 +920,19 @@ impl App {
         let id = self.toast_id;
         let label = match action {
             Toast::None => String::new(),
-            Toast::OpenPlaylist(_) => i18n::strings(self.text.lang).view.to_string(),
+            Toast::OpenPlaylist(_) => self.s.view.to_string(),
+            Toast::Update => self.s.update_now.to_string(),
         };
+        let sticky = matches!(action, Toast::Update);
         self.toasts.push((id, text, error, label, action));
         while self.toasts.len() > 3 {
             self.toasts.remove(0);
         }
         self.render_toasts();
         pop_in(&self.ui(), AppWindow::set_toast_pop);
+        if sticky {
+            return;
+        }
         Timer::single_shot(Duration::from_secs(6), move || {
             if let Some(app) = APP.with(|a| a.borrow().clone()) {
                 let mut a = app.borrow_mut();
@@ -2072,7 +2080,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let dir = data_dir();
     std::fs::create_dir_all(&dir).ok();
     let settings_path = dir.join("settings.json");
-    let settings = Settings::load(&settings_path);
+    // First launch after the update from v0.4: carry its settings over (best effort).
+    let settings = migrate::first_launch(&settings_path).unwrap_or_else(|| Settings::load(&settings_path));
 
     let ui = AppWindow::new()?;
     let tray = Tray::new()?;
@@ -2247,6 +2256,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if panel >= 0 {
             a.set_panel(panel);
         }
+    });
+
+    // Update checks: 10 s after launch, then every 6 hours (updater.js in v0.4).
+    let update_timer = Timer::default();
+    Timer::single_shot(Duration::from_secs(10), || {
+        soon(|a| {
+            if a.updates_enabled() {
+                a.check_updates(true);
+            }
+        })
+    });
+    update_timer.start(TimerMode::Repeated, Duration::from_secs(6 * 3600), || {
+        soon(|a| {
+            if a.updates_enabled() {
+                a.check_updates(true);
+            }
+        })
     });
 
     // Engine events, second-launch requests and media keys, drained on the UI thread.
@@ -2717,8 +2743,10 @@ fn wire(ui: &AppWindow, tray: &Tray) {
         let mut a = app.borrow_mut();
         let action = a.toasts.iter().position(|t| t.0 == id).map(|i| a.toasts.remove(i).4);
         a.render_toasts();
-        if let Some(Toast::OpenPlaylist(pid)) = action {
-            a.open_playlist(pid);
+        match action {
+            Some(Toast::OpenPlaylist(pid)) => a.open_playlist(pid),
+            Some(Toast::Update) => a.open_update(),
+            _ => {}
         }
     });
     ui.on_confirm_done(|ok| soon(move |a| a.confirmed(ok)));
@@ -2737,7 +2765,8 @@ fn wire(ui: &AppWindow, tray: &Tray) {
     ui.on_move_home(|f, t| soon(move |a| a.move_home(f as usize, t as usize)));
     ui.on_unhide(|i| soon(move |a| a.unhide(i as usize)));
     ui.on_pick_bg_image(on(|a| a.pick_bg_image()));
-    ui.on_check_updates(on(|a| a.check_updates()));
+    ui.on_check_updates(on(|a| a.check_updates(false)));
+    ui.on_update_install(on(|a| a.install_update()));
     ui.on_install_update(on(|a| a.install_update()));
     ui.on_feedback(on(|a| a.feedback()));
     ui.on_open_stats(on(|a| {

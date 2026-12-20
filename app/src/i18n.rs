@@ -344,6 +344,11 @@ strings! {
     mini_enter: "Mini player", "Pemutar mini";
     mini_exit: "Back to full window", "Kembali ke jendela penuh";
     updates_check: "Check for updates", "Periksa pembaruan";
+    updates_auto: "Check for updates automatically", "Periksa pembaruan otomatis";
+    update_now: "Update now", "Perbarui sekarang";
+    later: "Later", "Nanti";
+    update_title: "Update to Ambatune {version}", "Perbarui ke Ambatune {version}";
+    no_notes: "No release notes.", "Tidak ada catatan rilis.";
     updates_checking: "Checking…", "Memeriksa…";
     updates_latest: "You have the latest version.", "Kamu sudah memakai versi terbaru.";
     updates_available: "Ambatune {version} is available", "Ambatune {version} tersedia";
@@ -352,7 +357,6 @@ strings! {
     updates_installing: "Installing, Ambatune will restart…", "Memasang, Ambatune akan dimulai ulang…";
     updates_failed: "Update failed: {msg}", "Pembaruan gagal: {msg}";
     updates_check_failed: "Could not check for updates: {msg}", "Gagal memeriksa pembaruan: {msg}";
-    updates_disabled: "Update checks are off in this preview build.", "Pemeriksaan pembaruan dimatikan di build pratinjau ini.";
     updates_bad_signature: "The update's signature did not match, so it was not installed.", "Tanda tangan pembaruan tidak cocok, jadi tidak dipasang.";
     bg_image_error: "Couldn't use that image: {msg}", "Gambar itu tidak bisa dipakai: {msg}";
 }

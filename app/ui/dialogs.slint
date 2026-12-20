@@ -119,6 +119,67 @@ export component EditDialog inherits DialogFrame {
     }
 }
 
+// Update available: release notes, download progress, Later / Download & update (updater.js in v0.4).
+export component UpdateDialog inherits DialogFrame {
+    in property <string> title;
+    in property <string> notes;
+    in property <float> progress: -1;
+    in property <string> status;
+    in property <bool> busy;
+    callback install();
+    card-w: 480px;
+    Text {
+        text: root.title;
+        font-size: 22px;
+        font-weight: 700;
+        color: Theme.text;
+        wrap: word-wrap;
+    }
+    Rectangle {
+        height: min(240px, notes-t.preferred-height + 8px);
+        Flickable {
+            notes-t := Text {
+                width: parent.width;
+                text: root.notes == "" ? L.no-notes : root.notes;
+                color: Theme.muted;
+                wrap: word-wrap;
+            }
+        }
+    }
+    if root.progress >= 0: Rectangle {
+        height: 6px;
+        border-radius: 3px;
+        background: Theme.track;
+        Rectangle {
+            x: 0;
+            width: parent.width * clamp(root.progress, 0, 1);
+            border-radius: 3px;
+            background: Theme.accent;
+        }
+    }
+    if root.status != "": Text {
+        text: root.status;
+        color: Theme.text;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        alignment: end;
+        spacing: 8px;
+        padding-top: 8px;
+        TextBtn {
+            text: L.later;
+            enabled: !root.busy;
+            clicked => { root.dismiss(); }
+        }
+        TextBtn {
+            primary: true;
+            text: L.updates-install;
+            enabled: !root.busy;
+            clicked => { root.install(); }
+        }
+    }
+}
+
 export component RenameDialog inherits DialogFrame {
     in property <string> title;
     in-out property <string> name;

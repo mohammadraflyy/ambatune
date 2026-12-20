@@ -10,7 +10,7 @@ import { ListPage, TrackRow, ListHead } from "list.slint";
 import { SearchGrid } from "pages.slint";
 import { SettingsPage, Prefs, HomeSec, HiddenRow } from "settings.slint";
 import { StatsPage, StatCard, Bar, StatRow } from "stats.slint";
-import { DialogFrame, EditDialog, RenameDialog, ImportDialog } from "dialogs.slint";
+import { DialogFrame, EditDialog, RenameDialog, ImportDialog, UpdateDialog } from "dialogs.slint";
 import { LyricsView, LyricLine } from "lyrics.slint";
 import { PlayerBar, SidePanel, NowPlaying, QItem } from "player.slint";
 
@@ -216,6 +216,12 @@ export component AppWindow inherits Window {
     in property <string> import-unmatched;
     in property <string> import-unmatched-title;
     in property <string> import-note;
+    in property <string> update-title;
+    in property <string> update-notes;
+    in property <float> update-progress: -1;
+    in property <string> update-status;
+    in property <bool> update-busy;
+    callback update-install();
 
     callback drag();
     callback minimize();
@@ -321,6 +327,9 @@ export component AppWindow inherits Window {
     }
     public function show-import() {
         import-dlg.show();
+    }
+    public function show-update() {
+        update-dlg.show();
     }
     public function close-dialogs() {
         edit-dlg.close();
@@ -1114,6 +1123,26 @@ export component AppWindow inherits Window {
                 import-dlg.close();
                 keys.focus();
                 root.dialog-closed();
+            }
+        }
+    }
+    update-dlg := PopupWindow {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        close-policy: no-auto-close;
+        UpdateDialog {
+            pop: root.pop;
+            title: root.update-title;
+            notes: root.update-notes;
+            progress: root.update-progress;
+            status: root.update-status;
+            busy: root.update-busy;
+            install => { root.update-install(); }
+            dismiss => {
+                update-dlg.close();
+                keys.focus();
             }
         }
     }

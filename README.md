@@ -1,6 +1,6 @@
 # Ambatune
 
-A desktop music player for Windows that plays audio from YouTube. It is a Tauri app (`client/`) with a small local server (`server/`) that uses [yt-dlp](https://github.com/yt-dlp/yt-dlp) to search and stream.
+A desktop music player for Windows that plays audio from YouTube. Version 2 is a native Rust app (`app/`, UI in [Slint](https://slint.dev)) with its own audio engine (`audio/`) and a small local server (`server/`) that uses [yt-dlp](https://github.com/yt-dlp/yt-dlp) to search and stream. The 0.x Tauri app stays in `client/` as the rollback build.
 
 Ambatune is a personal hobby project. Streaming from YouTube this way is against YouTube's Terms of Service; use it for personal listening only, at your own risk. It is not affiliated with YouTube or Google.
 
@@ -8,37 +8,51 @@ Ambatune is a personal hobby project. Streaming from YouTube this way is against
 
 Get `Ambatune_<version>_x64-setup.exe` from the [latest release](https://github.com/mohammadraflyy/ambatune/releases/latest) and run it. It installs for the current user only, so no admin rights are needed. The installer includes the server, yt-dlp and Deno (the JavaScript runtime yt-dlp needs for YouTube).
 
+Coming from 0.x: the update installs over the old app in the same folder. Your library (playlists, likes, downloads, history) stays where it is, and on the first start version 2 copies your 0.x settings (theme, accent, language, playback, sound and layout choices, the queue) into `settings.json` next to the library.
+
 ## Updates
 
-Ambatune checks for a new version 10 seconds after launch and every 6 hours, and shows a banner when one is out. You can also check from Settings, under Updates. Updates are signed and installed in place, then the app restarts. The bundled yt-dlp updates itself when the server starts.
+Ambatune checks for a new version 10 seconds after launch and every 6 hours, and shows a banner when one is out. You can also check from Settings, under Updates, where automatic checks can be turned off. Updates are signed and installed in place, then the app restarts. The bundled yt-dlp updates itself when the server starts.
 
 ## Development
 
-Requirements: Rust (stable), Node.js 22+, and yt-dlp on `PATH`.
+Requirements: Rust (stable), CMake (the audio engine builds libopus), Node.js 22+ (for signing), and yt-dlp on `PATH`.
 
 ```sh
 cargo run --release -p server   # serves http://127.0.0.1:7878, keeps ambatune.db in the current folder
-cargo run -p client             # the app; it uses the running server instead of starting its own
+cargo run -p app                # the app; it uses the running server instead of starting its own
 ```
 
-Without a bundled server, the server uses `yt-dlp` from `PATH` and `node` as the JavaScript runtime. It reads `AMBATUNE_DATA_DIR`, `AMBATUNE_YTDLP`, `AMBATUNE_JS_RUNTIME` and `AMBATUNE_PORT` when they are set.
+Without a bundled server, the server uses `yt-dlp` from `PATH` and `node` as the JavaScript runtime. It reads `AMBATUNE_DATA_DIR`, `AMBATUNE_YTDLP`, `AMBATUNE_JS_RUNTIME` and `AMBATUNE_PORT` when they are set. The app reads `AMBATUNE_DATA_DIR` too (for `settings.json`), and `AMBATUNE_RENDERER` (`software` by default).
 
-To build the installer locally (the private key is in `~/.tauri/ambatune.key`):
+To build the installer locally (the private key is in `~/.tauri/ambatune.key`; NSIS's `makensis` must be installed):
 
 ```powershell
-./scripts/prepare-bundle.ps1    # builds the server, downloads yt-dlp and deno with SHA256 checks
+cargo build --release -p server -p app
+./scripts/prepare-bundle.ps1    # also fetches yt-dlp and deno with SHA256 checks
+./scripts/build-installer.ps1   # target/installer: setup exe, .sig and latest.json
+```
+
+### Legacy 0.x client
+
+The Tauri client is kept for rollback. To build its installer:
+
+```powershell
+./scripts/prepare-bundle.ps1
 $env:TAURI_SIGNING_PRIVATE_KEY = Get-Content ~/.tauri/ambatune.key -Raw
 $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = Get-Content ~/.tauri/ambatune.password -Raw
 cd client; npx @tauri-apps/cli@2.13.1 build --config tauri.release.json
 ```
 
+Installing a 0.x build over version 2 rolls back; the library is unchanged between them.
+
 ## Releasing
 
 ```powershell
-./scripts/bump-version.ps1 0.2.0
-git commit -am "chore: release v0.2.0"
-git tag v0.2.0
-git push origin master v0.2.0
+./scripts/bump-version.ps1 2.0.1
+git commit -am "chore: release v2.0.1"
+git tag v2.0.1
+git push origin master v2.0.1
 ```
 
-The `Release` workflow builds the installer, signs it, and publishes a GitHub release with `latest.json`, which installed apps use to find the update.
+The `Release` workflow builds the server and the app, packs and signs the installer, and publishes a GitHub release with `latest.json`, which installed apps (0.x and 2.x) use to find the update.

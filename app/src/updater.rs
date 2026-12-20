@@ -1,5 +1,6 @@
 //! In-app updates: the Tauri updater's latest.json, its minisign signature (same key as v0.4), and the
-//! NSIS installer run in passive mode. Off until 2.0 GA (Settings::updates); the endpoint is configurable.
+//! NSIS installer run in passive mode. Settings::updates turns the automatic checks off; the endpoint
+//! is configurable (Settings::update_url).
 
 use std::path::PathBuf;
 
@@ -62,18 +63,32 @@ pub fn verify(data: &[u8], signature_b64: &str) -> Result<(), String> {
     key.verify(data, &sig, false).map_err(|e| e.to_string())
 }
 
-/// Downloads and verifies the installer, then returns its path; the caller runs it and quits.
-pub fn download(client: &reqwest::blocking::Client, update: &Update) -> Result<PathBuf, String> {
-    let bytes = client.get(&update.url).send().and_then(|r| r.error_for_status()).and_then(|r| r.bytes()).map_err(|e| e.to_string())?;
+/// Downloads and verifies the installer, reporting (bytes so far, total), then returns its path;
+/// the caller stops the server, runs it and quits.
+pub fn download(client: &reqwest::blocking::Client, update: &Update, progress: impl Fn(u64, Option<u64>)) -> Result<PathBuf, String> {
+    use std::io::Read;
+    let mut res = client.get(&update.url).send().and_then(|r| r.error_for_status()).map_err(|e| e.to_string())?;
+    let total = res.content_length();
+    let mut bytes = Vec::with_capacity(total.unwrap_or(0) as usize);
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = res.read(&mut buf).map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        bytes.extend_from_slice(&buf[..n]);
+        progress(bytes.len() as u64, total);
+    }
     verify(&bytes, &update.signature)?;
     let path = std::env::temp_dir().join(format!("Ambatune_{}_setup.exe", update.version));
     std::fs::write(&path, &bytes).map_err(|e| e.to_string())?;
     Ok(path)
 }
 
-/// Passive install (progress only, no questions), as tauri.conf.json's installMode "passive".
+/// Passive install (progress only, no questions) as tauri.conf.json's installMode "passive"; /R starts
+/// the new version when it's done.
 pub fn run_installer(path: &PathBuf) -> Result<(), String> {
-    std::process::Command::new(path).arg("/P").spawn().map(drop).map_err(|e| e.to_string())
+    std::process::Command::new(path).args(["/P", "/R"]).spawn().map(drop).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
