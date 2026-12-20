@@ -61,7 +61,6 @@ strings! {
     try_again: "Try again", "Coba lagi";
     expand_library: "Expand Your Library", "Luaskan Koleksi Kamu";
     collapse_library: "Collapse Your Library", "Ciutkan Koleksi Kamu";
-    coming_soon: "Coming in a later update", "Hadir di pembaruan berikutnya";
     show_all: "Show all", "Tampilkan semua";
     nothing_played: "Nothing played yet. Search for a song and it will show up here.", "Belum ada yang diputar. Cari lagu, nanti muncul di sini.";
     daily_mixes: "Your daily mixes", "Mix harian kamu";
@@ -70,12 +69,10 @@ strings! {
     mixes_empty: "Your mixes appear after you play a few songs.", "Mix kamu muncul setelah kamu memutar beberapa lagu.";
     playlists_empty: "No recommended playlists right now. Try again later.", "Belum ada playlist rekomendasi. Coba lagi nanti.";
     home_error: "Couldn't load Home", "Beranda gagal dimuat";
-    starting_server: "Starting Ambatune's server", "Menyalakan server Ambatune";
     play: "Play", "Putar";
     pause: "Pause", "Jeda";
     col_title: "Title", "Judul";
     col_channel: "Channel", "Channel";
-    col_duration: "Duration", "Durasi";
     loading: "Loading", "Memuat";
     list_error: "Couldn't load these songs", "Lagu gagal dimuat";
     search_failed: "Search failed", "Pencarian gagal";
@@ -115,7 +112,6 @@ strings! {
     unmute: "Unmute", "Bunyikan";
     lyrics: "Lyrics", "Lirik";
     queue: "Queue", "Antrean";
-    mini_player: "Mini player", "Pemutar mini";
     close_panel: "Close panel", "Tutup panel";
     now_playing: "Now playing", "Sedang diputar";
     next_up: "Next up", "Berikutnya";
@@ -126,7 +122,6 @@ strings! {
     empty_recent: "Songs you play will show up here.", "Lagu yang kamu putar akan muncul di sini.";
     remove_from_queue: "Remove from the queue", "Hapus dari antrean";
     lyrics_no_track: "Play a song to see its lyrics here.", "Putar lagu untuk melihat liriknya di sini.";
-    loading_lyrics: "Loading lyrics", "Memuat lirik";
     lyrics_error: "Couldn't load lyrics", "Lirik gagal dimuat";
     lyrics_unsynced: "These lyrics aren't synced yet.", "Lirik ini belum tersinkron.";
     lyrics_none: "Lyrics aren't available for this song.", "Lirik lagu ini belum tersedia.";
@@ -148,8 +143,211 @@ strings! {
     custom_color_hint: "A hex color such as #1ed760, then Enter", "Warna hex seperti #1ed760, lalu Enter";
     accent_adjusted: "This color is hard to see on some backgrounds, so lighter and darker versions are used where needed.", "Warna ini sulit terlihat di beberapa latar, jadi versi lebih terang dan lebih gelap dipakai bila perlu.";
     language: "Language", "Bahasa";
-    more_settings: "Playback, sound, layout and the other settings from v0.4 arrive in a later update.", "Pemutaran, suara, tata letak, dan pengaturan lain dari v0.4 hadir di pembaruan berikutnya.";
-    side_panel: "Side panel", "Panel samping";
+    reset_all: "Reset all settings", "Atur ulang semua";
+    reset_section: "Reset this section", "Atur ulang bagian ini";
+    settings_search: "Search settings", "Cari pengaturan";
+    reset_title: "Reset settings?", "Atur ulang pengaturan?";
+    reset: "Reset", "Atur ulang";
+    reset_section_confirm: "Put every setting in {section} back to its default?", "Kembalikan semua pengaturan di {section} ke bawaan?";
+    reset_all_confirm: "Put every setting back to its default? Your playlists, likes and downloads stay.", "Kembalikan semua pengaturan ke bawaan? Playlist, lagu yang disukai, dan unduhan tetap ada.";
+    reset_done: "Settings reset", "Pengaturan diatur ulang";
+    background: "Background", "Latar belakang";
+    bg_none: "None", "Tidak ada";
+    bg_solid: "Solid color", "Warna polos";
+    bg_gradient: "Gradient", "Gradasi";
+    bg_image: "Image", "Gambar";
+    bg_cover: "Current song's cover", "Sampul lagu yang diputar";
+    bg_color1: "Color", "Warna";
+    bg_color2: "Second color", "Warna kedua";
+    bg_angle: "Gradient angle", "Sudut gradasi";
+    bg_image_file: "Image", "Gambar";
+    choose_image: "Choose image", "Pilih gambar";
+    bg_blur: "Blur", "Blur";
+    bg_dim: "Dim background", "Gelapkan latar";
+    panel_opacity: "Panel opacity", "Kepekatan panel";
+    contrast_clamped: "Panels stay a bit more solid than chosen so text remains readable.", "Panel dibuat sedikit lebih pekat dari pilihanmu agar teks tetap terbaca.";
+    corner_radius: "Corners", "Sudut";
+    radius_sharp: "Sharp", "Tajam";
+    radius_normal: "Normal", "Normal";
+    radius_round: "Round", "Bulat";
+    text_size: "Text and interface size", "Ukuran teks dan tampilan";
+    font: "Font", "Font";
+    font_system: "System font", "Font sistem";
+    density: "Density", "Kerapatan";
+    density_compact: "Compact", "Rapat";
+    density_comfortable: "Comfortable", "Nyaman";
+    density_spacious: "Spacious", "Lega";
+    animations: "Animations", "Animasi";
+    motion_system: "Follow Windows", "Ikuti Windows";
+    motion_on: "Always on", "Selalu nyala";
+    motion_off: "Off", "Mati";
+    motion_hint: "Windows has animations turned off; choose Always on for smooth lyrics.", "Animasi Windows sedang mati; pilih Selalu nyala agar lirik bergulir mulus.";
+    layout_section: "Layout", "Tata letak";
+    sidebar_side: "Your Library side", "Posisi Koleksi Kamu";
+    side_left: "Left", "Kiri";
+    side_right: "Right", "Kanan";
+    sidebar_width: "Your Library width", "Lebar Koleksi Kamu";
+    bar_style: "Player bar", "Bilah pemutar";
+    bar_standard: "Standard", "Standar";
+    bar_compact: "Compact", "Ringkas";
+    right_panel: "Side panel on start", "Panel samping saat dibuka";
+    panel_closed: "Closed", "Tertutup";
+    home_sections: "Home sections", "Bagian Beranda";
+    move_up: "Move {name} up", "Pindahkan {name} ke atas";
+    move_down: "Move {name} down", "Pindahkan {name} ke bawah";
+    card_size: "Card size", "Ukuran kartu";
+    size_small: "Small", "Kecil";
+    size_medium: "Medium", "Sedang";
+    size_large: "Large", "Besar";
+    show_quality: "Show audio quality under the song title", "Tampilkan kualitas audio di bawah judul lagu";
+    show_lyrics_button: "Show the lyrics button", "Tampilkan tombol lirik";
+    playback: "Playback", "Pemutaran";
+    audio_quality: "Audio quality", "Kualitas audio";
+    quality_high: "High (Opus, about 140 kbps)", "Tinggi (Opus, sekitar 140 kbps)";
+    quality_saver: "Data saver (about 70 kbps)", "Hemat data (sekitar 70 kbps)";
+    crossfade: "Crossfade", "Crossfade";
+    crossfade_hint: "Overlap the end of a song with the start of the next.", "Sambungkan akhir lagu dengan awal lagu berikutnya.";
+    autoplay: "Autoplay", "Putar otomatis";
+    autoplay_hint: "When the queue runs out, keep playing songs similar to the last one.", "Saat antrean habis, lanjut putar lagu yang mirip dengan lagu terakhir.";
+    resume: "Resume where I left off", "Lanjutkan dari terakhir diputar";
+    resume_hint: "Reopen with the same queue, paused at the same spot.", "Buka lagi dengan antrean yang sama, dijeda di posisi terakhir.";
+    sound_enhancer: "Sound Enhancer", "Penyempurna Suara";
+    fx_preset: "Preset", "Preset";
+    fx_off: "Off", "Mati";
+    fx_clarity: "Clarity", "Jernih";
+    fx_preset_bass: "Bass", "Bass";
+    fx_vocal: "Vocal", "Vokal";
+    fx_preset_spatial: "Spatial", "Spasial";
+    fx_night: "Night (quiet, even volume)", "Malam (pelan, volume rata)";
+    fx_custom: "Custom", "Kustom";
+    fx_spatial: "Spatial (wider stereo)", "Spasial (stereo lebih lebar)";
+    fx_spatial_amount: "Spatial amount", "Kekuatan spasial";
+    fx_bass: "Bass boost", "Penguat bass";
+    fx_bass_amount: "Bass boost amount", "Kekuatan bass";
+    fx_normalize: "Normalize volume", "Ratakan volume";
+    fx_crossfeed: "Headphone crossfeed", "Crossfeed headphone";
+    fx_hint: "Changes apply right away. With everything off, songs play untouched.", "Perubahan langsung berlaku. Kalau semua mati, lagu diputar apa adanya.";
+    fx_band: "Equalizer {band}", "Equalizer {band}";
+    fx_state_on: "Sound Enhancer: on", "Penyempurna Suara: nyala";
+    fx_state_off: "Sound Enhancer: off", "Penyempurna Suara: mati";
+    library_section: "Library and downloads", "Koleksi dan unduhan";
+    auto_download: "Download Liked Songs automatically", "Unduh Lagu yang Disukai otomatis";
+    hidden_title: "Hidden songs and channels", "Lagu dan channel tersembunyi";
+    hidden_empty: "Nothing hidden. Use Hide this song in a song menu to keep it out of autoplay.", "Belum ada yang disembunyikan. Pakai Sembunyikan lagu ini di menu lagu agar tidak masuk putar otomatis.";
+    unhide: "Unhide", "Tampilkan lagi";
+    hidden_channel_label: "Channel: {label}", "Channel: {label}";
+    window_section: "Window", "Jendela";
+    close_to_tray: "Close button keeps Ambatune running in the tray", "Tombol tutup tetap menjalankan Ambatune di tray";
+    close_to_tray_hint: "Music keeps playing after you close the window; quit from the tray icon.", "Musik tetap diputar setelah jendela ditutup; keluar lewat ikon tray.";
+    discord_show: "Show what you're listening to", "Tampilkan lagu yang sedang kamu dengar";
+    discord_status: "Discord: {state}", "Discord: {state}";
+    discord_connected: "connected", "terhubung";
+    discord_waiting: "waiting for a song", "menunggu lagu";
+    discord_off: "Discord: off", "Discord: mati";
+    language_section: "Language and region", "Bahasa dan wilayah";
+    updates_section: "Updates", "Pembaruan";
+    about: "About", "Tentang";
+    server_address: "Server address", "Alamat server";
+    server_hint: "The Ambatune server on this computer. It must be a localhost or 127.0.0.1 address, for example http://127.0.0.1:7878.", "Server Ambatune di komputer ini. Harus alamat localhost atau 127.0.0.1, misalnya http://127.0.0.1:7878.";
+    server_error: "Enter a local address such as http://127.0.0.1:7878.", "Masukkan alamat lokal, misalnya http://127.0.0.1:7878.";
+    about_version: "Ambatune {version}", "Ambatune {version}";
+    send_feedback: "Send feedback or report a bug", "Kirim masukan atau laporkan bug";
+    hide_song: "Hide this song", "Sembunyikan lagu ini";
+    hide_channel: "Don't play from {channel}", "Jangan putar dari {channel}";
+    download: "Download", "Unduh";
+    remove_download: "Remove download", "Hapus unduhan";
+    hidden_song: "Hidden: {label}", "Disembunyikan: {label}";
+    hidden_channel: "Won't play from {label}", "Tidak akan memutar dari {label}";
+    hide_error: "Couldn't update hidden songs: {msg}", "Lagu tersembunyi gagal diperbarui: {msg}";
+    download_queued: "Downloading {title}", "Mengunduh {title}";
+    download_removed: "Removed the download of {title}", "Unduhan {title} dihapus";
+    download_error: "Couldn't update the download: {msg}", "Unduhan gagal diperbarui: {msg}";
+    dl_queued: "Waiting to download", "Menunggu diunduh";
+    dl_downloading: "Downloading", "Mengunduh";
+    dl_done: "Downloaded", "Sudah diunduh";
+    dl_error: "Download failed", "Gagal diunduh";
+    dl_status: "Status", "Status";
+    downloads_size: "{size} on this computer", "{size} di komputer ini";
+    rename: "Rename", "Ganti nama";
+    edit_details: "Edit details", "Edit detail";
+    export_playlist: "Export playlist", "Ekspor playlist";
+    copy_as_text: "Copy as text", "Salin sebagai teks";
+    delete: "Delete", "Hapus";
+    delete_title: "Delete playlist?", "Hapus playlist?";
+    delete_text: "\"{name}\" and its {songs} will be removed from your library.", "\"{name}\" beserta {songs} di dalamnya akan dihapus dari koleksimu.";
+    deleted: "Deleted {name}", "{name} dihapus";
+    delete_error: "Couldn't delete the playlist: {msg}", "Playlist gagal dihapus: {msg}";
+    rename_error: "Couldn't rename the playlist: {msg}", "Nama playlist gagal diganti: {msg}";
+    new_name_for: "New name for {name}", "Nama baru untuk {name}";
+    playlist_options: "Options for {name}", "Opsi untuk {name}";
+    choose_cover: "Choose image", "Pilih gambar";
+    remove_cover: "Remove image", "Hapus gambar";
+    description: "Description (optional)", "Deskripsi (opsional)";
+    save: "Save", "Simpan";
+    cover_invalid: "Use a PNG, JPEG or WebP image up to 2 MB.", "Pakai gambar PNG, JPEG, atau WebP maksimal 2 MB.";
+    copied: "Copied", "Disalin";
+    reorder_error: "Couldn't move the song: {msg}", "Lagu gagal dipindahkan: {msg}";
+    import_playlist: "Import playlist", "Impor playlist";
+    import_playlist_file: "Import playlist file", "Impor file playlist";
+    playlist_file_invalid: "This file isn't an Ambatune playlist export.", "File ini bukan ekspor playlist Ambatune.";
+    import_failed: "Import failed: {msg}", "Impor gagal: {msg}";
+    import_from_link: "From a link", "Dari link";
+    import_from_text: "From text or file", "Dari teks atau file";
+    playlist_link: "YouTube playlist link", "Link playlist YouTube";
+    import_link_hint: "Spotify, Apple Music, Deezer, YouTube or YouTube Music playlist links work. The playlist has to be public.", "Bisa pakai link playlist Spotify, Apple Music, Deezer, YouTube, atau YouTube Music. Playlist-nya harus publik.";
+    import_lines_label: "Songs, one per line", "Lagu, satu per baris";
+    import_lines_placeholder: "Tulus - Hati-Hati di Jalan", "Tulus - Hati-Hati di Jalan";
+    import_choose_file: "Choose CSV or TXT file", "Pilih file CSV atau TXT";
+    import_name_label: "Playlist name (optional)", "Nama playlist (opsional)";
+    import_btn: "Import", "Impor";
+    import_detected: "{service} playlist", "Playlist {service}";
+    import_unknown_link: "This link isn't from a supported service.", "Link ini bukan dari layanan yang didukung.";
+    import_reading: "Reading the playlist…", "Membaca playlist…";
+    import_matching: "Matching songs… {done} / {total}", "Mencocokkan lagu… {done} / {total}";
+    import_done: "Added {matched} of {total} songs to {name}.", "{matched} dari {total} lagu ditambahkan ke {name}.";
+    import_truncated: "Only the first {n} songs could be read from this link. A CSV export gets the full list.", "Hanya {n} lagu pertama yang bisa dibaca dari link ini. Pakai ekspor CSV untuk daftar lengkapnya.";
+    copy_list: "Copy list", "Salin daftar";
+    import_need_link: "Paste a playlist link first.", "Tempel link playlist dulu.";
+    import_need_text: "Add some songs or choose a file first.", "Tambahkan lagu atau pilih file dulu.";
+    import_use_text: "Paste the songs as text or use a CSV export instead.", "Tempel lagunya sebagai teks atau pakai ekspor CSV.";
+    import_failed_generic: "The import stopped without a reason.", "Impor berhenti tanpa alasan.";
+    range_day: "Today", "Hari ini";
+    range_week: "This week", "Minggu ini";
+    range_month: "This month", "Bulan ini";
+    range_year: "This year", "Tahun ini";
+    range_all: "All time", "Sepanjang waktu";
+    listened_for: "You listened for {time}", "Kamu mendengarkan selama {time}";
+    songs_played: "Songs played", "Lagu diputar";
+    different_songs: "Different songs", "Lagu berbeda";
+    artists: "Artists", "Artis";
+    current_streak: "Current streak", "Beruntun saat ini";
+    longest_streak: "Longest streak", "Beruntun terlama";
+    stats_error: "Couldn't load your stats", "Statistik gagal dimuat";
+    stats_empty: "Nothing to show yet. Listen to a few songs and your stats will appear here.", "Belum ada data. Dengarkan beberapa lagu, nanti statistikmu muncul di sini.";
+    by_day_title: "Listening time per day", "Waktu dengar per hari";
+    by_month_title: "Listening time per month", "Waktu dengar per bulan";
+    by_hour_title: "When you listen", "Kapan kamu mendengarkan";
+    top_tracks: "Top songs", "Lagu teratas";
+    top_artists: "Top artists", "Artis teratas";
+    sleep_timer: "Sleep timer", "Timer tidur";
+    sleep_minutes: "{n} minutes", "{n} menit";
+    sleep_end_of_track: "End of this song", "Akhir lagu ini";
+    sleep_off: "Turn off timer", "Matikan timer";
+    sleep_on_label: "Sleep timer: {left}", "Timer tidur: {left}";
+    mini_enter: "Mini player", "Pemutar mini";
+    mini_exit: "Back to full window", "Kembali ke jendela penuh";
+    updates_check: "Check for updates", "Periksa pembaruan";
+    updates_checking: "Checking…", "Memeriksa…";
+    updates_latest: "You have the latest version.", "Kamu sudah memakai versi terbaru.";
+    updates_available: "Ambatune {version} is available", "Ambatune {version} tersedia";
+    updates_install: "Download & update", "Unduh & perbarui";
+    updates_downloading: "Downloading…", "Mengunduh…";
+    updates_installing: "Installing, Ambatune will restart…", "Memasang, Ambatune akan dimulai ulang…";
+    updates_failed: "Update failed: {msg}", "Pembaruan gagal: {msg}";
+    updates_check_failed: "Could not check for updates: {msg}", "Gagal memeriksa pembaruan: {msg}";
+    updates_disabled: "Update checks are off in this preview build.", "Pemeriksaan pembaruan dimatikan di build pratinjau ini.";
+    updates_bad_signature: "The update's signature did not match, so it was not installed.", "Tanda tangan pembaruan tidak cocok, jadi tidak dipasang.";
+    bg_image_error: "Couldn't use that image: {msg}", "Gambar itu tidak bisa dipakai: {msg}";
 }
 
 /// Strings built in Rust (toasts, list meta, queue headings): `{name}` templates, plurals as functions.
@@ -327,8 +525,39 @@ impl Text {
     pub fn server_replied(&self, status: u16) -> String {
         self.pick(&format!("The server replied {status}."), &format!("Server membalas {status}."))
     }
-    pub fn coming_soon(&self) -> String {
-        self.pick("Coming in a later update", "Hadir di pembaruan berikutnya")
+    pub fn playlist_file_imported(&self, name: &str, n: usize) -> String {
+        match self.lang {
+            Lang::En => format!("Imported {name} with {}", self.songs(n)),
+            Lang::Id => format!("{name} diimpor dengan {n} lagu"),
+        }
+    }
+    pub fn import_unmatched(&self, n: usize) -> String {
+        match self.lang {
+            Lang::En if n == 1 => "Couldn't find 1 song".into(),
+            Lang::En => format!("Couldn't find {n} songs"),
+            Lang::Id => format!("{n} lagu tidak ditemukan"),
+        }
+    }
+    pub fn minutes_total(&self, n: u64) -> String {
+        match self.lang {
+            Lang::En if n == 1 => "1 minute in total".into(),
+            Lang::En => format!("{n} minutes in total"),
+            Lang::Id => format!("Total {n} menit"),
+        }
+    }
+    pub fn days(&self, n: u32) -> String {
+        match self.lang {
+            Lang::En if n == 1 => "1 day".into(),
+            Lang::En => format!("{n} days"),
+            Lang::Id => format!("{n} hari"),
+        }
+    }
+    pub fn plays(&self, n: u32) -> String {
+        match self.lang {
+            Lang::En if n == 1 => "1 play".into(),
+            Lang::En => format!("{n} plays"),
+            Lang::Id => format!("{n} kali diputar"),
+        }
     }
 }
 

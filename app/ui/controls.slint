@@ -1,0 +1,234 @@
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { Icon, Pressable, ThinSlider } from "widgets.slint";
+
+// .select: a field showing the current option; the list opens in a popup under it.
+export component Select inherits Pressable {
+    in property <[string]> options;
+    in property <int> current;
+    callback picked(int);
+    property <length> item-h: 36px;
+    width: max(140px, label-t.preferred-width + 52px);
+    height: 40px;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: self.hovered ? Theme.border-hover : Theme.border;
+    background: Theme.raise;
+    accessible-role: combobox;
+    accessible-value: options[current];
+    clicked => { popup.show(); }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 8px;
+        label-t := Text {
+            text: root.options[root.current];
+            color: Theme.text;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 12px;
+                height: 12px;
+                transform-rotation: 90deg;
+                Icon {
+                    icon: Icons.forward;
+                    size: 12px;
+                    color: Theme.muted;
+                }
+            }
+        }
+    }
+    popup := PopupWindow {
+        x: 0;
+        y: root.height + 4px;
+        width: root.width;
+        height: root.options.length * root.item-h + 8px;
+        Rectangle {
+            border-radius: 6px;
+            background: Theme.float;
+            drop-shadow-blur: 24px;
+            drop-shadow-offset-y: 12px;
+            drop-shadow-color: Theme.shadow;
+            VerticalLayout {
+                padding: 4px;
+                for o[i] in root.options: Pressable {
+                    height: root.item-h;
+                    border-radius: 2px;
+                    label: o;
+                    background: self.hovered ? Theme.float-hover : transparent;
+                    clicked => {
+                        root.picked(i);
+                        popup.close();
+                    }
+                    Text {
+                        x: 10px;
+                        width: parent.width - 20px;
+                        text: o;
+                        color: i == root.current ? Theme.accent : Theme.text;
+                        font-weight: i == root.current ? 700 : 400;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// .switch: 44x24 track, white knob, accent when on.
+export component Switch inherits Pressable {
+    in property <bool> checked;
+    callback toggled(bool);
+    width: 44px;
+    height: 24px;
+    border-radius: 12px;
+    accessible-role: switch;
+    accessible-checked: checked;
+    background: checked ? (self.hovered ? Theme.accent-hover : Theme.accent) : (self.hovered ? Theme.border.mix(Theme.text, 0.85) : Theme.border);
+    clicked => { root.toggled(!root.checked); }
+    Rectangle {
+        x: root.checked ? 23px : 3px;
+        y: 3px;
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: #ffffff;
+        animate x { duration: Theme.fast; }
+    }
+}
+
+// .range-row: label, slider, live value.
+export component RangeRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <float> minimum;
+    in property <float> maximum: 100;
+    in property <float> value;
+    in property <float> step: 1;
+    in property <string> unit;
+    in property <bool> live: true;
+    callback changed(float);
+    property <float> shown: value;
+    spacing: 12px;
+    min-height: 40px;
+    Text {
+        text: root.label;
+        font-weight: 600;
+        color: Theme.text;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+    }
+    VerticalLayout {
+        alignment: center;
+        width: 220px;
+        ThinSlider {
+            maximum: root.maximum - root.minimum;
+            value: root.value - root.minimum;
+            step: root.step;
+            label: root.label;
+            changed(v) => {
+                root.shown = root.minimum + round(v / root.step) * root.step;
+                if root.live {
+                    root.changed(root.shown);
+                }
+            }
+            released(v) => {
+                root.shown = root.minimum + round(v / root.step) * root.step;
+                root.changed(root.shown);
+            }
+        }
+    }
+    Text {
+        width: 56px;
+        text: round(root.value) + root.unit;
+        color: Theme.muted;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+}
+
+// Hex colour field with a swatch; Enter applies.
+export component ColorField inherits HorizontalLayout {
+    in property <string> hex;
+    in property <color> swatch;
+    in property <string> label;
+    callback apply(string);
+    spacing: 8px;
+    Rectangle {
+        width: 32px;
+        height: 32px;
+        y: 4px;
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: Theme.border;
+        background: root.swatch;
+    }
+    Rectangle {
+        width: 110px;
+        height: 40px;
+        border-radius: 4px;
+        border-width: 1px;
+        border-color: input.has-focus ? Theme.strong : Theme.border;
+        background: Theme.raise;
+        input := TextInput {
+            x: 10px;
+            width: parent.width - 20px;
+            text: root.hex;
+            color: Theme.text;
+            single-line: true;
+            vertical-alignment: center;
+            accessible-label: root.label;
+            accepted => { root.apply(self.text); }
+        }
+    }
+}
+
+// Single-line text field with a visible label above it.
+export component Field inherits VerticalLayout {
+    in property <string> label;
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> multiline;
+    callback accepted(string);
+    public function focus-field() {
+        input.focus();
+    }
+    spacing: 8px;
+    if root.label != "": Text {
+        text: root.label;
+        font-weight: 700;
+        color: Theme.text;
+    }
+    Rectangle {
+        height: root.multiline ? 120px : 40px;
+        border-radius: 4px;
+        border-width: 1px;
+        border-color: input.has-focus ? Theme.strong : Theme.border;
+        background: Theme.raise;
+        clip: true;
+        if input.text == "": Text {
+            x: 12px;
+            y: root.multiline ? 10px : 0;
+            height: root.multiline ? 20px : parent.height;
+            width: parent.width - 24px;
+            text: root.placeholder;
+            color: Theme.muted;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        input := TextInput {
+            x: 12px;
+            y: root.multiline ? 10px : 0;
+            width: parent.width - 24px;
+            height: root.multiline ? parent.height - 20px : parent.height;
+            text <=> root.text;
+            color: Theme.text;
+            single-line: !root.multiline;
+            wrap: root.multiline ? TextWrap.word-wrap : TextWrap.no-wrap;
+            vertical-alignment: root.multiline ? TextVerticalAlignment.top : TextVerticalAlignment.center;
+            accessible-label: root.label != "" ? root.label : root.placeholder;
+            accepted => { root.accepted(self.text); }
+        }
+    }
+}

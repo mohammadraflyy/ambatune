@@ -7,11 +7,14 @@ import { TitleBar } from "titlebar.slint";
 import { Sidebar, PlRow } from "sidebar.slint";
 import { HomeView, CardData, TileData } from "home.slint";
 import { ListPage, TrackRow, ListHead } from "list.slint";
-import { SearchGrid, SettingsPage } from "pages.slint";
+import { SearchGrid } from "pages.slint";
+import { SettingsPage, Prefs, HomeSec, HiddenRow } from "settings.slint";
+import { StatsPage, StatCard, Bar, StatRow } from "stats.slint";
+import { DialogFrame, EditDialog, RenameDialog, ImportDialog } from "dialogs.slint";
 import { LyricsView, LyricLine } from "lyrics.slint";
 import { PlayerBar, SidePanel, NowPlaying, QItem } from "player.slint";
 
-export { Theme, ThemeMode, Icons, IconData, L, Strings, Cover, PlRow, CardData, TileData, TrackRow, ListHead, LyricLine, NowPlaying, QItem }
+export { Theme, ThemeMode, Icons, IconData, L, Strings, Cover, PlRow, CardData, TileData, TrackRow, ListHead, LyricLine, NowPlaying, QItem, Prefs, HomeSec, HiddenRow, StatCard, Bar, StatRow }
 
 export struct MenuEntry {
     kind: int, // 0 item, 1 separator, 2 submenu
@@ -112,6 +115,7 @@ export component AppWindow inherits Window {
     in property <[CardData]> daily;
     in property <[CardData]> mixes;
     in property <[CardData]> recommended;
+    in property <[int]> home-order: [0, 1, 2, 3];
     // List and search
     in property <ListHead> head;
     in property <[TrackRow]> rows;
@@ -131,10 +135,6 @@ export component AppWindow inherits Window {
     in property <string> lyric-error;
     in property <color> lyric-tint: #2d4a3a;
     // Settings
-    in property <string> accent-name;
-    in property <string> custom-hex;
-    in property <bool> accent-adjusted;
-    in property <int> lang;
     // Player and side panel
     in property <NowPlaying> now;
     in property <bool> has-track;
@@ -153,6 +153,58 @@ export component AppWindow inherits Window {
     in property <string> confirm-title;
     in property <string> confirm-text;
     in property <string> confirm-ok;
+    in property <bool> confirm-danger;
+    // Settings
+    in property <Prefs> prefs;
+    in property <[HomeSec]> home-sections;
+    in property <[HiddenRow]> hidden-rows;
+    in-out property <string> settings-query;
+    in-out property <bool> creating;
+    in property <bool> side-right;
+    // Stats
+    in property <int> stats-range: 1;
+    in property <bool> stats-loading;
+    in property <string> stats-error;
+    in property <bool> stats-empty;
+    in property <string> stats-headline;
+    in property <string> stats-sub;
+    in property <[StatCard]> stats-cards;
+    in property <string> stats-day-title;
+    in property <[Bar]> stats-days;
+    in property <[Bar]> stats-hours;
+    in property <[StatRow]> stats-tracks;
+    in property <[StatRow]> stats-artists;
+    // Player extras
+    in property <bool> fx-on;
+    in property <string> sleep-label;
+    in property <bool> mini-mode;
+    // Background layer
+    in property <int> bg-type;
+    in property <image> bg-image;
+    in property <float> bg-angle;
+    in property <float> bg-dim;
+    // Dialogs
+    in property <Cover> edit-cover;
+    in-out property <string> edit-name;
+    in-out property <string> edit-desc;
+    in property <string> edit-error;
+    in property <bool> edit-busy;
+    in property <string> rename-title;
+    in-out property <string> rename-name;
+    in-out property <int> import-tab;
+    in-out property <string> import-url;
+    in-out property <string> import-lines;
+    in-out property <string> import-name;
+    in property <string> import-detected;
+    in property <string> import-file;
+    in property <string> import-error;
+    in property <bool> import-running;
+    in property <bool> import-finished;
+    in property <string> import-status;
+    in property <float> import-progress: -1;
+    in property <string> import-unmatched;
+    in property <string> import-unmatched-title;
+    in property <string> import-note;
 
     callback drag();
     callback minimize();
@@ -190,10 +242,6 @@ export component AppWindow inherits Window {
     callback lyric-seek(int);
     callback lyric-wheel(length);
     callback lyric-target(length, length, length);
-    callback set-theme(int);
-    callback set-accent(string);
-    callback set-custom(string);
-    callback set-lang(int);
     callback play-pause();
     callback next();
     callback prev();
@@ -219,6 +267,54 @@ export component AppWindow inherits Window {
     callback toast-action(int);
     callback toast-dismiss(int);
     callback confirm-done(bool);
+    callback pref(string, string);
+    callback reset-section(string);
+    callback reset-all();
+    callback move-home(int, int);
+    callback unhide(int);
+    callback pick-bg-image();
+    callback check-updates();
+    callback install-update();
+    callback feedback();
+    callback open-stats();
+    callback stats-range-pick(int);
+    callback stats-retry();
+    callback stats-play(int);
+    callback stats-artist(int);
+    callback playlist-menu(int, length, length);
+    callback new-menu(length, length);
+    callback resize-sidebar(length);
+    callback reorder(int, int);
+    callback queue-reorder(int, int);
+    callback fx();
+    callback sleep(length, length);
+    callback edit-choose-cover();
+    callback edit-remove-cover();
+    callback edit-save(string, string);
+    callback rename-save(string);
+    callback import-url-edited(string);
+    callback import-choose-file();
+    callback import-start();
+    callback import-cancel();
+    callback import-copy();
+    callback dialog-closed();
+    public function start-create() {
+        creating = true;
+    }
+    public function show-edit() {
+        edit-dlg.show();
+    }
+    public function show-rename() {
+        rename-dlg.show();
+    }
+    public function show-import() {
+        import-dlg.show();
+    }
+    public function close-dialogs() {
+        edit-dlg.close();
+        rename-dlg.close();
+        import-dlg.close();
+    }
 
     public function open-menu(x: length, y: length) {
         menu-sub-open = false;
@@ -248,12 +344,12 @@ export component AppWindow inherits Window {
     title: "Ambatune";
     icon: @image-url("../icons/icon.png");
     no-frame: true;
-    min-width: 800px;
-    min-height: 560px;
+    min-width: root.mini-mode ? 300px : 800px;
+    min-height: root.mini-mode ? 130px : 560px;
     preferred-width: 1280px;
     preferred-height: 800px;
-    background: Theme.bg;
-    default-font-family: "Inter Variable";
+    background: Theme.has-backdrop ? #000000 : Theme.bg;
+    default-font-family: Theme.font-family;
     default-font-size: 14px;
     accessible-role: none;
     init => {
@@ -261,6 +357,17 @@ export component AppWindow inherits Window {
         keys.focus();
     }
 
+    // .backdrop: one layer behind everything; panels turn semi-opaque over it.
+    if Theme.has-backdrop: Rectangle {
+        background: root.bg-type == 2 ? @linear-gradient(root.bg-angle * 1deg, Theme.bg-c1 0%, Theme.bg-c2 100%) : root.bg-type == 1 ? Theme.bg-c1 : #000000;
+        if root.bg-type >= 3: Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.bg-image;
+            image-fit: ImageFit.cover;
+        }
+        Rectangle { background: Theme.bg.with-alpha(root.bg-dim); }
+    }
     keys := FocusScope {
         // Global shortcuts (shortcuts.js); text fields and focused controls get the keys first.
         key-pressed(e) => {
@@ -326,7 +433,7 @@ export component AppWindow inherits Window {
                 root.set-panel(root.panel == 0 ? -1 : 0);
                 return accept;
             }
-            if e.text == Key.Escape && root.view == 4 {
+            if e.text == Key.Escape && (root.view == 4 || root.view == 5) {
                 root.back();
                 return accept;
             }
@@ -339,6 +446,8 @@ export component AppWindow inherits Window {
             width: root.width;
             height: root.height;
             titlebar := TitleBar {
+                visible: !root.mini-mode;
+                height: root.mini-mode ? 0 : Theme.bar;
                 can-back: root.can-back;
                 can-forward: root.can-forward;
                 on-home: root.view == 0;
@@ -366,13 +475,15 @@ export component AppWindow inherits Window {
                 }
             }
             HorizontalLayout {
+                visible: !root.mini-mode;
                 padding-left: 8px;
                 padding-right: 8px;
                 padding-bottom: 8px;
                 spacing: 8px;
-                Sidebar {
+                if !root.side-right: Sidebar {
                     width: root.rail || root.width < 900px ? Theme.rail : Theme.side;
                     rail: root.rail || root.width < 900px;
+                    creating <=> root.creating;
                     playlists: root.playlists;
                     liked: root.liked;
                     playlists-loading: root.playlists-loading;
@@ -391,6 +502,28 @@ export component AppWindow inherits Window {
                     open-playlist(id) => { root.open-playlist(id); }
                     play-playlist(id) => { root.play-playlist(id); }
                     retry => { root.retry-playlists(); }
+                    stats-current: root.view == 5;
+                    side-right: root.side-right;
+                    playlist-menu(id, x, y) => { root.playlist-menu(id, x, y); }
+                    new-menu(x, y) => { root.new-menu(x, y); }
+                    open-stats => { root.open-stats(); }
+                    resize-by(d) => { root.resize-sidebar(d); }
+                }
+                if root.side-right && root.panel >= 0 && root.width >= 900px: SidePanel {
+                    width: root.width < 1100px ? 280px : Theme.queue-w;
+                    tab: root.panel;
+                    queue-items: root.queue-items;
+                    recent-items: root.recent-items;
+                    playing-id: root.playing-id;
+                    is-playing: root.is-playing;
+                    set-tab(t) => { root.set-panel(t); }
+                    close => { root.set-panel(-1); }
+                    queue-play(p) => { root.queue-play(p); }
+                    queue-remove(p) => { root.queue-remove(p); }
+                    queue-menu(p, x, y) => { root.queue-menu(p, x, y); }
+                    recent-play(i) => { root.recent-play(i); }
+                    recent-menu(i, x, y) => { root.recent-menu(i, x, y); }
+                    queue-reorder(p, d) => { root.queue-reorder(p, d); }
                 }
                 Rectangle {
                     horizontal-stretch: 1;
@@ -402,6 +535,7 @@ export component AppWindow inherits Window {
                         daily: root.daily;
                         mixes: root.mixes;
                         playlists: root.recommended;
+                        order: root.home-order;
                         playing-id: root.playing-id;
                         context-key: root.context-key;
                         is-playing: root.is-playing;
@@ -425,6 +559,7 @@ export component AppWindow inherits Window {
                         open-channel(i) => { root.open-channel(i); }
                         row-menu(i, x, y) => { root.row-menu(i, x, y); }
                         row-art(i) => { root.row-art(i); }
+                        reorder(a, b) => { root.reorder(a, b); }
                         play-all => { root.play-all(); }
                         save-yt => { root.save-yt(); }
                         search-kind(k) => { root.search-kind(k); }
@@ -457,17 +592,40 @@ export component AppWindow inherits Window {
                         target(c, v, t) => { root.lyric-target(c, v, t); }
                     }
                     if root.view == 4: SettingsPage {
-                        accent: root.accent-name;
-                        custom-hex: root.custom-hex;
-                        accent-adjusted: root.accent-adjusted;
-                        lang: root.lang;
-                        set-theme(i) => { root.set-theme(i); }
-                        set-accent(a) => { root.set-accent(a); }
-                        set-custom(h) => { root.set-custom(h); keys.focus(); }
-                        set-lang(i) => { root.set-lang(i); }
+                        p: root.prefs;
+                        home-sections: root.home-sections;
+                        hidden: root.hidden-rows;
+                        query <=> root.settings-query;
+                        pref(k, v) => { root.pref(k, v); }
+                        reset-section(n) => { root.reset-section(n); }
+                        reset-all => { root.reset-all(); }
+                        move-home(a, b) => { root.move-home(a, b); }
+                        unhide(i) => { root.unhide(i); }
+                        pick-bg-image => { root.pick-bg-image(); }
+                        check-updates => { root.check-updates(); }
+                        install-update => { root.install-update(); }
+                        feedback => { root.feedback(); }
+                    }
+                    if root.view == 5: StatsPage {
+                        range: root.stats-range;
+                        loading: root.stats-loading;
+                        error: root.stats-error;
+                        empty: root.stats-empty;
+                        headline: root.stats-headline;
+                        sub: root.stats-sub;
+                        cards: root.stats-cards;
+                        day-title: root.stats-day-title;
+                        days: root.stats-days;
+                        hours: root.stats-hours;
+                        top-tracks: root.stats-tracks;
+                        top-artists: root.stats-artists;
+                        pick-range(r) => { root.stats-range-pick(r); }
+                        retry => { root.stats-retry(); }
+                        play-top(i) => { root.stats-play(i); }
+                        open-artist(i) => { root.stats-artist(i); }
                     }
                 }
-                if root.panel >= 0 && root.width >= 900px: SidePanel {
+                if !root.side-right && root.panel >= 0 && root.width >= 900px: SidePanel {
                     width: root.width < 1100px ? 280px : Theme.queue-w;
                     tab: root.panel;
                     queue-items: root.queue-items;
@@ -481,13 +639,51 @@ export component AppWindow inherits Window {
                     queue-menu(p, x, y) => { root.queue-menu(p, x, y); }
                     recent-play(i) => { root.recent-play(i); }
                     recent-menu(i, x, y) => { root.recent-menu(i, x, y); }
+                    queue-reorder(p, d) => { root.queue-reorder(p, d); }
+                }
+                if root.side-right: Sidebar {
+                    width: root.rail || root.width < 900px ? Theme.rail : Theme.side;
+                    rail: root.rail || root.width < 900px;
+                    creating <=> root.creating;
+                    playlists: root.playlists;
+                    liked: root.liked;
+                    playlists-loading: root.playlists-loading;
+                    playlists-error: root.playlists-error;
+                    recent-current: root.recent-current;
+                    downloads-current: root.downloads-current;
+                    settings-current: root.view == 4;
+                    context-key: root.context-key;
+                    is-playing: root.is-playing;
+                    toggle-rail => { root.toggle-rail(); }
+                    create(name) => { root.create-playlist(name); keys.focus(); }
+                    open-recent => { root.open-recent(); }
+                    open-downloads => { root.open-downloads(); }
+                    open-settings => { root.open-settings(); }
+                    open-liked => { root.open-liked(); }
+                    open-playlist(id) => { root.open-playlist(id); }
+                    play-playlist(id) => { root.play-playlist(id); }
+                    retry => { root.retry-playlists(); }
+                    stats-current: root.view == 5;
+                    side-right: root.side-right;
+                    playlist-menu(id, x, y) => { root.playlist-menu(id, x, y); }
+                    new-menu(x, y) => { root.new-menu(x, y); }
+                    open-stats => { root.open-stats(); }
+                    resize-by(d) => { root.resize-sidebar(d); }
                 }
             }
             HorizontalLayout {
-                padding-left: 8px;
-                padding-right: 8px;
-                padding-bottom: 8px;
+                padding-left: root.mini-mode ? 0 : 8px;
+                padding-right: root.mini-mode ? 0 : 8px;
+                padding-bottom: root.mini-mode ? 0 : 8px;
+                vertical-stretch: root.mini-mode ? 1 : 0;
                 PlayerBar {
+                    mini: root.mini-mode;
+                    fx-on: root.fx-on;
+                    sleep-label: root.sleep-label;
+                    fx => { root.fx(); }
+                    sleep(x, y) => { root.sleep(x, y); }
+                    toggle-mini => { root.mini(); }
+                    drag => { root.drag(); }
                     now: root.now;
                     has-track: root.has-track;
                     is-playing: root.is-playing;
@@ -514,7 +710,6 @@ export component AppWindow inherits Window {
                     lyrics => { root.toggle-lyrics(); }
                     queue => { root.set-panel(root.panel == 0 ? -1 : 0); }
                     recent => { root.set-panel(root.panel == 1 ? -1 : 1); }
-                    mini => { root.mini(); }
                 }
             }
         }
@@ -540,6 +735,7 @@ export component AppWindow inherits Window {
         queue-menu(p, x, y) => { root.queue-menu(p, x, y); }
         recent-play(i) => { root.recent-play(i); }
         recent-menu(i, x, y) => { root.recent-menu(i, x, y); }
+        queue-reorder(p, d) => { root.queue-reorder(p, d); }
     }
 
     // Recent searches under the search pill while it has focus and is empty.
@@ -770,6 +966,77 @@ export component AppWindow inherits Window {
         }
     }
 
+    edit-dlg := PopupWindow {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        close-policy: no-auto-close;
+        EditDialog {
+            cover: root.edit-cover;
+            name <=> root.edit-name;
+            desc <=> root.edit-desc;
+            error: root.edit-error;
+            busy: root.edit-busy;
+            choose-cover => { root.edit-choose-cover(); }
+            remove-cover => { root.edit-remove-cover(); }
+            save(n, d) => { root.edit-save(n, d); }
+            dismiss => {
+                edit-dlg.close();
+                keys.focus();
+                root.dialog-closed();
+            }
+        }
+    }
+    rename-dlg := PopupWindow {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        close-policy: no-auto-close;
+        RenameDialog {
+            title: root.rename-title;
+            name <=> root.rename-name;
+            save(n) => { root.rename-save(n); }
+            dismiss => {
+                rename-dlg.close();
+                keys.focus();
+            }
+        }
+    }
+    import-dlg := PopupWindow {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        close-policy: no-auto-close;
+        ImportDialog {
+            tab <=> root.import-tab;
+            url <=> root.import-url;
+            lines <=> root.import-lines;
+            name <=> root.import-name;
+            detected: root.import-detected;
+            file-name: root.import-file;
+            error: root.import-error;
+            running: root.import-running;
+            finished: root.import-finished;
+            status: root.import-status;
+            progress: root.import-progress;
+            unmatched: root.import-unmatched;
+            unmatched-title: root.import-unmatched-title;
+            note: root.import-note;
+            url-edited(u) => { root.import-url-edited(u); }
+            choose-file => { root.import-choose-file(); }
+            start => { root.import-start(); }
+            cancel-job => { root.import-cancel(); }
+            copy-unmatched => { root.import-copy(); }
+            dismiss => {
+                import-dlg.close();
+                keys.focus();
+                root.dialog-closed();
+            }
+        }
+    }
     confirm := PopupWindow {
         x: 0;
         y: 0;
@@ -814,7 +1081,8 @@ export component AppWindow inherits Window {
                         }
                     }
                     TextBtn {
-                        primary: true;
+                        primary: !root.confirm-danger;
+                        danger: root.confirm-danger;
                         text: root.confirm-ok;
                         clicked => {
                             confirm.close();

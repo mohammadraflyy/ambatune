@@ -11,6 +11,10 @@ export struct TrackRow {
     channel: string,
     duration: string,
     art: image,
+    // Downloads: 0 none, 1 queued or downloading, 2 done, 3 error.
+    dl: int,
+    // Optional extra column (download status, listening time).
+    extra: string,
 }
 
 export struct ListHead {
@@ -28,6 +32,8 @@ export struct ListHead {
     search-kind: int,
     yt: bool,
     key: string,
+    extra-head: string,
+    reorderable: bool,
 }
 
 component SearchChips inherits HorizontalLayout {
@@ -243,6 +249,14 @@ component Header inherits VerticalLayout {
                     font-size: 13px;
                     color: Theme.muted;
                 }
+                if root.head.extra-head != "": Text {
+                    width: 140px;
+                    text: root.head.extra-head;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                    font-size: 13px;
+                    color: Theme.muted;
+                }
                 Rectangle {
                     width: 132px;
                     Icon {
@@ -271,9 +285,13 @@ component Row inherits Rectangle {
     in property <bool> selected;
     in property <bool> narrow;
     in property <length> ch-w;
+    in property <bool> reorderable;
+    in property <bool> has-extra;
     callback play();
     callback toggle();
     callback select();
+    // Drag to reorder (playlists): moved by `rows` positions, or Alt+Up/Down.
+    callback reorder(int);
     callback channel();
     callback menu(length, length);
     // Thumbnails load as rows scroll into view: ListView only instantiates visible rows.
@@ -285,13 +303,19 @@ component Row inherits Rectangle {
     }
     height: Theme.row-h;
     property <bool> hot: ta.has-hover || fs.has-focus || more.hovered || play-btn.hovered || ch-btn.hovered;
+    property <length> drag-dy: ta.pressed && root.reorderable ? ta.mouse-y - ta.pressed-y : 0;
+    property <int> drag-rows: round(drag-dy / root.height);
     ta := TouchArea {
+        mouse-cursor: root.reorderable ? MouseCursor.grab : MouseCursor.default;
         clicked => {
             root.select();
             fs.focus();
         }
         double-clicked => { root.play(); }
         pointer-event(e) => {
+            if e.kind == PointerEventKind.up && e.button == PointerEventButton.left && root.drag-rows != 0 {
+                root.reorder(root.drag-rows);
+            }
             if e.kind == PointerEventKind.up && e.button == PointerEventButton.right {
                 root.select();
                 root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
@@ -308,6 +332,10 @@ component Row inherits Rectangle {
                 root.play();
                 return accept;
             }
+            if root.reorderable && e.modifiers.alt && (e.text == Key.UpArrow || e.text == Key.DownArrow) {
+                root.reorder(e.text == Key.UpArrow ? -1 : 1);
+                return accept;
+            }
             if e.text == Key.Menu || (e.modifiers.shift && e.text == Key.F10) {
                 root.menu(more.absolute-position.x, more.absolute-position.y + more.height);
                 return accept;
@@ -315,8 +343,15 @@ component Row inherits Rectangle {
             reject
         }
     }
+    // Drop marker where the dragged row will land.
+    if root.drag-rows != 0: Rectangle {
+        y: root.drag-rows > 0 ? (root.drag-rows + 1) * root.height - 1px : root.drag-rows * root.height - 1px;
+        height: 2px;
+        background: Theme.accent;
+    }
     Rectangle {
         border-radius: 4px;
+        opacity: root.drag-rows != 0 ? 0.4 : 1;
         background: root.selected || fs.has-focus ? Theme.selected : root.hot ? Theme.hover : transparent;
         border-width: fs.has-focus && root.kb ? 2px : 0;
         border-color: Theme.accent;
@@ -383,11 +418,25 @@ component Row inherits Rectangle {
             }
             VerticalLayout {
                 alignment: center;
-                Text {
-                    text: root.track.title;
-                    font-size: 15px;
-                    color: root.current ? Theme.accent : Theme.text;
-                    overflow: elide;
+                HorizontalLayout {
+                    spacing: 6px;
+                    Text {
+                        text: root.track.title;
+                        font-size: 15px;
+                        color: root.current ? Theme.accent : Theme.text;
+                        overflow: elide;
+                    }
+                    if root.track.dl > 0: VerticalLayout {
+                        alignment: center;
+                        Icon {
+                            icon: Icons.download;
+                            size: 14px;
+                            color: root.track.dl == 2 ? Theme.accent : root.track.dl == 3 ? Theme.danger-text : Theme.muted;
+                            accessible-role: image;
+                            accessible-label: root.track.dl == 2 ? L.s.dl-done : root.track.dl == 3 ? L.s.dl-error : L.s.dl-downloading;
+                        }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
                 }
                 if root.narrow: Text {
                     text: root.track.channel;
@@ -419,6 +468,13 @@ component Row inherits Rectangle {
                     background: Theme.text;
                 }
             }
+        }
+        if root.has-extra: Text {
+            width: 140px;
+            text: root.track.extra;
+            color: Theme.muted;
+            horizontal-alignment: right;
+            vertical-alignment: center;
         }
         HorizontalLayout {
             width: 132px;
@@ -462,6 +518,7 @@ export component ListPage inherits Rectangle {
     callback open-channel(int);
     callback row-menu(int, length, length);
     callback row-art(int);
+    callback reorder(int, int);
     callback play-all();
     callback save-yt();
     callback search-kind(int);
@@ -472,7 +529,7 @@ export component ListPage inherits Rectangle {
     property <bool> narrow: window-width < 900;
     // .tracks th.ch is 30% of the table.
     property <length> ch-w: (root.width - 2 * Theme.view-pad) * 0.3;
-    background: Theme.panel;
+    background: Theme.surface;
     border-radius: Theme.radius;
     clip: true;
     list := ListView {
@@ -498,6 +555,9 @@ export component ListPage inherits Rectangle {
                     index: i - 1;
                     narrow: root.narrow;
                     ch-w: root.ch-w;
+                    reorderable: root.head.reorderable;
+                    has-extra: root.head.extra-head != "";
+                    reorder(d) => { root.reorder(i - 1, i - 1 + d); }
                     current: root.playing-id == row.id && row.id != "";
                     playing-now: root.is-playing && root.playing-id == row.id;
                     selected: root.selected == i - 1;

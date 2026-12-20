@@ -13,34 +13,100 @@ export struct NowPlaying {
     liked: bool,
 }
 
-export component PlayerBar inherits Rectangle {
+// Pieces of the player bar, shared by the normal bar and the mini player.
+component NowBlock inherits HorizontalLayout {
     in property <NowPlaying> now;
+    in property <bool> has-track;
+    in property <length> art: 56px;
+    callback toggle-like();
+    callback open-channel();
+    spacing: 14px;
+    padding-left: 4px;
+    if !root.has-track: Text {
+        text: L.s.pick-song;
+        color: Theme.muted;
+        font-size: 13px;
+        vertical-alignment: center;
+    }
+    if root.has-track: VerticalLayout {
+        alignment: center;
+        Rectangle {
+            width: root.art;
+            height: root.art;
+            border-radius: 4px;
+            clip: true;
+            background: Theme.raise-2;
+            Image {
+                width: root.art;
+                height: root.art;
+                source: root.now.art;
+                image-fit: ImageFit.cover;
+            }
+        }
+    }
+    if root.has-track: VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 1;
+        Text {
+            text: root.now.title;
+            font-weight: 500;
+            color: Theme.text;
+            overflow: elide;
+        }
+        if root.now.quality != "" && Theme.show-quality: Text {
+            text: root.now.quality;
+            font-size: 11px;
+            letter-spacing: 0.22px;
+            color: Theme.muted;
+        }
+        ch := Pressable {
+            height: 18px;
+            label: root.now.channel;
+            tab-stop: false;
+            clicked => { root.open-channel(); }
+            cht := Text {
+                x: 0;
+                width: parent.width;
+                text: root.now.channel;
+                font-size: 12px;
+                color: ch.hovered ? Theme.text : Theme.muted;
+                overflow: elide;
+            }
+            if ch.hovered: Rectangle {
+                x: 0;
+                y: parent.height - 2px;
+                width: min(parent.width, cht.preferred-width);
+                height: 1px;
+                background: Theme.text;
+            }
+        }
+    }
+    if root.has-track: VerticalLayout {
+        alignment: center;
+        Ctl {
+            icon: root.now.liked ? Icons.heart-filled : Icons.heart;
+            label: root.now.liked ? L.s.unlike : L.s.like;
+            on: root.now.liked;
+            clicked => { root.toggle-like(); }
+        }
+    }
+}
+
+component Controls inherits VerticalLayout {
     in property <bool> has-track;
     in property <bool> is-playing;
     in property <bool> loading;
     in property <float> position;
     in property <float> duration;
     in property <bool> shuffle;
-    in property <int> repeat; // 0 off, 1 all, 2 one
-    in property <float> volume;
-    in property <bool> lyrics-on;
-    in property <bool> queue-on;
-    in property <bool> recent-on;
-    in property <float> window-width;
+    in property <int> repeat;
     callback play-pause();
     callback next();
     callback prev();
     callback toggle-shuffle();
     callback cycle-repeat();
     callback seek(float);
-    callback set-volume(float);
-    callback toggle-mute();
-    callback toggle-like();
-    callback open-channel();
-    callback lyrics();
-    callback queue();
-    callback recent();
-    callback mini();
+    property <float> preview;
     pure function clock(s: float) -> string {
         if s < 0 {
             return "0:00";
@@ -55,177 +121,171 @@ export component PlayerBar inherits Rectangle {
         }
         return m + ":" + ss;
     }
-    property <float> preview;
-    background: Theme.panel;
-    border-radius: Theme.radius;
-    height: Theme.player-h;
-    property <bool> narrow: window-width < 900;
+    alignment: center;
+    spacing: Theme.compact-bar ? 0 : 4px;
     HorizontalLayout {
-        padding-left: 8px;
-        padding-right: 8px;
-        spacing: 16px;
-        // .now
-        HorizontalLayout {
-            min-width: 180px;
-            horizontal-stretch: 1;
-            spacing: 14px;
-            padding-left: 4px;
-            if !root.has-track: Text {
-                text: L.s.pick-song;
-                color: Theme.muted;
-                font-size: 13px;
-                vertical-alignment: center;
-            }
-            if root.has-track: VerticalLayout {
-                alignment: center;
-                Rectangle {
-                    width: 56px;
-                    height: 56px;
-                    border-radius: 4px;
-                    clip: true;
-                    background: Theme.raise-2;
-                    Image {
-                        width: 56px;
-                        height: 56px;
-                        source: root.now.art;
-                        image-fit: ImageFit.cover;
-                    }
+        alignment: center;
+        spacing: 12px;
+        Ctl {
+            icon: Icons.shuffle;
+            on: root.shuffle;
+            label: L.s.shuffle;
+            accessible-checked: root.shuffle;
+            clicked => { root.toggle-shuffle(); }
+        }
+        Ctl {
+            icon: Icons.prev;
+            enabled: root.has-track;
+            label: L.s.previous;
+            clicked => { root.prev(); }
+        }
+        VerticalLayout {
+            alignment: center;
+            Pressable {
+                width: Theme.compact-bar ? 32px : 40px;
+                height: self.width;
+                border-radius: self.width / 2;
+                enabled: root.has-track;
+                label: root.loading ? L.s.loading : root.is-playing ? L.s.pause : L.s.play;
+                background: Theme.strong;
+                opacity: self.enabled ? 1 : 0.4;
+                clicked => { root.play-pause(); }
+                if !root.loading: PlayGlyph {
+                    playing: root.is-playing;
+                    size: 18px;
+                    color: Theme.on-strong;
                 }
-            }
-            if root.has-track: VerticalLayout {
-                alignment: center;
-                Text {
-                    text: root.now.title;
-                    font-weight: 500;
-                    color: Theme.text;
-                    overflow: elide;
-                }
-                if root.now.quality != "": Text {
-                    text: root.now.quality;
-                    font-size: 11px;
-                    letter-spacing: 0.22px;
-                    color: Theme.muted;
-                }
-                ch := Pressable {
-                    height: 18px;
-                    label: root.now.channel;
-                    tab-stop: false;
-                    clicked => { root.open-channel(); }
-                    cht := Text {
-                        x: 0;
-                        width: parent.width;
-                        text: root.now.channel;
-                        font-size: 12px;
-                        color: ch.hovered ? Theme.text : Theme.muted;
-                        overflow: elide;
-                    }
-                    if ch.hovered: Rectangle {
-                        x: 0;
-                        y: parent.height - 2px;
-                        width: min(parent.width, cht.preferred-width);
-                        height: 1px;
-                        background: Theme.text;
-                    }
-                }
-            }
-            if root.has-track: VerticalLayout {
-                alignment: center;
-                Ctl {
-                    icon: root.now.liked ? Icons.heart-filled : Icons.heart;
-                    label: root.now.liked ? L.s.unlike : L.s.like;
-                    on: root.now.liked;
-                    clicked => { root.toggle-like(); }
+                if root.loading: Spinner {
+                    size: 18px;
+                    color: Theme.on-strong;
                 }
             }
         }
-        // .controls
-        VerticalLayout {
+        Ctl {
+            icon: Icons.next;
+            enabled: root.has-track;
+            label: L.s.next;
+            clicked => { root.next(); }
+        }
+        Ctl {
+            icon: Icons.repeat;
+            on: root.repeat != 0;
+            badge: root.repeat == 2 ? "1" : "";
+            label: root.repeat == 0 ? L.s.repeat-off : root.repeat == 1 ? L.s.repeat-all : L.s.repeat-one;
+            clicked => { root.cycle-repeat(); }
+        }
+    }
+    Rectangle {
+        height: 16px;
+        HorizontalLayout {
+            x: (parent.width - self.width) / 2;
+            width: min(640px, parent.width);
+            spacing: 8px;
+            Text {
+                width: 44px;
+                text: root.clock(seek.dragging ? root.preview : root.position);
+                font-size: 12px;
+                color: Theme.muted;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+            seek := ThinSlider {
+                horizontal-stretch: 1;
+                maximum: max(0, root.duration);
+                value: root.position;
+                step: 5;
+                enabled: root.has-track;
+                label: L.s.seek;
+                changed(v) => { root.preview = v; }
+                released(v) => { root.seek(v); }
+            }
+            Text {
+                width: 44px;
+                text: root.clock(root.duration);
+                font-size: 12px;
+                color: Theme.muted;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+export component PlayerBar inherits Rectangle {
+    in property <NowPlaying> now;
+    in property <bool> has-track;
+    in property <bool> is-playing;
+    in property <bool> loading;
+    in property <float> position;
+    in property <float> duration;
+    in property <bool> shuffle;
+    in property <int> repeat;
+    in property <float> volume;
+    in property <bool> lyrics-on;
+    in property <bool> queue-on;
+    in property <bool> recent-on;
+    in property <float> window-width;
+    in property <bool> fx-on;
+    in property <string> sleep-label;
+    in property <bool> mini;
+    callback play-pause();
+    callback next();
+    callback prev();
+    callback toggle-shuffle();
+    callback cycle-repeat();
+    callback seek(float);
+    callback set-volume(float);
+    callback toggle-mute();
+    callback toggle-like();
+    callback open-channel();
+    callback lyrics();
+    callback queue();
+    callback recent();
+    callback fx();
+    callback sleep(length, length);
+    callback toggle-mini();
+    // The title bar is hidden in mini mode, so the bar's empty parts move the window.
+    callback drag();
+    background: Theme.surface;
+    border-radius: root.mini ? 0 : Theme.radius;
+    height: root.mini ? 150px : Theme.player-h;
+    property <bool> narrow: window-width < 900;
+    if root.mini: TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                root.drag();
+            }
+        }
+    }
+
+    if !root.mini: HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 16px;
+        NowBlock {
+            min-width: 180px;
+            horizontal-stretch: 1;
+            art: Theme.compact-bar ? 40px : 56px;
+            now: root.now;
+            has-track: root.has-track;
+            toggle-like => { root.toggle-like(); }
+            open-channel => { root.open-channel(); }
+        }
+        Controls {
             min-width: 320px;
             horizontal-stretch: 2;
-            alignment: center;
-            spacing: 4px;
-            HorizontalLayout {
-                alignment: center;
-                spacing: 12px;
-                Ctl {
-                    icon: Icons.shuffle;
-                    on: root.shuffle;
-                    label: L.s.shuffle;
-                    accessible-checked: root.shuffle;
-                    clicked => { root.toggle-shuffle(); }
-                }
-                Ctl {
-                    icon: Icons.prev;
-                    enabled: root.has-track;
-                    label: L.s.previous;
-                    clicked => { root.prev(); }
-                }
-                play-btn := Pressable {
-                    width: 40px;
-                    height: 40px;
-                    border-radius: 20px;
-                    enabled: root.has-track;
-                    label: root.loading ? L.s.loading : root.is-playing ? L.s.pause : L.s.play;
-                    background: Theme.strong;
-                    opacity: self.enabled ? 1 : 0.4;
-                    clicked => { root.play-pause(); }
-                    if !root.loading: PlayGlyph {
-                        playing: root.is-playing;
-                        size: 18px;
-                        color: Theme.on-strong;
-                    }
-                    if root.loading: Spinner {
-                        size: 18px;
-                        color: Theme.on-strong;
-                    }
-                }
-                Ctl {
-                    icon: Icons.next;
-                    enabled: root.has-track;
-                    label: L.s.next;
-                    clicked => { root.next(); }
-                }
-                Ctl {
-                    icon: Icons.repeat;
-                    on: root.repeat != 0;
-                    badge: root.repeat == 2 ? "1" : "";
-                    label: root.repeat == 0 ? L.s.repeat-off : root.repeat == 1 ? L.s.repeat-all : L.s.repeat-one;
-                    clicked => { root.cycle-repeat(); }
-                }
-            }
-            Rectangle {
-              height: 16px;
-              HorizontalLayout {
-                x: (parent.width - self.width) / 2;
-                width: min(640px, parent.width);
-                spacing: 8px;
-                Text {
-                    width: 44px;
-                    text: root.clock(seek.dragging ? root.preview : root.position);
-                    font-size: 12px;
-                    color: Theme.muted;
-                    horizontal-alignment: right;
-                    vertical-alignment: center;
-                }
-                seek := ThinSlider {
-                    horizontal-stretch: 1;
-                    maximum: max(0, root.duration);
-                    value: root.position;
-                    step: 5;
-                    enabled: root.has-track;
-                    label: L.s.seek;
-                    changed(v) => { root.preview = v; }
-                    released(v) => { root.seek(v); }
-                }
-                Text {
-                    width: 44px;
-                    text: root.clock(root.duration);
-                    font-size: 12px;
-                    color: Theme.muted;
-                    vertical-alignment: center;
-                }
-              }
-            }
+            has-track: root.has-track;
+            is-playing: root.is-playing;
+            loading: root.loading;
+            position: root.position;
+            duration: root.duration;
+            shuffle: root.shuffle;
+            repeat: root.repeat;
+            play-pause => { root.play-pause(); }
+            next => { root.next(); }
+            prev => { root.prev(); }
+            toggle-shuffle => { root.toggle-shuffle(); }
+            cycle-repeat => { root.cycle-repeat(); }
+            seek(v) => { root.seek(v); }
         }
         // .extras
         HorizontalLayout {
@@ -235,6 +295,30 @@ export component PlayerBar inherits Rectangle {
             spacing: 4px;
             padding-right: 8px;
             VerticalLayout {
+                alignment: center;
+                Ctl {
+                    icon: Icons.sliders;
+                    on: root.fx-on;
+                    label: root.fx-on ? L.s.fx-state-on : L.s.fx-state-off;
+                    clicked => { root.fx(); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Ctl {
+                    icon: Icons.moon;
+                    on: root.sleep-label != "";
+                    label: root.sleep-label == "" ? L.s.sleep-timer : L.s.sleep-on-label.replace-all("{left}", root.sleep-label);
+                    clicked => { root.sleep(self.absolute-position.x + self.width, self.absolute-position.y - 8px); }
+                }
+            }
+            if root.sleep-label != "": Text {
+                text: root.sleep-label;
+                font-size: 11px;
+                color: Theme.accent;
+                vertical-alignment: center;
+            }
+            if Theme.show-lyrics-btn: VerticalLayout {
                 alignment: center;
                 Ctl {
                     icon: Icons.mic;
@@ -285,10 +369,53 @@ export component PlayerBar inherits Rectangle {
                 alignment: center;
                 Ctl {
                     icon: Icons.mini;
-                    label: L.s.mini-player;
-                    clicked => { root.mini(); }
+                    label: L.s.mini-enter;
+                    clicked => { root.toggle-mini(); }
                 }
             }
+        }
+    }
+    // Mini player: song and the exit button on top, transport and seek below.
+    if root.mini: VerticalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 4px;
+        HorizontalLayout {
+            spacing: 8px;
+            NowBlock {
+                horizontal-stretch: 1;
+                art: 44px;
+                now: root.now;
+                has-track: root.has-track;
+                toggle-like => { root.toggle-like(); }
+                open-channel => { root.open-channel(); }
+            }
+            VerticalLayout {
+                alignment: center;
+                Ctl {
+                    icon: Icons.mini-exit;
+                    on: true;
+                    label: L.s.mini-exit;
+                    clicked => { root.toggle-mini(); }
+                }
+            }
+        }
+        Controls {
+            has-track: root.has-track;
+            is-playing: root.is-playing;
+            loading: root.loading;
+            position: root.position;
+            duration: root.duration;
+            shuffle: root.shuffle;
+            repeat: root.repeat;
+            play-pause => { root.play-pause(); }
+            next => { root.next(); }
+            prev => { root.prev(); }
+            toggle-shuffle => { root.toggle-shuffle(); }
+            cycle-repeat => { root.cycle-repeat(); }
+            seek(v) => { root.seek(v); }
         }
     }
 }
@@ -312,15 +439,28 @@ component QRow inherits Rectangle {
     callback play();
     callback remove();
     callback menu(length, length);
+    callback reorder(int);
     height: 56px;
     border-radius: 4px;
+    property <int> drag-rows: root.item.removable ? round(btn.drag-dy / root.height) : 0;
     property <bool> hot: btn.hovered || more.hovered || rm.hovered;
+    opacity: drag-rows != 0 ? 0.4 : 1;
     background: hot ? Theme.raise : transparent;
     btn := Pressable {
         label: root.item.title + ", " + root.item.channel;
         border-radius: 4px;
         clicked => { root.play(); }
         right-clicked(x, y) => { root.menu(self.absolute-position.x + x, self.absolute-position.y + y); }
+        drag-released(dy) => {
+            if root.drag-rows != 0 {
+                root.reorder(root.drag-rows);
+            }
+        }
+    }
+    if root.drag-rows != 0: Rectangle {
+        y: root.drag-rows > 0 ? (root.drag-rows + 1) * root.height - 1px : root.drag-rows * root.height - 1px;
+        height: 2px;
+        background: Theme.accent;
     }
     HorizontalLayout {
         padding-left: 8px;
@@ -401,9 +541,10 @@ export component SidePanel inherits Rectangle {
     callback queue-play(int);
     callback queue-remove(int);
     callback queue-menu(int, length, length);
+    callback queue-reorder(int, int);
     callback recent-play(int);
     callback recent-menu(int, length, length);
-    background: Theme.panel;
+    background: Theme.surface;
     border-radius: Theme.radius;
     clip: true;
     VerticalLayout {
@@ -457,6 +598,7 @@ export component SidePanel inherits Rectangle {
                     play => { root.queue-play(it.pos); }
                     remove => { root.queue-remove(it.pos); }
                     menu(x, y) => { root.queue-menu(it.pos, x, y); }
+                    reorder(d) => { root.queue-reorder(it.pos, d); }
                 }
             }
         }

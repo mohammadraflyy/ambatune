@@ -52,6 +52,9 @@ export component Pressable inherits Rectangle {
     out property <bool> hovered: ta.has-hover && enabled;
     out property <bool> pressed: ta.pressed && enabled;
     out property <bool> focused: fs.has-focus && kb;
+    // Vertical drag distance while pressed, for drag-to-reorder rows.
+    out property <length> drag-dy: ta.pressed ? ta.mouse-y - ta.pressed-y : 0;
+    callback drag-released(length);
     property <bool> kb;
     accessible-role: button;
     accessible-label: label;
@@ -65,6 +68,9 @@ export component Pressable inherits Rectangle {
         pointer-event(e) => {
             if e.kind == PointerEventKind.up && e.button == PointerEventButton.right {
                 root.right-clicked(self.mouse-x, self.mouse-y);
+            }
+            if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
+                root.drag-released(self.mouse-y - self.pressed-y);
             }
         }
     }

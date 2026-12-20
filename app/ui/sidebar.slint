@@ -56,16 +56,24 @@ component NavItem inherits Pressable {
 component PlItem inherits Rectangle {
     in property <PlRow> pl;
     in property <bool> playing-now;
+    in property <bool> has-menu;
     callback open();
     callback play();
+    callback menu(length, length);
     height: 64px;
     border-radius: 6px;
-    background: pl.active || open-btn.hovered || play-btn.hovered ? Theme.raise : transparent;
+    property <bool> hot: open-btn.hovered || play-btn.hovered || more.hovered;
+    background: pl.active || hot ? Theme.raise : transparent;
     open-btn := Pressable {
         label: root.pl.name;
         border-radius: 6px;
         background: self.pressed ? Theme.raise-2 : transparent;
         clicked => { root.open(); }
+        right-clicked(x, y) => {
+            if root.has-menu {
+                root.menu(self.absolute-position.x + x, self.absolute-position.y + y);
+            }
+        }
         HorizontalLayout {
             padding: 8px;
             spacing: 12px;
@@ -111,6 +119,17 @@ component PlItem inherits Rectangle {
             size: 20px;
             color: #ffffff;
         }
+    }
+    // .pl-more: playlist options, shown on hover.
+    more := IconBtn {
+        x: parent.width - 40px;
+        y: 14px;
+        visible: root.has-menu;
+        opacity: root.hot ? 1 : 0;
+        icon: Icons.more;
+        tab-stop: false;
+        label: L.s.playlist-options.replace-all("{name}", root.pl.name);
+        clicked => { root.menu(self.absolute-position.x + self.width, self.absolute-position.y + self.height); }
     }
 }
 
@@ -182,8 +201,14 @@ export component Sidebar inherits Rectangle {
     callback open-liked();
     callback open-playlist(int);
     callback play-playlist(int);
+    callback playlist-menu(int, length, length);
+    callback new-menu(length, length);
+    callback open-stats();
+    callback resize-by(length);
+    in property <bool> stats-current;
+    in property <bool> side-right;
     callback retry();
-    background: Theme.panel;
+    background: Theme.surface;
     border-radius: Theme.radius;
 
     if root.rail: VerticalLayout {
@@ -197,9 +222,8 @@ export component Sidebar inherits Rectangle {
             alignment: center;
             RailBtn {
                 icon: item.kind == 0 ? Icons.library : item.kind == 1 ? Icons.plus : item.kind == 2 ? Icons.clock : item.kind == 3 ? Icons.chart : Icons.download;
-                label: item.kind == 0 ? L.s.expand-library : item.kind == 1 ? L.s.create-playlist : item.kind == 2 ? L.s.recently-played : item.kind == 3 ? L.s.stats + ": " + L.s.coming-soon : L.s.downloads;
-                enabled: item.kind != 3;
-                current: (item.kind == 2 && root.recent-current) || (item.kind == 4 && root.downloads-current);
+                label: item.kind == 0 ? L.s.expand-library : item.kind == 1 ? L.s.create-playlist : item.kind == 2 ? L.s.recently-played : item.kind == 3 ? L.s.stats : L.s.downloads;
+                current: (item.kind == 2 && root.recent-current) || (item.kind == 3 && root.stats-current) || (item.kind == 4 && root.downloads-current);
                 clicked => {
                     if item.kind == 0 {
                         root.toggle-rail();
@@ -208,6 +232,8 @@ export component Sidebar inherits Rectangle {
                         root.creating = true;
                     } else if item.kind == 2 {
                         root.open-recent();
+                    } else if item.kind == 3 {
+                        root.open-stats();
                     } else if item.kind == 4 {
                         root.open-downloads();
                     }
@@ -289,7 +315,7 @@ export component Sidebar inherits Rectangle {
             IconBtn {
                 icon: Icons.plus;
                 label: L.s.create-playlist;
-                clicked => { root.creating = !root.creating; }
+                clicked => { root.new-menu(self.absolute-position.x + self.width, self.absolute-position.y + self.height); }
             }
         }
         if root.creating: VerticalLayout {
@@ -350,9 +376,8 @@ export component Sidebar inherits Rectangle {
         NavItem {
             icon: Icons.chart;
             text: L.s.stats;
-            enabled: false;
-            note: L.s.coming-soon;
-            height: 52px;
+            current: root.stats-current;
+            clicked => { root.open-stats(); }
         }
         NavItem {
             icon: Icons.download;
@@ -374,6 +399,8 @@ export component Sidebar inherits Rectangle {
                 }
                 for row in root.playlists: PlItem {
                     pl: row;
+                    has-menu: true;
+                    menu(x, y) => { root.playlist-menu(row.id, x, y); }
                             playing-now: root.is-playing && root.context-key == row.key;
                     open => { root.open-playlist(row.id); }
                     play => { root.play-playlist(row.id); }
@@ -444,6 +471,17 @@ export component Sidebar inherits Rectangle {
             text: L.s.settings;
             current: root.settings-current;
             clicked => { root.open-settings(); }
+        }
+    }
+    // .sidebar-resizer: drag the edge to change the width (not in the icon rail).
+    if !root.rail: TouchArea {
+        x: root.side-right ? -6px : parent.width - 2px;
+        width: 8px;
+        mouse-cursor: MouseCursor.col-resize;
+        moved => {
+            if self.pressed {
+                root.resize-by((root.side-right ? -1 : 1) * (self.mouse-x - self.pressed-x));
+            }
         }
     }
 }

@@ -73,11 +73,15 @@ pub fn decode_scaled(bytes: &[u8], px: u32) -> Result<(Pixels, [u8; 3]), String>
     Ok((SharedPixelBuffer::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height()), avg))
 }
 
+/// File name of `url`'s bytes in the disk cache: FNV-1a of the URL.
+pub fn cache_name(url: &str) -> String {
+    let hash = url.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3));
+    format!("{hash:016x}.img")
+}
+
 /// Original bytes for `url`, from `dir` when cached there, else downloaded and stored.
 pub fn fetch(client: &reqwest::blocking::Client, dir: &Path, url: &str) -> Result<Vec<u8>, String> {
-    // FNV-1a of the URL names the cache file.
-    let hash = url.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3));
-    let path: PathBuf = dir.join(format!("{hash:016x}.img"));
+    let path: PathBuf = dir.join(cache_name(url));
     if let Ok(b) = std::fs::read(&path) {
         return Ok(b);
     }

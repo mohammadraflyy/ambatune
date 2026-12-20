@@ -3,15 +3,19 @@
 mod api;
 mod color;
 mod discord;
+mod extras;
 mod i18n;
 mod images;
+mod library;
 mod lyrics;
 mod player;
+mod prefs;
 mod settings;
 mod sidecar;
 mod single;
 mod smtc;
 mod thumbs;
+mod updater;
 mod win;
 
 use std::cell::RefCell;
@@ -100,13 +104,27 @@ enum View {
     Grid(GridV),
     Lyrics,
     Settings,
+    Stats,
 }
 
-#[derive(Clone, Copy)]
-enum MenuSrc {
-    List(usize),
-    Queue,
-    Recent,
+/// What the shared confirm dialog does when the user agrees.
+enum Confirm {
+    AddDuplicate(i64, Track),
+    Reset(String),
+    ResetAll,
+    Delete(i64),
+}
+
+/// The playlist open in "Edit details": a new cover (bytes, MIME type) or its removal.
+struct EditState {
+    id: i64,
+    cover: Option<(Vec<u8>, &'static str)>,
+    remove_cover: bool,
+}
+
+/// Fills `{name}` slots in a UI string.
+fn fill(template: &str, vars: &[(&str, &str)]) -> String {
+    vars.iter().fold(template.to_string(), |s, (k, v)| s.replace(&format!("{{{k}}}"), v))
 }
 
 enum Toast {
@@ -167,8 +185,35 @@ struct App {
     recent: Option<Result<Vec<Track>, String>>,
     toasts: Vec<(i32, String, bool, String, Toast)>,
     toast_id: i32,
-    menu: Option<(Track, MenuSrc)>,
-    confirm: Option<(i64, Track)>,
+    menu_acts: Vec<library::Act>,
+    menu_track: Option<Track>,
+    confirm: Option<Confirm>,
+    /// UI copy for the current language; Rust-built strings fill its `{name}` templates.
+    s: Strings,
+    hidden: Vec<shared::HiddenItem>,
+    downloads: Vec<Download>,
+    dl_polling: bool,
+    rename_target: Option<i64>,
+    edit: Option<EditState>,
+    cover_version: u32,
+    import_job: Option<String>,
+    import_text: String,
+    discord_state: std::sync::Arc<std::sync::Mutex<String>>,
+    contrast_clamped: bool,
+    base_scale: Option<f32>,
+    bg_epoch: u64,
+    server_error: String,
+    bundled_server: Option<String>,
+    update: Option<updater::Update>,
+    update_status: String,
+    stats: Option<shared::Stats>,
+    stats_range: usize,
+    stats_error: String,
+    sleep_until: Option<Instant>,
+    sleep_end: bool,
+    sleep_scale: f32,
+    sleep_timer: Timer,
+    mini_saved: Option<(slint::PhysicalSize, slint::PhysicalPosition, bool)>,
     smtc: Option<smtc::Smtc>,
     discord: std::sync::mpsc::Sender<discord::Msg>,
     meta: HashMap<String, SongMeta>,
@@ -274,7 +319,7 @@ impl App {
             "light" => ThemeMode::Light,
             _ => ThemeMode::Dark,
         });
-        let (dark, light, on_dark, on_light, adjusted) = if let Some((d, l)) = color::named_accent(&self.settings.accent) {
+        let (dark, light, on_dark, on_light, _adjusted) = if let Some((d, l)) = color::named_accent(&self.settings.accent) {
             (color::parse_hex(d).unwrap(), color::parse_hex(l).unwrap(), [0.0; 3], [255.0; 3], false)
         } else {
             let c = color::parse_hex(&self.settings.accent_custom).unwrap_or([30.0, 215.0, 96.0]);
@@ -285,9 +330,6 @@ impl App {
         th.set_accent_light(color::to_slint(light));
         th.set_on_accent_dark(color::to_slint(on_dark));
         th.set_on_accent_light(color::to_slint(on_light));
-        ui.set_accent_name(self.settings.accent.clone().into());
-        ui.set_custom_hex(self.settings.accent_custom.clone().into());
-        ui.set_accent_adjusted(adjusted);
     }
 
     fn lang(&self) -> Lang {
@@ -297,9 +339,9 @@ impl App {
     fn apply_lang(&mut self) {
         let lang = self.lang();
         self.text = Text { lang };
+        self.s = i18n::strings(lang);
         let ui = self.ui();
-        ui.global::<L>().set_s(i18n::strings(lang));
-        ui.set_lang(if lang == Lang::Id { 1 } else { 0 });
+        ui.global::<L>().set_s(self.s.clone());
         self.render_all();
     }
 
@@ -339,7 +381,11 @@ impl App {
                 }
             }
             View::Lyrics => ui.set_view(3),
-            View::Settings => ui.set_view(4),
+            View::Settings => {
+                ui.set_view(4);
+                self.render_settings();
+            }
+            View::Stats => ui.set_view(5),
         }
         self.render_view();
         self.render_sidebar();
@@ -373,7 +419,8 @@ impl App {
             View::List(v) => self.render_list(&v),
             View::Grid(g) => self.render_grid(&g),
             View::Lyrics => self.render_lyrics(),
-            View::Settings => {}
+            View::Settings => self.render_settings(),
+            View::Stats => self.render_stats(),
         }
         let ui = self.ui();
         let v = self.view();
@@ -416,7 +463,7 @@ impl App {
         if p.has_cover
             && let Some(api) = &self.api
         {
-            let url = format!("{}/playlists/{}/cover", api.base, p.id);
+            let url = format!("{}/playlists/{}/cover?v={}", api.base, p.id, self.cover_version);
             return Cover { a: self.images.want(&url, if large { LARGE } else { SMALL }), ..Default::default() };
         }
         self.cover(tracks, &p.name, large)
@@ -542,7 +589,7 @@ impl App {
                 Load::Channel(id) => api.get(&format!("/channels/{}/tracks", enc(&id))),
                 Load::Recent => api.get("/history"),
                 Load::Liked => api.get("/likes"),
-                Load::Downloads => api.get::<Vec<Download>>("/downloads").map(|d| d.into_iter().map(|d| d.track).collect()),
+                Load::Downloads => return,
                 Load::Yt(id) => api.get(&format!("/yt-playlists/{}/tracks", enc(&id))),
             };
             with_app(move |app| {
@@ -591,7 +638,7 @@ impl App {
         ui.set_head(ListHead {
             kind: self.text.kind(v.kind).into(),
             title: v.title.clone().into(),
-            subtitle: v.subtitle.clone().into(),
+            subtitle: if v.kind == "Downloads" { self.downloads_size().into() } else { v.subtitle.clone().into() },
             meta: meta.into(),
             cover: header_cover,
             tint: color::to_slint(tint),
@@ -601,6 +648,8 @@ impl App {
             empty: if v.tracks.as_ref().is_some_and(|t| t.is_empty()) { self.text.empty(v.kind, &v.title).into() } else { SharedString::new() },
             search: v.kind == "Search",
             search_kind: 0,
+            extra_head: if v.kind == "Downloads" { self.s.dl_status.clone() } else { SharedString::new() },
+            reorderable: v.kind == "Playlist",
             yt: matches!(v.load, Load::Yt(_)),
             key: self.view_key(v).into(),
         });
@@ -612,6 +661,8 @@ impl App {
                 channel: t.channel.clone().into(),
                 duration: clock(t.duration).into(),
                 art: self.images.peek(&yt(&t.id), SMALL).unwrap_or_default(),
+                dl: self.dl_mark(&t.id),
+                extra: if v.kind == "Downloads" { self.download_extra(&t.id).into() } else { SharedString::new() },
             }))
             .collect();
         ui.set_rows(vm(rows));
@@ -809,6 +860,7 @@ impl App {
             }
             View::Lyrics => self.render_lyrics(),
             View::Settings => {}
+            View::Stats => self.render_stats(),
         }
         self.render_sidebar();
         self.render_now();
@@ -849,9 +901,41 @@ impl App {
 
     // ---- playback
 
+    /// The open playlist's id when the current view is one of the user's playlists.
+    fn list_playlist(&self) -> Option<i64> {
+        match self.view() {
+            View::List(v) if v.kind == "Playlist" => v.playlist_id,
+            _ => None,
+        }
+    }
+
+    /// Drag or Alt+arrow in the queue panel: moves an upcoming song by `delta` songs.
+    fn queue_reorder(&mut self, pos: usize, delta: i32) {
+        let first = self.q.pos + 1;
+        if pos < first || pos >= self.q.order.len() {
+            return;
+        }
+        let to = (pos as i64 + delta as i64).clamp(first as i64, self.q.order.len() as i64 - 1) as usize;
+        if to == pos {
+            return;
+        }
+        let entry = self.q.order.remove(pos);
+        self.q.order.insert(to, entry);
+        self.epoch += 1;
+        self.queued_pos = None;
+        if !self.loading {
+            self.queue_next();
+        }
+        self.render_panel();
+    }
+
+    fn quality(&self) -> &'static str {
+        if self.settings.quality == "saver" { "saver" } else { "high" }
+    }
+
     fn media(&self, t: &Track) -> Option<Media> {
         let api = self.api.as_ref()?;
-        Some(Media { input: Input::Url(format!("{}/tracks/{}/stream?quality=high", api.base, enc(&t.id))), ext: None })
+        Some(Media { input: Input::Url(format!("{}/tracks/{}/stream?quality={}", api.base, enc(&t.id), self.quality())), ext: None })
     }
 
     /// Opens the current song on a worker (HTTP + probe can take seconds) and starts it when ready.
@@ -1074,6 +1158,7 @@ impl App {
                 match res {
                     Ok(tracks) => {
                         let label = app.text.radio_label(&seed.title);
+                        let tracks: Vec<Track> = tracks.into_iter().filter(|t| !app.is_hidden(t)).collect();
                         let added = app.q.append(tracks, &label, false);
                         if added == 0 {
                             let msg = app.text.no_more_like(&seed.title);
@@ -1166,8 +1251,9 @@ impl App {
             && let Some(api) = self.api.clone()
         {
             let id = t.id.clone();
+            let q = self.quality();
             std::thread::spawn(move || {
-                let f = api.get::<serde_json::Value>(&format!("/tracks/{}/format?quality=high", enc(&id)));
+                let f = api.get::<serde_json::Value>(&format!("/tracks/{}/format?quality={q}", enc(&id)));
                 with_app(move |app| {
                     if let Ok(f) = f {
                         let codec = f["codec"].as_str().unwrap_or("").to_uppercase();
@@ -1218,14 +1304,19 @@ impl App {
         ui.set_duration(self.duration as f32);
     }
 
+    /// The sleep timer's fade multiplies the user's volume without changing the saved setting.
+    fn apply_volume(&self) {
+        if let Some(e) = &self.engine {
+            e.set_volume(self.volume * self.sleep_scale);
+        }
+    }
+
     fn set_volume(&mut self, v: f32) {
         self.volume = (v * 100.0).round().clamp(0.0, 100.0) / 100.0;
         if self.volume > 0.0 {
             self.last_volume = self.volume;
         }
-        if let Some(e) = &self.engine {
-            e.set_volume(self.volume);
-        }
+        self.apply_volume();
         self.settings.volume = self.volume;
         self.ui().set_volume(self.volume);
     }
@@ -1238,7 +1329,7 @@ impl App {
             m.playback(live, Duration::from_secs_f64(self.position));
         }
         match t {
-            Some(t) if live => {
+            Some(t) if live && self.settings.discord != "off" => {
                 let (song, artist) = self.song_info(&t);
                 let start = now_ms() - (self.position * 1000.0) as i64;
                 let thumb = self.meta.get(&t.id).and_then(|m| m.artwork.clone()).unwrap_or_else(|| yt(&t.id));
@@ -1283,6 +1374,9 @@ impl App {
             with_app(move |app| {
                 match res {
                     Ok(()) => {
+                        if !was && app.settings.auto_download == "on" && app.download_status(&t.id).is_none() {
+                            app.download(t.clone());
+                        }
                         let msg = app.text.liked(!was);
                         app.toast(msg, false, Toast::None);
                         if matches!(app.view(), View::List(v) if v.kind == "Liked") {
@@ -1348,13 +1442,9 @@ impl App {
     fn add_to_playlist(&mut self, id: i64, t: Track, confirmed: bool) {
         let Some((p, tracks)) = self.playlists.as_ref().and_then(|ps| ps.iter().find(|(p, _)| p.id == id)).cloned() else { return };
         if !confirmed && tracks.iter().any(|x| x.id == t.id) {
-            let s = i18n::strings(self.text.lang);
-            let ui = self.ui();
-            ui.set_confirm_title(s.already_added_title.clone());
-            ui.set_confirm_text(self.text.already_added(&t.title, &p.name).into());
-            ui.set_confirm_ok(s.add_anyway.clone());
-            self.confirm = Some((id, t));
-            ui.invoke_show_confirm();
+            let s = self.s.clone();
+            let text = self.text.already_added(&t.title, &p.name);
+            self.confirm_dialog(&s.already_added_title, &text, &s.add_anyway, false, Confirm::AddDuplicate(id, t));
             return;
         }
         let Some(api) = self.api.clone() else { return };
@@ -1431,82 +1521,6 @@ impl App {
                 }
             });
         });
-    }
-
-    // ---- track menu
-
-    fn open_menu(&mut self, t: Track, src: MenuSrc, x: f32, y: f32) {
-        let s = i18n::strings(self.text.lang);
-        let item = |label: &SharedString, icon: IconData| MenuEntry { kind: 0, label: label.clone(), icon, danger: false };
-        let ui = self.ui();
-        let icons = ui.global::<Icons>();
-        let liked = self.likes.contains(&t.id);
-        let mut items = vec![
-            MenuEntry { kind: 2, label: s.add_to_playlist.clone(), icon: icons.get_plus(), danger: false },
-            item(&s.add_to_queue, icons.get_queue()),
-            item(if liked { &s.unlike } else { &s.like }, if liked { icons.get_heart_filled() } else { icons.get_heart() }),
-            MenuEntry { kind: 1, ..Default::default() },
-            item(&s.go_to_channel, icons.get_person()),
-            item(&s.open_on_youtube, icons.get_forward()),
-            item(&s.copy_link, icons.get_edit()),
-        ];
-        if matches!((self.view(), src), (View::List(v), MenuSrc::List(_)) if v.kind == "Playlist") {
-            items.push(MenuEntry { kind: 1, ..Default::default() });
-            items.push(MenuEntry { kind: 0, label: s.remove_from_playlist.clone(), icon: icons.get_minus(), danger: true });
-        }
-        let h: f32 = items.iter().map(|i| if i.kind == 1 { 9.0 } else { 40.0 }).sum::<f32>() + 8.0;
-        let mut sub = vec![item(&s.new_playlist, icons.get_plus())];
-        let lists = self.playlists.clone().unwrap_or_default();
-        if !lists.is_empty() {
-            sub.push(MenuEntry { kind: 1, ..Default::default() });
-        }
-        sub.extend(lists.iter().map(|(p, _)| item(&p.name.clone().into(), icons.get_library())));
-        ui.set_menu_items(vm(items));
-        ui.set_sub_items(vm(sub));
-        ui.set_menu_h(h);
-        self.menu = Some((t, src));
-        ui.invoke_open_menu(x, y);
-        kick_pump(300);
-    }
-
-    fn menu_pick(&mut self, i: usize) {
-        let Some((t, src)) = self.menu.clone() else { return };
-        match i {
-            1 => self.add_to_queue(t),
-            2 => self.toggle_like(t),
-            4 => self.open_channel(&t.channel, &t.channel_id),
-            5 => {
-                if let Err(e) = win::open_url(&watch_url(&t)) {
-                    let msg = self.text.open_error(&e);
-                    self.toast(msg, true, Toast::None);
-                }
-            }
-            6 => {
-                let msg = match win::copy_text(&watch_url(&t)) {
-                    Ok(()) => self.text.link_copied(),
-                    Err(e) => self.text.copy_error(&e),
-                };
-                self.toast(msg, false, Toast::None);
-            }
-            8 => {
-                if let (View::List(v), MenuSrc::List(index)) = (self.view().clone(), src)
-                    && let Some(id) = v.playlist_id
-                {
-                    self.remove_from_playlist(id, index);
-                }
-            }
-            _ => {}
-        }
-    }
-
-    fn sub_pick(&mut self, i: usize) {
-        let Some((t, _)) = self.menu.clone() else { return };
-        if i == 0 {
-            let name = self.song_info(&t).0;
-            self.create_playlist(if name.is_empty() { t.title.clone() } else { name }, Some(t));
-        } else if let Some((p, _)) = self.playlists.clone().unwrap_or_default().get(i - 2) {
-            self.add_to_playlist(p.id, t, false);
-        }
     }
 
     // ---- side panel
@@ -1803,9 +1817,24 @@ impl App {
                         self.save_session();
                     }
                 }
-                Event::Advanced => self.advanced(),
+                Event::Advanced => {
+                    self.advanced();
+                    if self.take_sleep_end() {
+                        if let Some(e) = &self.engine {
+                            e.pause(true);
+                            e.seek(0.0);
+                        }
+                        self.playing = false;
+                        self.render_now();
+                        self.sync_os();
+                    }
+                }
                 Event::Ended => {
-                    if self.q.repeat == Repeat::One {
+                    if self.take_sleep_end() {
+                        self.playing = false;
+                        self.render_now();
+                        self.sync_os();
+                    } else if self.q.repeat == Repeat::One {
                         self.start_current(0.0, false);
                     } else if self.radio_busy || self.q.next_pos().is_some() {
                         self.next(false);
@@ -1858,6 +1887,14 @@ impl App {
     }
 
     // ---- window
+
+    fn close(&mut self) {
+        if self.settings.close_to_tray == "0" {
+            slint::quit_event_loop().ok();
+        } else {
+            self.hide();
+        }
+    }
 
     fn hide(&mut self) {
         let ui = self.ui();
@@ -1996,6 +2033,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
 
     let volume = settings.volume.clamp(0.0, 1.0);
+    let discord_state = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
     let app = Rc::new(RefCell::new(App {
         ui: ui.as_weak(),
         api: None,
@@ -2039,10 +2077,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         recent: None,
         toasts: Vec::new(),
         toast_id: 0,
-        menu: None,
+        menu_acts: Vec::new(),
+        menu_track: None,
         confirm: None,
+        s: i18n::strings(Lang::En),
+        hidden: Vec::new(),
+        downloads: Vec::new(),
+        dl_polling: false,
+        rename_target: None,
+        edit: None,
+        cover_version: 0,
+        import_job: None,
+        import_text: String::new(),
+        discord_state: discord_state.clone(),
+        contrast_clamped: false,
+        base_scale: None,
+        bg_epoch: 0,
+        server_error: String::new(),
+        bundled_server: None,
+        update: None,
+        update_status: String::new(),
+        stats: None,
+        stats_range: 1,
+        stats_error: String::new(),
+        sleep_until: None,
+        sleep_end: false,
+        sleep_scale: 1.0,
+        sleep_timer: Timer::default(),
+        mini_saved: None,
         smtc: None,
-        discord: discord::start(),
+        discord: discord::start(discord_state),
         meta: HashMap::new(),
         quality: HashMap::new(),
         volume,
@@ -2056,7 +2120,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     APP.with(|a| *a.borrow_mut() = Some(app.clone()));
     {
         let mut a = app.borrow_mut();
-        a.apply_theme();
         a.apply_lang();
         ui.set_history(vm(a.settings.search_history.iter().map(SharedString::from).collect()));
         a.render_all();
@@ -2073,7 +2136,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let mut a = app.borrow_mut();
             match res {
                 Ok(server) => {
-                    a.api = Some(Api::new(server.url()));
+                    a.bundled_server = Some(server.url());
+                    let base = a.settings.server.clone().unwrap_or_else(|| server.url());
+                    a.api = Some(Api::new(base));
+                    a.load_hidden();
+                    a.load_downloads();
                     SERVER.with(|s| *s.borrow_mut() = Some(server));
                     a.load_home();
                     a.load_playlists();
@@ -2107,6 +2174,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let msg = format!("Audio output: {e}");
                 a.toast(msg, true, Toast::None);
             }
+        }
+        a.apply_look();
+        a.apply_fx();
+        let panel = match a.settings.look.right_panel.as_str() {
+            "queue" => 0,
+            "recent" => 1,
+            _ => -1,
+        };
+        if panel >= 0 {
+            a.set_panel(panel);
         }
     });
 
@@ -2169,7 +2246,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         slint::winit_030::EventResult::Propagate
     });
     ui.window().on_close_requested(|| {
-        app_rc().borrow_mut().hide();
+        app_rc().borrow_mut().close();
         slint::CloseRequestResponse::KeepWindowShown
     });
 
@@ -2221,7 +2298,7 @@ fn wire(ui: &AppWindow, tray: &Tray) {
             w.set_maximized(!w.is_maximized());
         }
     });
-    ui.on_close_window(on(|a| a.hide()));
+    ui.on_close_window(on(|a| a.close()));
     ui.on_back(on(|a| a.back()));
     ui.on_forward(on(|a| a.forward()));
     ui.on_home(on(|a| a.go(View::Home)));
@@ -2257,10 +2334,7 @@ fn wire(ui: &AppWindow, tray: &Tray) {
     }));
     ui.on_create_playlist(|name| app_rc().borrow_mut().create_playlist(name.trim().to_string(), None));
     ui.on_open_recent(on(|a| a.open_recent()));
-    ui.on_open_downloads(on(|a| {
-        let title = i18n::strings(a.text.lang).downloads.to_string();
-        a.open_list("Downloads", title, String::new(), None, Load::Downloads, "downloads".into());
-    }));
+    ui.on_open_downloads(on(|a| a.open_downloads()));
     ui.on_open_liked(on(|a| a.open_liked()));
     ui.on_open_playlist(|id| app_rc().borrow_mut().open_playlist(id as i64));
     ui.on_play_playlist(|id| {
@@ -2372,7 +2446,8 @@ fn wire(ui: &AppWindow, tray: &Tray) {
         let app = app_rc();
         let mut a = app.borrow_mut();
         if let Some((_, t)) = list_track(&a, i) {
-            a.open_menu(t, MenuSrc::List(i as usize), x, y);
+            let pl = a.list_playlist().map(|id| (id, i as usize));
+            a.track_menu(t, pl, x, y);
         }
     });
     ui.on_row_art(|i| soon(move |a| a.row_art(i as usize)));
@@ -2447,39 +2522,6 @@ fn wire(ui: &AppWindow, tray: &Tray) {
     });
     ui.on_lyric_wheel(|d| app_rc().borrow_mut().lyric_wheel(d));
     ui.on_lyric_target(|c, v, t| soon(move |a| a.lyric_target(c, v, t)));
-    ui.on_set_theme(|i| {
-        let app = app_rc();
-        let mut a = app.borrow_mut();
-        a.settings.theme = ["dark", "black", "light"][i.clamp(0, 2) as usize].into();
-        a.save_settings();
-        a.apply_theme();
-    });
-    ui.on_set_accent(|name| {
-        let app = app_rc();
-        let mut a = app.borrow_mut();
-        a.settings.accent = name.to_string();
-        a.save_settings();
-        a.apply_theme();
-    });
-    ui.on_set_custom(|hex| {
-        let app = app_rc();
-        let mut a = app.borrow_mut();
-        let hex = hex.trim().to_lowercase();
-        let hex = if hex.starts_with('#') { hex } else { format!("#{hex}") };
-        if color::parse_hex(&hex).is_some() {
-            a.settings.accent_custom = hex;
-            a.settings.accent = "custom".into();
-            a.save_settings();
-        }
-        a.apply_theme();
-    });
-    ui.on_set_lang(|i| {
-        let app = app_rc();
-        let mut a = app.borrow_mut();
-        a.settings.lang = Some(if i == 1 { "id" } else { "en" }.into());
-        a.save_settings();
-        a.apply_lang();
-    });
     ui.on_play_pause(on(|a| a.toggle_play()));
     ui.on_next(on(|a| a.next(true)));
     ui.on_prev(on(|a| a.prev()));
@@ -2551,10 +2593,7 @@ fn wire(ui: &AppWindow, tray: &Tray) {
         }
     }));
     ui.on_set_panel(|p| app_rc().borrow_mut().set_panel(p));
-    ui.on_mini(on(|a| {
-        let msg = format!("{}: {}", i18n::strings(a.text.lang).mini_player, a.text.coming_soon());
-        a.toast(msg, false, Toast::None);
-    }));
+    ui.on_mini(on(|a| a.toggle_mini()));
     ui.on_queue_play(|pos| {
         let app = app_rc();
         let mut a = app.borrow_mut();
@@ -2580,7 +2619,7 @@ fn wire(ui: &AppWindow, tray: &Tray) {
         let app = app_rc();
         let mut a = app.borrow_mut();
         if let Some(t) = a.q.track_at(pos as usize).cloned() {
-            a.open_menu(t, MenuSrc::Queue, x, y);
+            a.track_menu(t, None, x, y);
         }
     });
     ui.on_recent_play(|i| {
@@ -2600,7 +2639,7 @@ fn wire(ui: &AppWindow, tray: &Tray) {
         if let Some(Ok(t)) = a.recent.clone()
             && let Some(t) = t.get(i as usize).cloned()
         {
-            a.open_menu(t, MenuSrc::Recent, x, y);
+            a.track_menu(t, None, x, y);
         }
     });
     ui.on_menu_pick(|i| app_rc().borrow_mut().menu_pick(i as usize));
@@ -2620,13 +2659,50 @@ fn wire(ui: &AppWindow, tray: &Tray) {
             a.open_playlist(pid);
         }
     });
-    ui.on_confirm_done(|ok| {
-        let app = app_rc();
-        let mut a = app.borrow_mut();
-        if let (true, Some((id, t))) = (ok, a.confirm.take()) {
-            a.add_to_playlist(id, t, true);
-        }
+    ui.on_confirm_done(|ok| soon(move |a| a.confirmed(ok)));
+    ui.on_pref(|k, v| soon(move |a| a.pref(&k, &v)));
+    ui.on_reset_section(|n| soon(move |a| a.ask_reset(Some(n.to_string()))));
+    ui.on_reset_all(on(|a| a.ask_reset(None)));
+    ui.on_move_home(|f, t| soon(move |a| a.move_home(f as usize, t as usize)));
+    ui.on_unhide(|i| soon(move |a| a.unhide(i as usize)));
+    ui.on_pick_bg_image(on(|a| a.pick_bg_image()));
+    ui.on_check_updates(on(|a| a.check_updates()));
+    ui.on_install_update(on(|a| a.install_update()));
+    ui.on_feedback(on(|a| a.feedback()));
+    ui.on_open_stats(on(|a| {
+        let r = a.stats_range;
+        a.open_stats(r);
+    }));
+    ui.on_stats_range_pick(|r| soon(move |a| a.open_stats(r as usize)));
+    ui.on_stats_retry(on(|a| {
+        let r = a.stats_range;
+        a.open_stats(r);
+    }));
+    ui.on_stats_play(|i| soon(move |a| a.stats_play(i as usize)));
+    ui.on_stats_artist(|i| soon(move |a| a.stats_artist(i as usize)));
+    ui.on_playlist_menu(|id, x, y| soon(move |a| a.playlist_menu(id as i64, x, y)));
+    ui.on_new_menu(|x, y| soon(move |a| a.new_menu(x, y)));
+    ui.on_resize_sidebar(|d| {
+        soon(move |a| {
+            a.settings.look.sidebar_width = (a.settings.look.sidebar_width + d.round() as i32).clamp(220, 480);
+            a.ui().global::<Theme>().set_side(a.settings.look.sidebar_width as f32);
+            a.save_settings();
+        })
     });
+    ui.on_reorder(|f, t| soon(move |a| a.reorder_playlist(f as usize, t as usize)));
+    ui.on_queue_reorder(|pos, d| soon(move |a| a.queue_reorder(pos as usize, d)));
+    ui.on_fx(on(|a| a.toggle_fx()));
+    ui.on_sleep(|x, y| soon(move |a| a.sleep_menu(x, y)));
+    ui.on_edit_choose_cover(on(|a| a.edit_choose_cover()));
+    ui.on_edit_remove_cover(on(|a| a.edit_remove_cover()));
+    ui.on_edit_save(|n, d| soon(move |a| a.edit_save(n.to_string(), d.to_string())));
+    ui.on_rename_save(|n| soon(move |a| a.rename_save(n.to_string())));
+    ui.on_import_url_edited(|u| soon(move |a| a.import_url_edited(&u)));
+    ui.on_import_choose_file(on(|a| a.import_choose_file()));
+    ui.on_import_start(on(|a| a.import_start()));
+    ui.on_import_cancel(on(|a| a.import_cancel()));
+    ui.on_import_copy(on(|a| a.import_copy()));
+    ui.on_dialog_closed(on(|a| a.edit = None));
 
     tray.on_toggle_window(on(|a| if a.visible { a.hide() } else { a.show() }));
     tray.on_show_window(on(|a| a.show()));

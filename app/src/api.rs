@@ -46,6 +46,11 @@ impl Api {
         self.send(self.client.put(format!("{}{path}", self.base)).json(body)).map(drop)
     }
 
+    /// Raw bytes with their content type (playlist covers).
+    pub fn put_bytes(&self, path: &str, body: Vec<u8>, mime: &str) -> Result<(), String> {
+        self.send(self.client.put(format!("{}{path}", self.base)).header("Content-Type", mime).body(body)).map(drop)
+    }
+
     pub fn delete(&self, path: &str) -> Result<(), String> {
         self.send(self.client.delete(format!("{}{path}", self.base))).map(drop)
     }

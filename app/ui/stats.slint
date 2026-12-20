@@ -1,0 +1,336 @@
+import { Theme } from "theme.slint";
+import { L } from "strings.slint";
+import { Pressable, Pill, Skel, Cover, CoverView } from "widgets.slint";
+import { ErrorBox } from "home.slint";
+
+export struct StatCard {
+    value: string,
+    label: string,
+}
+
+export struct Bar {
+    // 0..1 of the chart's highest bar.
+    v: float,
+    label: string,
+    tip: string,
+}
+
+export struct StatRow {
+    rank: string,
+    title: string,
+    sub: string,
+    value: string,
+    cover: Cover,
+    id: string,
+}
+
+// Single-series bar chart: thin bars with rounded tops; hovering one shows its exact time.
+component Chart inherits Rectangle {
+    in property <string> title;
+    in property <[Bar]> bars;
+    property <int> hot: -1;
+    border-radius: Theme.radius;
+    background: Theme.raise;
+    min-height: 240px;
+    accessible-role: none;
+    VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+        Text {
+            text: root.title;
+            font-weight: 700;
+            color: Theme.text;
+        }
+        plot := Rectangle {
+            height: 160px;
+            property <length> slot: self.width / max(1, root.bars.length);
+            for b[i] in root.bars: Rectangle {
+                x: i * plot.slot + 1px;
+                width: max(1px, plot.slot - 2px);
+                Rectangle {
+                    y: parent.height - self.height;
+                    height: max(2px, parent.height * b.v);
+                    border-radius: min(4px, self.width / 2);
+                    background: root.hot == i ? Theme.accent-hover : Theme.accent;
+                }
+                TouchArea {
+                    changed has-hover => { root.hot = self.has-hover ? i : (root.hot == i ? -1 : root.hot); }
+                }
+                if b.label != "": Text {
+                    y: parent.height + 4px;
+                    x: 0;
+                    text: b.label;
+                    font-size: 11px;
+                    color: Theme.muted;
+                }
+            }
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Theme.line;
+            }
+            if root.hot >= 0: Rectangle {
+                x: clamp(root.hot * plot.slot + plot.slot / 2 - self.width / 2, 0, plot.width - self.width);
+                y: plot.height * (1 - root.bars[root.hot].v) - self.height - 6px;
+                width: tip.preferred-width + 16px;
+                height: 26px;
+                border-radius: 4px;
+                background: Theme.float;
+                drop-shadow-blur: 12px;
+                drop-shadow-offset-y: 4px;
+                drop-shadow-color: Theme.shadow;
+                tip := Text {
+                    text: root.bars[root.hot].tip;
+                    font-size: 12px;
+                    color: Theme.text;
+                }
+            }
+        }
+        Rectangle { height: 16px; }
+    }
+}
+
+export component StatsPage inherits Rectangle {
+    in property <int> range; // 0 day .. 4 all
+    in property <bool> loading;
+    in property <string> error;
+    in property <bool> empty;
+    in property <string> headline;
+    in property <string> sub;
+    in property <[StatCard]> cards;
+    in property <string> day-title;
+    in property <[Bar]> days;
+    in property <[Bar]> hours;
+    in property <[StatRow]> top-tracks;
+    in property <[StatRow]> top-artists;
+    callback pick-range(int);
+    callback retry();
+    callback play-top(int);
+    callback open-artist(int);
+    property <color> head: Theme.accent-dark.mix(#000000, 0.4).mix(Theme.panel, Theme.tint-mix);
+    background: Theme.surface;
+    border-radius: Theme.radius;
+    clip: true;
+    Flickable {
+        VerticalLayout {
+            alignment: start;
+            Rectangle {
+                background: @linear-gradient(180deg, root.head 0%, Theme.panel.with-alpha(0) 100%);
+                VerticalLayout {
+                    padding-left: Theme.view-pad;
+                    padding-right: Theme.view-pad;
+                    padding-top: 40px;
+                    padding-bottom: 24px;
+                    spacing: 20px;
+                    Text {
+                        text: L.s.stats;
+                        font-size: 32px;
+                        font-weight: 700;
+                        letter-spacing: -0.64px;
+                        color: Theme.text;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        for r[i] in [L.s.range-day, L.s.range-week, L.s.range-month, L.s.range-year, L.s.range-all]: Pill {
+                            text: r;
+                            selected: root.range == i;
+                            clicked => { root.pick-range(i); }
+                        }
+                    }
+                }
+            }
+            VerticalLayout {
+                padding-left: Theme.view-pad;
+                padding-right: Theme.view-pad;
+                padding-bottom: 32px;
+                spacing: 8px;
+                if root.loading: HorizontalLayout {
+                    spacing: 8px;
+                    for i in 5: Skel {
+                        height: 92px;
+                        border-radius: Theme.radius;
+                    }
+                }
+                if root.error != "": ErrorBox {
+                    title: L.s.stats-error;
+                    message: root.error;
+                    try-again => { root.retry(); }
+                }
+                if root.empty: Text {
+                    text: L.s.stats-empty;
+                    color: Theme.muted;
+                    wrap: word-wrap;
+                }
+                if !root.loading && root.error == "" && !root.empty: VerticalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: root.headline;
+                        font-size: clamp(28px, root.width * 0.03, 40px);
+                        font-weight: 800;
+                        letter-spacing: -0.02 * self.font-size;
+                        color: Theme.text;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: root.sub;
+                        color: Theme.muted;
+                    }
+                    Rectangle { height: 16px; }
+                    // .stat-cards: auto-fill minmax(150px, 1fr)
+                    Rectangle {
+                        property <int> cols: max(1, floor((self.width + 8px) / 158px));
+                        property <length> cw: (self.width - (cols - 1) * 8px) / cols;
+                        height: ceil(root.cards.length / cols) * 100px - 8px;
+                        for c[i] in root.cards: Rectangle {
+                            x: mod(i, parent.cols) * (parent.cw + 8px);
+                            y: floor(i / parent.cols) * 100px;
+                            width: parent.cw;
+                            height: 92px;
+                            border-radius: Theme.radius;
+                            background: Theme.raise;
+                            VerticalLayout {
+                                padding: 16px;
+                                spacing: 4px;
+                                Text {
+                                    text: c.value;
+                                    font-size: 26px;
+                                    font-weight: 800;
+                                    color: Theme.text;
+                                }
+                                Text {
+                                    text: c.label;
+                                    font-size: 13px;
+                                    color: Theme.muted;
+                                }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        if root.days.length > 1: Chart {
+                            title: root.day-title;
+                            bars: root.days;
+                        }
+                        Chart {
+                            title: L.s.by-hour-title;
+                            bars: root.hours;
+                        }
+                    }
+                    if root.top-tracks.length > 0: Text {
+                        text: L.s.top-tracks;
+                        font-size: 22px;
+                        font-weight: 700;
+                        color: Theme.text;
+                        height: 60px;
+                        vertical-alignment: bottom;
+                    }
+                    for t[i] in root.top-tracks: Pressable {
+                        height: Theme.row-h;
+                        border-radius: 4px;
+                        label: t.title;
+                        background: self.hovered ? Theme.hover : transparent;
+                        double-clicked => { root.play-top(i); }
+                        clicked => { root.play-top(i); }
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 12px;
+                            Text {
+                                width: 24px;
+                                text: t.rank;
+                                color: Theme.muted;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                CoverView {
+                                    width: 40px;
+                                    height: 40px;
+                                    cover: t.cover;
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                horizontal-stretch: 1;
+                                Text {
+                                    text: t.title;
+                                    color: Theme.text;
+                                    font-size: 15px;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: t.sub;
+                                    color: Theme.muted;
+                                    font-size: 13px;
+                                    overflow: elide;
+                                }
+                            }
+                            Text {
+                                text: t.value;
+                                color: Theme.muted;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                    if root.top-artists.length > 0: Text {
+                        text: L.s.top-artists;
+                        font-size: 22px;
+                        font-weight: 700;
+                        color: Theme.text;
+                        height: 60px;
+                        vertical-alignment: bottom;
+                    }
+                    for a[i] in root.top-artists: Pressable {
+                        height: 64px;
+                        border-radius: 4px;
+                        label: a.title;
+                        background: self.hovered ? Theme.hover : transparent;
+                        clicked => { root.open-artist(i); }
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 12px;
+                            Text {
+                                width: 24px;
+                                text: a.rank;
+                                color: Theme.muted;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                CoverView {
+                                    width: 48px;
+                                    height: 48px;
+                                    cover: a.cover;
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                horizontal-stretch: 1;
+                                Text {
+                                    text: a.title;
+                                    color: Theme.text;
+                                    font-size: 15px;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: a.sub;
+                                    color: Theme.muted;
+                                    font-size: 13px;
+                                }
+                            }
+                            Text {
+                                text: a.value;
+                                color: Theme.muted;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -33,6 +33,122 @@ impl Session {
     }
 }
 
+/// Appearance and layout ("look" in v0.4's localStorage, appearance.js LOOK_DEFAULTS).
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Look {
+    pub bg_type: String,
+    pub bg_c1: String,
+    pub bg_c2: String,
+    pub bg_angle: i32,
+    pub bg_dim: i32,
+    pub bg_blur: i32,
+    pub panel_opacity: i32,
+    pub radius: String,
+    pub ui_scale: i32,
+    pub font: String,
+    pub density: String,
+    pub sidebar_side: String,
+    pub sidebar_width: i32,
+    pub bar_style: String,
+    pub right_panel: String,
+    pub home_sections: Vec<(String, bool)>,
+    pub card_size: String,
+    pub show_quality: bool,
+    pub show_lyrics_btn: bool,
+}
+
+impl Default for Look {
+    fn default() -> Look {
+        Look {
+            bg_type: "none".into(),
+            bg_c1: "#1d3557".into(),
+            bg_c2: "#0b0b0b".into(),
+            bg_angle: 160,
+            bg_dim: 40,
+            bg_blur: 0,
+            panel_opacity: 85,
+            radius: "normal".into(),
+            ui_scale: 100,
+            font: "inter".into(),
+            density: "comfortable".into(),
+            sidebar_side: "left".into(),
+            sidebar_width: 300,
+            bar_style: "standard".into(),
+            right_panel: "closed".into(),
+            home_sections: ["recent", "daily", "mixes", "playlists"].iter().map(|s| (s.to_string(), true)).collect(),
+            card_size: "medium".into(),
+            show_quality: true,
+            show_lyrics_btn: true,
+        }
+    }
+}
+
+/// Sound Enhancer choices ("fx" in v0.4's localStorage, audiofx.js DEFAULTS).
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FxPrefs {
+    pub preset: String,
+    pub last_preset: Option<String>,
+    pub spatial: bool,
+    pub spatial_amount: i32,
+    pub bass: bool,
+    pub bass_db: i32,
+    pub normalize: bool,
+    pub crossfeed: bool,
+    pub eq: [i32; 6],
+}
+
+impl Default for FxPrefs {
+    fn default() -> FxPrefs {
+        FxPrefs {
+            preset: "off".into(),
+            last_preset: None,
+            spatial: false,
+            spatial_amount: 50,
+            bass: false,
+            bass_db: 4,
+            normalize: false,
+            crossfeed: false,
+            eq: [0; 6],
+        }
+    }
+}
+
+impl FxPrefs {
+    pub fn active(&self) -> bool {
+        self.preset != "off" || self.spatial || self.bass || self.normalize || self.crossfeed
+    }
+
+    /// Engine parameters: the individual toggles stack on top of the preset (resolve() in audiofx.js).
+    pub fn resolve(&self) -> audio::FxSettings {
+        let (eq, p_spatial, p_bass, night): ([i32; 6], i32, i32, bool) = match self.preset.as_str() {
+            "clarity" => ([0, -1, 0, 1, 2, 3], 0, 0, false),
+            "bass" => ([3, 1, 0, 0, 0, 0], 0, 6, false),
+            "vocal" => ([-2, -1, -1, 2, 3, 1], 0, 0, false),
+            "spatial" => ([0; 6], 60, 0, false),
+            "night" => ([0; 6], 0, -2, true),
+            "custom" => (self.eq, 0, 0, false),
+            _ => ([0; 6], 0, 0, false),
+        };
+        let spatial = p_spatial.max(if self.spatial { self.spatial_amount } else { 0 }) as f32 / 100.0;
+        let normalize = if night {
+            audio::Normalize::Night
+        } else if self.normalize {
+            audio::Normalize::Normal
+        } else {
+            audio::Normalize::Off
+        };
+        audio::FxSettings {
+            eq_db: eq.map(|v| v as f32),
+            bass_db: (p_bass + if self.bass { self.bass_db } else { 0 }) as f32,
+            spatial,
+            crossfeed: self.crossfeed,
+            normalize,
+        }
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -49,6 +165,21 @@ pub struct Settings {
     pub autoplay: String,
     pub resume: String,
     pub session: Option<Session>,
+    pub look: Look,
+    pub fx: FxPrefs,
+    /// "high" or "saver".
+    pub quality: String,
+    /// "system", "on" or "off".
+    pub motion: String,
+    pub auto_download: String,
+    /// "1" or "0", like v0.4.
+    pub close_to_tray: String,
+    pub discord: String,
+    /// A server address other than the bundled one.
+    pub server: Option<String>,
+    /// In-app updates stay off until 2.0 GA; `updateUrl` overrides the latest.json endpoint.
+    pub updates: bool,
+    pub update_url: Option<String>,
 }
 
 impl Default for Settings {
@@ -65,6 +196,16 @@ impl Default for Settings {
             autoplay: "on".into(),
             resume: "on".into(),
             session: None,
+            look: Look::default(),
+            fx: FxPrefs::default(),
+            quality: "high".into(),
+            motion: "system".into(),
+            auto_download: "off".into(),
+            close_to_tray: "1".into(),
+            discord: "on".into(),
+            server: None,
+            updates: false,
+            update_url: None,
         }
     }
 }
@@ -87,5 +228,23 @@ impl Settings {
         self.search_history.retain(|x| x != q);
         self.search_history.insert(0, q.to_string());
         self.search_history.truncate(10);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_v04_style_keys_and_fills_defaults() {
+        let s: Settings = serde_json::from_str(r#"{"theme":"light","look":{"radius":"round","homeSections":[["mixes",false],["recent",true]]},"fx":{"preset":"bass","bass":true}}"#).unwrap();
+        assert_eq!(s.theme, "light");
+        assert_eq!(s.look.radius, "round");
+        assert_eq!(s.look.ui_scale, 100);
+        assert_eq!(s.look.home_sections[0], ("mixes".to_string(), false));
+        assert_eq!(s.fx.resolve().bass_db, 10.0);
+        assert!(s.fx.active());
+        assert!(!FxPrefs::default().active());
+        assert_eq!(FxPrefs::default().resolve(), audio::FxSettings::OFF);
     }
 }

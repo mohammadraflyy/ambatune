@@ -111,3 +111,55 @@ pub fn copy_text(text: &str) -> Result<(), String> {
         if ok { Ok(()) } else { Err("SetClipboardData failed".into()) }
     }
 }
+
+/// Windows' open/save dialogs, modal to our window. `filter` pairs are (label, "*.png;*.jpg").
+fn file_dialog(owner: Option<HWND>, filter: &[(&str, &str)], save_name: Option<&str>) -> Option<std::path::PathBuf> {
+    use windows_sys::Win32::UI::Controls::Dialogs::{
+        GetOpenFileNameW, GetSaveFileNameW, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT, OPENFILENAMEW,
+    };
+    let mut filt: Vec<u16> = Vec::new();
+    for (label, pattern) in filter {
+        filt.extend(label.encode_utf16().chain(Some(0)));
+        filt.extend(pattern.encode_utf16().chain(Some(0)));
+    }
+    filt.push(0);
+    let mut buf = vec![0u16; 1024];
+    if let Some(name) = save_name {
+        for (i, c) in name.encode_utf16().take(1000).enumerate() {
+            buf[i] = c;
+        }
+    }
+    // SAFETY: the struct is zero-initialised, every pointer outlives the modal call, and sizes are set.
+    unsafe {
+        let mut ofn: OPENFILENAMEW = std::mem::zeroed();
+        ofn.lStructSize = size_of::<OPENFILENAMEW>() as u32;
+        ofn.hwndOwner = owner.unwrap_or(std::ptr::null_mut());
+        ofn.lpstrFilter = filt.as_ptr();
+        ofn.lpstrFile = buf.as_mut_ptr();
+        ofn.nMaxFile = buf.len() as u32;
+        ofn.Flags = OFN_NOCHANGEDIR | if save_name.is_some() { OFN_OVERWRITEPROMPT } else { OFN_FILEMUSTEXIST };
+        let ok = if save_name.is_some() { GetSaveFileNameW(&mut ofn) } else { GetOpenFileNameW(&mut ofn) };
+        if ok == 0 {
+            return None;
+        }
+    }
+    let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    Some(String::from_utf16_lossy(&buf[..len]).into())
+}
+
+pub fn open_file(owner: &slint::Window, filter: &[(&str, &str)]) -> Option<std::path::PathBuf> {
+    file_dialog(hwnd(owner), filter, None)
+}
+
+pub fn save_file(owner: &slint::Window, name: &str, filter: &[(&str, &str)]) -> Option<std::path::PathBuf> {
+    file_dialog(hwnd(owner), filter, Some(name))
+}
+
+/// Windows' "Show animations in Windows" switch, which v0.4 read as prefers-reduced-motion.
+pub fn animations_off() -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW};
+    let mut on: i32 = 1;
+    // SAFETY: SPI_GETCLIENTAREAANIMATION writes one BOOL into `on`.
+    unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &mut on as *mut i32 as *mut _, 0) };
+    on == 0
+}

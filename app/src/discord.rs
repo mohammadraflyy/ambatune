@@ -89,7 +89,8 @@ fn update(slot: &mut Option<DiscordIpcClient>, now: &Now) -> Result<(), String> 
     Ok(())
 }
 
-pub fn start() -> mpsc::Sender<Msg> {
+/// `state` reads "connected", "waiting" or the last error, for Settings > Discord.
+pub fn start(state: std::sync::Arc<std::sync::Mutex<String>>) -> mpsc::Sender<Msg> {
     let (tx, rx) = mpsc::channel::<Msg>();
     std::thread::spawn(move || {
         let mut slot: Option<DiscordIpcClient> = None;
@@ -105,9 +106,16 @@ pub fn start() -> mpsc::Sender<Msg> {
                     None => Ok(()),
                 },
             };
-            if let Err(e) = result {
+            let shown = match &result {
+                Ok(()) if slot.is_some() => "connected".to_string(),
+                Ok(()) => "waiting".to_string(),
+                Err(e) => e.clone(),
+            };
+            if let Ok(mut s) = state.lock() {
+                *s = shown;
+            }
+            if result.is_err() {
                 slot = None;
-                eprintln!("discord: {e}");
             }
         }
     });
