@@ -270,6 +270,34 @@ fn tray_set_tooltip(app: AppHandle, text: String) -> Result<(), String> {
     tray.set_tooltip(Some(text)).map_err(|e| e.to_string())
 }
 
+/// The frameless main window only gets a small icon, so the taskbar (which wants ICON_BIG) showed a blank
+/// document. Set both sizes from the icon embedded in our own exe.
+fn set_taskbar_icon(app: &AppHandle) {
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+        use windows::Win32::UI::Shell::ExtractIconExW;
+        use windows::Win32::UI::WindowsAndMessaging::{HICON, ICON_BIG, ICON_SMALL, SendMessageW, WM_SETICON};
+        use windows::core::HSTRING;
+        let (Some(window), Ok(exe)) = (app.get_webview_window("main"), std::env::current_exe()) else {
+            return;
+        };
+        let Ok(hwnd) = window.hwnd() else {
+            return;
+        };
+        let hwnd = HWND(hwnd.0);
+        let (mut large, mut small) = (HICON::default(), HICON::default());
+        let found = unsafe { ExtractIconExW(&HSTRING::from(exe.as_os_str()), 0, Some(&mut large), Some(&mut small), 1) };
+        if found == 0 {
+            return;
+        }
+        unsafe {
+            SendMessageW(hwnd, WM_SETICON, Some(WPARAM(ICON_BIG as usize)), Some(LPARAM(large.0 as isize)));
+            SendMessageW(hwnd, WM_SETICON, Some(WPARAM(ICON_SMALL as usize)), Some(LPARAM(small.0 as isize)));
+        }
+    }
+}
+
 /// While the window is hidden or minimized, WebView2 trims its memory and stops painting; audio keeps playing.
 fn sync_memory_target(app: &AppHandle) {
     #[cfg(windows)]
@@ -370,6 +398,7 @@ fn main() {
         .manage(ServerPort::default())
         .manage(CloseToTray::default())
         .setup(|app| {
+            set_taskbar_icon(app.handle());
             build_tray(app.handle())?;
             if let Err(message) = start_server(app.handle()) {
                 report(app.handle(), message);
