@@ -9,12 +9,10 @@ export component DialogFrame inherits Rectangle {
     callback dismiss();
     in property <float> pop: 1;
     background: Theme.backdrop.with-alpha(Theme.backdrop.alpha / 255 * pop);
-    animate background { duration: Theme.fast; }
     TouchArea { }
     Rectangle {
         opacity: root.pop;
         transform-scale: 0.96 + 0.04 * root.pop;
-        animate opacity, transform-scale { duration: Theme.fast; easing: ease-out; }
         x: (parent.width - self.width) / 2;
         y: max(16px, (parent.height - self.height) / 2);
         width: min(root.card-w, root.width - 32px);
@@ -60,7 +58,7 @@ export component EditDialog inherits DialogFrame {
     callback save(string, string);
     card-w: 560px;
     Text {
-        text: L.s.edit-details;
+        text: L.edit-details;
         font-size: 22px;
         font-weight: 700;
         color: Theme.text;
@@ -78,12 +76,12 @@ export component EditDialog inherits DialogFrame {
             }
             TextBtn {
                 height: 36px;
-                text: L.s.choose-cover;
+                text: L.choose-cover;
                 clicked => { root.choose-cover(); }
             }
             if root.cover.a.width > 0: TextBtn {
                 height: 36px;
-                text: L.s.remove-cover;
+                text: L.remove-cover;
                 clicked => { root.remove-cover(); }
             }
         }
@@ -91,11 +89,11 @@ export component EditDialog inherits DialogFrame {
             spacing: 12px;
             alignment: LayoutAlignment.start;
             Field {
-                label: L.s.playlist-name;
+                label: L.playlist-name;
                 text <=> root.name;
             }
             Field {
-                label: L.s.description;
+                label: L.description;
                 text <=> root.desc;
                 multiline: true;
             }
@@ -109,12 +107,12 @@ export component EditDialog inherits DialogFrame {
     }
     Actions {
         TextBtn {
-            text: L.s.cancel;
+            text: L.cancel;
             clicked => { root.dismiss(); }
         }
         TextBtn {
             primary: true;
-            text: L.s.save;
+            text: L.save;
             enabled: !root.busy && root.name != "";
             clicked => { root.save(root.name, root.desc); }
         }
@@ -132,18 +130,18 @@ export component RenameDialog inherits DialogFrame {
         color: Theme.text;
     }
     f := Field {
-        label: L.s.playlist-name;
+        label: L.playlist-name;
         text <=> root.name;
         accepted(t) => { root.save(t); }
     }
     Actions {
         TextBtn {
-            text: L.s.cancel;
+            text: L.cancel;
             clicked => { root.dismiss(); }
         }
         TextBtn {
             primary: true;
-            text: L.s.save;
+            text: L.save;
             enabled: root.name != "";
             clicked => { root.save(root.name); }
         }
@@ -173,7 +171,7 @@ export component ImportDialog inherits DialogFrame {
     callback copy-unmatched();
     card-w: 520px;
     Text {
-        text: L.s.import-playlist;
+        text: L.import-playlist;
         font-size: 22px;
         font-weight: 700;
         color: Theme.text;
@@ -182,12 +180,12 @@ export component ImportDialog inherits DialogFrame {
         spacing: 4px;
         alignment: LayoutAlignment.start;
         Pill {
-            text: L.s.import-from-link;
+            text: L.import-from-link;
             selected: root.tab == 0;
             clicked => { root.tab = 0; }
         }
         Pill {
-            text: L.s.import-from-text;
+            text: L.import-from-text;
             selected: root.tab == 1;
             clicked => { root.tab = 1; }
         }
@@ -195,7 +193,7 @@ export component ImportDialog inherits DialogFrame {
     if !root.running && !root.finished && root.tab == 0: VerticalLayout {
         spacing: 6px;
         Field {
-            label: L.s.playlist-link;
+            label: L.playlist-link;
             text <=> root.url;
             placeholder: "https://open.spotify.com/playlist/…";
             accepted => { root.start(); }
@@ -207,7 +205,7 @@ export component ImportDialog inherits DialogFrame {
             font-size: 12px;
         }
         Text {
-            text: L.s.import-link-hint;
+            text: L.import-link-hint;
             color: Theme.muted;
             font-size: 12px;
             wrap: word-wrap;
@@ -216,16 +214,16 @@ export component ImportDialog inherits DialogFrame {
     if !root.running && !root.finished && root.tab == 1: VerticalLayout {
         spacing: 12px;
         Field {
-            label: L.s.import-lines-label;
+            label: L.import-lines-label;
             text <=> root.lines;
-            placeholder: L.s.import-lines-placeholder;
+            placeholder: L.import-lines-placeholder;
             multiline: true;
         }
         HorizontalLayout {
             spacing: 12px;
             TextBtn {
                 height: 36px;
-                text: L.s.import-choose-file;
+                text: L.import-choose-file;
                 clicked => { root.choose-file(); }
             }
             Text {
@@ -236,7 +234,7 @@ export component ImportDialog inherits DialogFrame {
             }
         }
         Field {
-            label: L.s.import-name-label;
+            label: L.import-name-label;
             text <=> root.name;
         }
     }
@@ -295,7 +293,7 @@ export component ImportDialog inherits DialogFrame {
                 alignment: LayoutAlignment.start;
                 TextBtn {
                     height: 36px;
-                    text: L.s.copy-list;
+                    text: L.copy-list;
                     clicked => { root.copy-unmatched(); }
                 }
             }
@@ -309,7 +307,7 @@ export component ImportDialog inherits DialogFrame {
     }
     Actions {
         TextBtn {
-            text: root.finished ? L.s.close : L.s.cancel;
+            text: root.finished ? L.close : L.cancel;
             clicked => {
                 if root.running {
                     root.cancel-job();
@@ -319,7 +317,7 @@ export component ImportDialog inherits DialogFrame {
         }
         if !root.running && !root.finished: TextBtn {
             primary: true;
-            text: L.s.import-btn;
+            text: L.import-btn;
             clicked => { root.start(); }
         }
     }

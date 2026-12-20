@@ -1,8 +1,10 @@
-//! UI copy in English and Indonesian, ported from client/ui/i18n.js. `Strings` is declared in
-//! ui/strings.slint; a field missing on either side is a compile error. `{name}` slots are filled
-//! with `fill`.
+//! UI copy in English and Indonesian, ported from client/ui/i18n.js. build.rs turns the field list
+//! below into the Slint `L` global and `apply`, which copies a `Strings` into it. `{name}` slots are
+//! filled with `fill`.
 
-use crate::Strings;
+use slint::SharedString;
+
+include!(concat!(env!("OUT_DIR"), "/strings_apply.rs"));
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Lang {
@@ -27,6 +29,11 @@ impl Lang {
 
 macro_rules! strings {
     ($($field:ident: $en:expr, $id:expr;)*) => {
+        #[derive(Clone, Default)]
+        pub struct Strings {
+            $(pub $field: SharedString,)*
+        }
+
         pub fn strings(lang: Lang) -> Strings {
             match lang {
                 Lang::En => Strings { $($field: $en.into(),)* },

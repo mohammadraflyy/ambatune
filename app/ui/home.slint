@@ -25,7 +25,7 @@ component Tile inherits Pressable {
     height: 56px;
     border-radius: 4px;
     clip: true;
-    label: L.s.play + " " + tile.title;
+    label: L.play + " " + tile.title;
     background: self.hovered && !self.pressed ? Theme.tile-hover : Theme.tile;
     animate background { duration: Theme.medium; }
     HorizontalLayout {
@@ -114,7 +114,7 @@ export component Card inherits Rectangle {
         enabled: root.card.count > 0;
         show: open-btn.hovered || self.hovered || root.playing-now;
         playing: root.playing-now;
-        label: L.s.play + " " + root.card.title;
+        label: L.play + " " + root.card.title;
         clicked => { root.play(); }
     }
 }
@@ -186,10 +186,10 @@ component SectionHead inherits HorizontalLayout {
     Rectangle { }
     if root.show-all: all-btn := Pressable {
         width: t.preferred-width + 8px;
-        label: L.s.show-all;
+        label: L.show-all;
         clicked => { root.all(); }
         t := Text {
-            text: L.s.show-all;
+            text: L.show-all;
             font-size: 14px;
             font-weight: 700;
             color: all-btn.hovered ? Theme.text : Theme.muted;
@@ -227,7 +227,7 @@ export component ErrorBox inherits VerticalLayout {
         alignment: start;
         padding-top: 8px;
         TextBtn {
-            text: L.s.try-again;
+            text: L.try-again;
             clicked => { root.try-again(); }
         }
     }
@@ -242,13 +242,13 @@ component RecentBlock inherits VerticalLayout {
     callback play-tile(int);
     callback show-all();
     SectionHead {
-        text: L.s.recently-played;
+        text: L.recently-played;
         show-all: true;
         all => { root.show-all(); }
     }
     Rectangle { height: 8px; }
     if root.tiles.length == 0: Text {
-        text: L.s.nothing-played;
+        text: L.nothing-played;
         color: Theme.muted;
         wrap: word-wrap;
     }
@@ -338,16 +338,16 @@ export component HomeView inherits Rectangle {
                 padding-right: Theme.view-pad;
                 padding-bottom: 32px;
                 if root.error != "": ErrorBox {
-                    title: L.s.home-error;
+                    title: L.home-error;
                     message: root.error;
                     try-again => { root.retry(); }
                 }
                 if root.loading: VerticalLayout {
                     padding-top: 32px;
-                    SectionHead { text: L.s.made-for-you; }
+                    SectionHead { text: L.made-for-you; }
                     CardSkeletons { }
                     Rectangle { height: 32px; }
-                    SectionHead { text: L.s.recommended-playlists; }
+                    SectionHead { text: L.recommended-playlists; }
                     CardSkeletons { }
                 }
                 for sid[i] in root.order: VerticalLayout {
@@ -365,7 +365,7 @@ export component HomeView inherits Rectangle {
                     }
                     if sid == 1 && root.daily.length > 0: VerticalLayout {
                         padding-top: 32px;
-                        SectionHead { text: L.s.daily-mixes; }
+                        SectionHead { text: L.daily-mixes; }
                         Rectangle { height: 6px; }
                         CardGrid {
                             cards: root.daily;
@@ -377,10 +377,10 @@ export component HomeView inherits Rectangle {
                     }
                     if sid == 2: VerticalLayout {
                         padding-top: 32px;
-                        SectionHead { text: L.s.made-for-you; }
+                        SectionHead { text: L.made-for-you; }
                         Rectangle { height: 6px; }
                         if root.mixes.length == 0: Text {
-                            text: L.s.mixes-empty;
+                            text: L.mixes-empty;
                             color: Theme.muted;
                         }
                         CardGrid {
@@ -393,10 +393,10 @@ export component HomeView inherits Rectangle {
                     }
                     if sid == 3: VerticalLayout {
                         padding-top: 32px;
-                        SectionHead { text: L.s.recommended-playlists; }
+                        SectionHead { text: L.recommended-playlists; }
                         Rectangle { height: 6px; }
                         if root.playlists.length == 0: Text {
-                            text: L.s.playlists-empty;
+                            text: L.playlists-empty;
                             color: Theme.muted;
                         }
                         CardGrid {

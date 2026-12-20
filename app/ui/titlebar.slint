@@ -91,7 +91,7 @@ export component TitleBar inherits Rectangle {
             HistoryBtn {
                 back: true;
                 enabled: root.can-back;
-                label: L.s.back;
+                label: L.back;
                 clicked => { root.back(); }
             }
         }
@@ -99,7 +99,7 @@ export component TitleBar inherits Rectangle {
             alignment: center;
             HistoryBtn {
                 enabled: root.can-forward;
-                label: L.s.forward;
+                label: L.forward;
                 clicked => { root.forward(); }
             }
         }
@@ -115,7 +115,7 @@ export component TitleBar inherits Rectangle {
                 width: 48px;
                 height: 48px;
                 border-radius: 24px;
-                label: L.s.home;
+                label: L.home;
                 background: Theme.raise;
                 clicked => { root.home(); }
                 Icon {
@@ -153,7 +153,7 @@ export component TitleBar inherits Rectangle {
                         if input.text == "": Text {
                             x: 0;
                             width: parent.width;
-                            text: L.s.search-placeholder;
+                            text: L.search-placeholder;
                             color: Theme.muted;
                             font-size: 15px;
                             vertical-alignment: center;
@@ -167,7 +167,7 @@ export component TitleBar inherits Rectangle {
                             single-line: true;
                             selection-background-color: Theme.accent.with-alpha(0.4);
                             selection-foreground-color: Theme.text;
-                            accessible-label: L.s.search-label;
+                            accessible-label: L.search-label;
                             accepted => {
                                 root.search(self.text);
                             }
@@ -191,17 +191,17 @@ export component TitleBar inherits Rectangle {
             spacing: 4px;
             WinBtn {
                 kind: 0;
-                label: L.s.minimize;
+                label: L.minimize;
                 clicked => { root.minimize(); }
             }
             WinBtn {
                 kind: root.maximized ? 2 : 1;
-                label: root.maximized ? L.s.restore : L.s.maximize;
+                label: root.maximized ? L.restore : L.maximize;
                 clicked => { root.toggle-maximize(); }
             }
             WinBtn {
                 kind: 3;
-                label: L.s.close;
+                label: L.close;
                 clicked => { root.close-window(); }
             }
         }

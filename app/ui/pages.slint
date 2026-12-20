@@ -30,13 +30,13 @@ export component SearchGrid inherits Rectangle {
                 padding-top: 56px;
                 spacing: 8px;
                 Text {
-                    text: L.s.search-label;
+                    text: L.search-label;
                     font-size: 28px;
                     font-weight: 700;
                     color: Theme.text;
                 }
                 Text {
-                    text: L.s.search-start-text;
+                    text: L.search-start-text;
                     color: Theme.muted;
                     wrap: word-wrap;
                 }
@@ -69,7 +69,7 @@ export component SearchGrid inherits Rectangle {
                 padding-bottom: 32px;
                 if root.loading: CardSkeletons { }
                 if root.error != "": ErrorBox {
-                    title: L.s.search-failed;
+                    title: L.search-failed;
                     message: root.error;
                     try-again => { root.retry(); }
                 }

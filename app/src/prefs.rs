@@ -69,6 +69,7 @@ impl App {
         ui.set_home_order(vm(order));
         self.apply_scale();
         self.apply_background();
+        self.render_sidebar();
         crate::kick_pump(400);
     }
 

@@ -30,7 +30,7 @@ use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use api::{Api, enc};
-use i18n::{Lang, Text};
+use i18n::{Lang, Strings, Text};
 use images::{Images, LARGE, MEDIUM, SMALL, yt};
 use player::{Queue, Repeat};
 use settings::{Session, Settings};
@@ -286,17 +286,39 @@ fn soon(f: impl FnOnce(&mut App) + 'static) {
     }
 }
 
-/// Animates something in: `set(0)` now, `set(1)` a frame later so Slint's `animate` has a change to
-/// ease, with frames pumped until it settles.
-fn pop_in(ui: &AppWindow, set: fn(&AppWindow, f32)) {
-    set(ui, 0.0);
+/// Eases a float property from `from` to `to` over `ms` (ease-out cubic) on a 16 ms timer that stops
+/// when done. Slint's `animate` did not repaint these state-driven changes without input (spike G3),
+/// so they are driven from Rust like the lyrics glide. Animations off: jumps straight to `to`.
+fn tween(ui: &AppWindow, set: fn(&AppWindow, f32), from: f32, to: f32, ms: u64) {
+    let off = ui.global::<Theme>().get_reduce_motion();
+    if off || ms == 0 {
+        set(ui, to);
+        return;
+    }
+    set(ui, from);
+    let start = Instant::now();
     let weak = ui.as_weak();
-    Timer::single_shot(Duration::from_millis(16), move || {
-        if let Some(ui) = weak.upgrade() {
-            set(&ui, 1.0);
+    let timer = Rc::new(Timer::default());
+    let keep = timer.clone();
+    timer.start(TimerMode::Repeated, Duration::from_millis(16), move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let p = (start.elapsed().as_secs_f32() / (ms as f32 / 1000.0)).min(1.0);
+        let eased = 1.0 - (1.0 - p).powi(3);
+        let v = from + (to - from) * eased;
+        if std::env::var_os("AMBATUNE_ANIM_LOG").is_some() {
+            eprintln!("tween {:.3} {v:.2}", now_ms() as f64 / 1000.0);
+        }
+        set(&ui, v);
+        ui.window().request_redraw();
+        if p >= 1.0 {
+            keep.stop();
         }
     });
-    kick_pump(400);
+}
+
+/// Fades and scales something in (menus, dialogs, toasts, pages).
+fn pop_in(ui: &AppWindow, set: fn(&AppWindow, f32)) {
+    tween(ui, set, 0.0, 1.0, 150);
 }
 
 fn vm<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
@@ -354,7 +376,7 @@ impl App {
         self.text = Text { lang };
         self.s = i18n::strings(lang);
         let ui = self.ui();
-        ui.global::<L>().set_s(self.s.clone());
+        i18n::apply(&ui.global::<L>(), &self.s);
         self.render_all();
     }
 
@@ -833,7 +855,14 @@ impl App {
             })
             .collect();
         ui.set_playlists(vm(rows));
-        ui.set_rail(self.settings.sidebar == "collapsed");
+        let rail = self.settings.sidebar == "collapsed";
+        let want = if rail { 72.0 } else { self.settings.look.sidebar_width.clamp(220, 480) as f32 };
+        let have = ui.get_side_w();
+        if (have - want).abs() > 0.5 {
+            // Collapse/expand eases the width; the rail content switches at the start (or end) of it.
+            tween(&ui, AppWindow::set_side_w, have, want, 250);
+        }
+        ui.set_rail(rail);
     }
 
     // ---- images arriving
@@ -1556,7 +1585,11 @@ impl App {
         if p >= 0 {
             ui.set_last_panel(p);
         }
-        kick_pump(400);
+        let have = ui.get_panel_open();
+        let want = if p >= 0 { 1.0 } else { 0.0 };
+        if have != want {
+            tween(&ui, AppWindow::set_panel_open, have, want, 250);
+        }
         if p == 1 {
             self.load_recent_panel();
         }
@@ -2360,7 +2393,6 @@ fn wire(ui: &AppWindow, tray: &Tray) {
         a.settings.sidebar = if a.settings.sidebar == "collapsed" { "expanded".into() } else { "collapsed".into() };
         a.save_settings();
         a.render_sidebar();
-        kick_pump(400);
     }));
     ui.on_create_playlist(|name| app_rc().borrow_mut().create_playlist(name.trim().to_string(), None));
     ui.on_open_recent(on(|a| a.open_recent()));
@@ -2725,6 +2757,7 @@ fn wire(ui: &AppWindow, tray: &Tray) {
         soon(move |a| {
             a.settings.look.sidebar_width = (a.settings.look.sidebar_width + d.round() as i32).clamp(220, 480);
             a.ui().global::<Theme>().set_side(a.settings.look.sidebar_width as f32);
+            a.ui().set_side_w(a.settings.look.sidebar_width as f32);
             a.save_settings();
         })
     });

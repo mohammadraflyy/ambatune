@@ -53,7 +53,7 @@ export component LyricsView inherits Rectangle {
             for line[i] in root.lines: line-btn := Pressable {
                 property <bool> is-active: i == root.active;
                 property <bool> past: i < root.active;
-                label: line.text != "" ? line.text : L.s.instrumental;
+                label: line.text != "" ? line.text : L.instrumental;
                 height: line.text != "" ? txt.preferred-height + 20px : root.font * 1.25 + 32px;
                 border-radius: 4px;
                 // StyledText accepts pointer moves, so hovering it would steal the hover from the line's
@@ -138,13 +138,13 @@ export component LyricsView inherits Rectangle {
             padding-top: 48px;
             spacing: 8px;
             Text {
-                text: L.s.lyrics;
+                text: L.lyrics;
                 font-size: 28px;
                 font-weight: 700;
                 color: Theme.text;
             }
             Text {
-                text: L.s.lyrics-no-track;
+                text: L.lyrics-no-track;
                 color: Theme.muted;
             }
         }
@@ -156,7 +156,7 @@ export component LyricsView inherits Rectangle {
             }
         }
         if root.state == 3 || root.state == 4: Text {
-            text: root.state == 3 ? L.s.lyrics-unsynced : L.s.lyrics-none;
+            text: root.state == 3 ? L.lyrics-unsynced : L.lyrics-none;
             color: Theme.muted;
         }
         if root.state == 3: Flickable {
@@ -171,7 +171,7 @@ export component LyricsView inherits Rectangle {
             }
         }
         if root.state == 5: ErrorBox {
-            title: L.s.lyrics-error;
+            title: L.lyrics-error;
             message: root.error;
             try-again => { root.retry(); }
         }

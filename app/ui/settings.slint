@@ -127,10 +127,10 @@ component SectionBar inherits Rectangle {
                 border-radius: 18px;
                 border-width: 1px;
                 border-color: self.hovered ? Theme.strong : Theme.border;
-                label: L.s.reset-section;
+                label: L.reset-section;
                 clicked => { root.reset(); }
                 rt := Text {
-                    text: L.s.reset-section;
+                    text: L.reset-section;
                     font-size: 13px;
                     font-weight: 700;
                     color: Theme.text;
@@ -209,7 +209,7 @@ export component SettingsPage inherits Rectangle {
             spacing: 16px;
             padding-bottom: 16px;
             Text {
-                text: L.s.settings;
+                text: L.settings;
                 font-size: 32px;
                 font-weight: 700;
                 letter-spacing: -0.64px;
@@ -225,10 +225,10 @@ export component SettingsPage inherits Rectangle {
                     border-radius: 18px;
                     border-width: 1px;
                     border-color: self.hovered ? Theme.strong : Theme.border;
-                    label: L.s.reset-all;
+                    label: L.reset-all;
                     clicked => { root.reset-all(); }
                     at := Text {
-                        text: L.s.reset-all;
+                        text: L.reset-all;
                         font-size: 13px;
                         font-weight: 700;
                         color: Theme.text;
@@ -252,7 +252,7 @@ export component SettingsPage inherits Rectangle {
                     background: Theme.raise;
                     if search.text == "": Text {
                         x: 14px;
-                        text: L.s.settings-search;
+                        text: L.settings-search;
                         color: Theme.muted;
                         height: parent.height;
                         vertical-alignment: center;
@@ -264,7 +264,7 @@ export component SettingsPage inherits Rectangle {
                         color: Theme.text;
                         single-line: true;
                         vertical-alignment: center;
-                        accessible-label: L.s.settings-search;
+                        accessible-label: L.settings-search;
                     }
                 }
                 Rectangle { height: 8px; }
@@ -279,8 +279,8 @@ export component SettingsPage inherits Rectangle {
                     }
                 }
                 for name[i] in [
-                    L.s.appearance, L.s.layout-section, L.s.playback, L.s.sound-enhancer, L.s.library-section,
-                    L.s.window-section, "Discord", L.s.language-section, L.s.updates-section, L.s.about,
+                    L.appearance, L.layout-section, L.playback, L.sound-enhancer, L.library-section,
+                    L.window-section, "Discord", L.language-section, L.updates-section, L.about,
                 ]: Pressable {
                     height: 36px;
                     border-radius: 6px;
@@ -302,37 +302,35 @@ export component SettingsPage inherits Rectangle {
             }
             flick := Flickable {
                 opacity: root.fade;
-                animate opacity { duration: Theme.medium; easing: ease-out; }
                 content := VerticalLayout {
                     x: (1 - root.fade) * 12px;
-                    animate x { duration: Theme.medium; easing: ease-out; }
                     alignment: start;
                     max-width: 680px;
                     padding-bottom: 48px;
 
-                    if root.show(0, L.s.appearance + " " + L.s.theme + " " + L.s.theme-dark + " " + L.s.theme-black + " " + L.s.theme-light + " " + L.s.appearance + " " + L.s.accent + " " + L.s.custom-color + " " + L.s.background + " " + L.s.bg-none + " " + L.s.bg-solid + " " + L.s.bg-gradient + " " + L.s.bg-image + " " + L.s.bg-cover + " " + L.s.bg-blur + " " + L.s.bg-dim + " " + L.s.panel-opacity + " " + L.s.corner-radius + " " + L.s.radius-sharp + " " + L.s.radius-normal + " " + L.s.radius-round + " " + L.s.text-size + " " + L.s.font + " Inter " + L.s.font-system + " " + L.s.density + " " + L.s.density-compact + " " + L.s.density-comfortable + " " + L.s.density-spacious + " " + L.s.animations + " " + L.s.motion-system + " " + L.s.motion-on + " " + L.s.motion-off): VerticalLayout {
+                    if root.show(0, L.appearance + " " + L.theme + " " + L.theme-dark + " " + L.theme-black + " " + L.theme-light + " " + L.appearance + " " + L.accent + " " + L.custom-color + " " + L.background + " " + L.bg-none + " " + L.bg-solid + " " + L.bg-gradient + " " + L.bg-image + " " + L.bg-cover + " " + L.bg-blur + " " + L.bg-dim + " " + L.panel-opacity + " " + L.corner-radius + " " + L.radius-sharp + " " + L.radius-normal + " " + L.radius-round + " " + L.text-size + " " + L.font + " Inter " + L.font-system + " " + L.density + " " + L.density-compact + " " + L.density-comfortable + " " + L.density-spacious + " " + L.animations + " " + L.motion-system + " " + L.motion-on + " " + L.motion-off): VerticalLayout {
                         SectionBar {
-                            title: L.s.appearance;
+                            title: L.appearance;
                             reset => { root.reset-section("appearance"); }
                         }
                         Setting {
                             query: root.q;
-                            words: L.s.theme + " " + L.s.theme-dark + " " + L.s.theme-black + " " + L.s.theme-light + " " + L.s.appearance;
+                            words: L.theme + " " + L.theme-dark + " " + L.theme-black + " " + L.theme-light + " " + L.appearance;
                             Row {
-                                label: L.s.theme;
+                                label: L.theme;
                                 Select {
-                                    options: [L.s.theme-dark, L.s.theme-black, L.s.theme-light];
+                                    options: [L.theme-dark, L.theme-black, L.theme-light];
                                     current: root.p.theme;
-                                    label: L.s.theme;
+                                    label: L.theme;
                                     picked(i) => { root.pref("theme", ["dark", "black", "light"][i]); }
                                 }
                             }
                         }
                         Setting {
                             query: root.q;
-                            words: L.s.accent + " " + L.s.custom-color;
+                            words: L.accent + " " + L.custom-color;
                             Row {
-                                label: L.s.accent;
+                                label: L.accent;
                                 HorizontalLayout {
                                     spacing: 6px;
                                     for a in [
@@ -348,7 +346,7 @@ export component SettingsPage inherits Rectangle {
                                         Swatch {
                                             c: Theme.light ? a.light : a.dark;
                                             on: root.p.accent == a.name;
-                                            label: a.name == "green" ? L.s.green : a.name == "blue" ? L.s.blue : a.name == "purple" ? L.s.purple : a.name == "pink" ? L.s.pink : a.name == "orange" ? L.s.orange : a.name == "red" ? L.s.red : L.s.teal;
+                                            label: a.name == "green" ? L.green : a.name == "blue" ? L.blue : a.name == "purple" ? L.purple : a.name == "pink" ? L.pink : a.name == "orange" ? L.orange : a.name == "red" ? L.red : L.teal;
                                             clicked => { root.pref("accent", a.name); }
                                         }
                                     }
@@ -357,55 +355,55 @@ export component SettingsPage inherits Rectangle {
                                         Swatch {
                                             custom: true;
                                             on: root.p.accent == "custom";
-                                            label: L.s.custom-color;
+                                            label: L.custom-color;
                                             clicked => { root.pref("accent", "custom"); }
                                         }
                                     }
                                 }
                             }
                             Row {
-                                label: L.s.custom-color;
+                                label: L.custom-color;
                                 ColorField {
                                     hex: root.p.custom-hex;
                                     swatch: Theme.accent;
-                                    label: L.s.custom-color;
+                                    label: L.custom-color;
                                     apply(h) => { root.pref("accentCustom", h); }
                                 }
                             }
-                            Hint { text: root.p.accent-adjusted ? L.s.accent-adjusted : L.s.custom-color-hint; }
+                            Hint { text: root.p.accent-adjusted ? L.accent-adjusted : L.custom-color-hint; }
                         }
                         Setting {
                             query: root.q;
-                            words: L.s.background + " " + L.s.bg-none + " " + L.s.bg-solid + " " + L.s.bg-gradient + " " + L.s.bg-image + " " + L.s.bg-cover + " " + L.s.bg-blur + " " + L.s.bg-dim + " " + L.s.panel-opacity;
+                            words: L.background + " " + L.bg-none + " " + L.bg-solid + " " + L.bg-gradient + " " + L.bg-image + " " + L.bg-cover + " " + L.bg-blur + " " + L.bg-dim + " " + L.panel-opacity;
                             Row {
-                                label: L.s.background;
+                                label: L.background;
                                 Select {
-                                    options: [L.s.bg-none, L.s.bg-solid, L.s.bg-gradient, L.s.bg-image, L.s.bg-cover];
+                                    options: [L.bg-none, L.bg-solid, L.bg-gradient, L.bg-image, L.bg-cover];
                                     current: root.p.bg-type;
-                                    label: L.s.background;
+                                    label: L.background;
                                     picked(i) => { root.pref("bgType", ["none", "solid", "gradient", "image", "cover"][i]); }
                                 }
                             }
                             if root.p.bg-type == 1 || root.p.bg-type == 2: Row {
-                                label: L.s.bg-color1;
+                                label: L.bg-color1;
                                 ColorField {
                                     hex: root.p.bg-c1;
                                     swatch: Theme.bg-c1;
-                                    label: L.s.bg-color1;
+                                    label: L.bg-color1;
                                     apply(h) => { root.pref("bgC1", h); }
                                 }
                             }
                             if root.p.bg-type == 2: Row {
-                                label: L.s.bg-color2;
+                                label: L.bg-color2;
                                 ColorField {
                                     hex: root.p.bg-c2;
                                     swatch: Theme.bg-c2;
-                                    label: L.s.bg-color2;
+                                    label: L.bg-color2;
                                     apply(h) => { root.pref("bgC2", h); }
                                 }
                             }
                             if root.p.bg-type == 2: RangeRow {
-                                label: L.s.bg-angle;
+                                label: L.bg-angle;
                                 maximum: 360;
                                 step: 5;
                                 unit: "°";
@@ -413,15 +411,15 @@ export component SettingsPage inherits Rectangle {
                                 changed(v) => { root.pref("bgAngle", round(v)); }
                             }
                             if root.p.bg-type == 3: Row {
-                                label: L.s.bg-image-file;
+                                label: L.bg-image-file;
                                 TextBtn {
                                     height: 36px;
-                                    text: L.s.choose-image;
+                                    text: L.choose-image;
                                     clicked => { root.pick-bg-image(); }
                                 }
                             }
                             if root.p.bg-type >= 3: RangeRow {
-                                label: L.s.bg-blur;
+                                label: L.bg-blur;
                                 maximum: 40;
                                 step: 2;
                                 unit: "px";
@@ -430,7 +428,7 @@ export component SettingsPage inherits Rectangle {
                                 changed(v) => { root.pref("bgBlur", round(v)); }
                             }
                             if root.p.bg-type >= 1: RangeRow {
-                                label: L.s.bg-dim;
+                                label: L.bg-dim;
                                 maximum: 90;
                                 step: 5;
                                 unit: "%";
@@ -438,7 +436,7 @@ export component SettingsPage inherits Rectangle {
                                 changed(v) => { root.pref("bgDim", round(v)); }
                             }
                             if root.p.bg-type >= 1: RangeRow {
-                                label: L.s.panel-opacity;
+                                label: L.panel-opacity;
                                 minimum: 20;
                                 maximum: 100;
                                 step: 5;
@@ -446,26 +444,26 @@ export component SettingsPage inherits Rectangle {
                                 value: root.p.panel-opacity;
                                 changed(v) => { root.pref("panelOpacity", round(v)); }
                             }
-                            if root.p.bg-type >= 1 && root.p.contrast-clamped: Hint { text: L.s.contrast-clamped; }
+                            if root.p.bg-type >= 1 && root.p.contrast-clamped: Hint { text: L.contrast-clamped; }
                         }
                         Setting {
                             query: root.q;
-                            words: L.s.corner-radius + " " + L.s.radius-sharp + " " + L.s.radius-normal + " " + L.s.radius-round;
+                            words: L.corner-radius + " " + L.radius-sharp + " " + L.radius-normal + " " + L.radius-round;
                             Row {
-                                label: L.s.corner-radius;
+                                label: L.corner-radius;
                                 Select {
-                                    options: [L.s.radius-sharp, L.s.radius-normal, L.s.radius-round];
+                                    options: [L.radius-sharp, L.radius-normal, L.radius-round];
                                     current: root.p.radius;
-                                    label: L.s.corner-radius;
+                                    label: L.corner-radius;
                                     picked(i) => { root.pref("radius", ["sharp", "normal", "round"][i]); }
                                 }
                             }
                         }
                         Setting {
                             query: root.q;
-                            words: L.s.text-size;
+                            words: L.text-size;
                             RangeRow {
-                                label: L.s.text-size;
+                                label: L.text-size;
                                 minimum: 90;
                                 maximum: 125;
                                 step: 5;
@@ -477,69 +475,69 @@ export component SettingsPage inherits Rectangle {
                         }
                         Setting {
                             query: root.q;
-                            words: L.s.font + " Inter " + L.s.font-system;
+                            words: L.font + " Inter " + L.font-system;
                             Row {
-                                label: L.s.font;
+                                label: L.font;
                                 Select {
-                                    options: ["Inter", L.s.font-system];
+                                    options: ["Inter", L.font-system];
                                     current: root.p.font;
-                                    label: L.s.font;
+                                    label: L.font;
                                     picked(i) => { root.pref("font", ["inter", "system"][i]); }
                                 }
                             }
                         }
                         Setting {
                             query: root.q;
-                            words: L.s.density + " " + L.s.density-compact + " " + L.s.density-comfortable + " " + L.s.density-spacious;
+                            words: L.density + " " + L.density-compact + " " + L.density-comfortable + " " + L.density-spacious;
                             Row {
-                                label: L.s.density;
+                                label: L.density;
                                 Select {
-                                    options: [L.s.density-compact, L.s.density-comfortable, L.s.density-spacious];
+                                    options: [L.density-compact, L.density-comfortable, L.density-spacious];
                                     current: root.p.density;
-                                    label: L.s.density;
+                                    label: L.density;
                                     picked(i) => { root.pref("density", ["compact", "comfortable", "spacious"][i]); }
                                 }
                             }
                         }
                         Setting {
                             query: root.q;
-                            words: L.s.animations + " " + L.s.motion-system + " " + L.s.motion-on + " " + L.s.motion-off;
+                            words: L.animations + " " + L.motion-system + " " + L.motion-on + " " + L.motion-off;
                             Row {
-                                label: L.s.animations;
+                                label: L.animations;
                                 Select {
-                                    options: [L.s.motion-system, L.s.motion-on, L.s.motion-off];
+                                    options: [L.motion-system, L.motion-on, L.motion-off];
                                     current: root.p.motion;
-                                    label: L.s.animations;
+                                    label: L.animations;
                                     picked(i) => { root.pref("motion", ["system", "on", "off"][i]); }
                                 }
                             }
-                            if root.p.system-reduced: Hint { text: L.s.motion-hint; }
+                            if root.p.system-reduced: Hint { text: L.motion-hint; }
                         }
                     }
 
-                    if root.show(1, L.s.layout-section + " " + L.s.sidebar-side + " " + L.s.side-left + " " + L.s.side-right + " " + L.s.sidebar-width + " " + L.s.bar-style + " " + L.s.bar-standard + " " + L.s.bar-compact + " " + L.s.right-panel + " " + L.s.panel-closed + " " + L.s.queue + " " + L.s.recently-played + " " + L.s.home-sections + " " + L.s.recently-played + " " + L.s.daily-mixes + " " + L.s.made-for-you + " " + L.s.recommended-playlists + " " + L.s.card-size + " " + L.s.size-small + " " + L.s.size-medium + " " + L.s.size-large + " " + L.s.show-quality + " " + L.s.show-lyrics-button): VerticalLayout {
+                    if root.show(1, L.layout-section + " " + L.sidebar-side + " " + L.side-left + " " + L.side-right + " " + L.sidebar-width + " " + L.bar-style + " " + L.bar-standard + " " + L.bar-compact + " " + L.right-panel + " " + L.panel-closed + " " + L.queue + " " + L.recently-played + " " + L.home-sections + " " + L.recently-played + " " + L.daily-mixes + " " + L.made-for-you + " " + L.recommended-playlists + " " + L.card-size + " " + L.size-small + " " + L.size-medium + " " + L.size-large + " " + L.show-quality + " " + L.show-lyrics-button): VerticalLayout {
                         SectionBar {
-                            title: L.s.layout-section;
+                            title: L.layout-section;
                             reset => { root.reset-section("layout"); }
                         }
                         Setting {
                             query: root.q;
-                            words: L.s.sidebar-side + " " + L.s.side-left + " " + L.s.side-right;
+                            words: L.sidebar-side + " " + L.side-left + " " + L.side-right;
                             Row {
-                                label: L.s.sidebar-side;
+                                label: L.sidebar-side;
                                 Select {
-                                    options: [L.s.side-left, L.s.side-right];
+                                    options: [L.side-left, L.side-right];
                                     current: root.p.side;
-                                    label: L.s.sidebar-side;
+                                    label: L.sidebar-side;
                                     picked(i) => { root.pref("sidebarSide", ["left", "right"][i]); }
                                 }
                             }
                         }
                         Setting {
                             query: root.q;
-                            words: L.s.sidebar-width;
+                            words: L.sidebar-width;
                             RangeRow {
-                                label: L.s.sidebar-width;
+                                label: L.sidebar-width;
                                 minimum: 220;
                                 maximum: 480;
                                 step: 10;
@@ -550,35 +548,35 @@ export component SettingsPage inherits Rectangle {
                         }
                         Setting {
                             query: root.q;
-                            words: L.s.bar-style + " " + L.s.bar-standard + " " + L.s.bar-compact;
+                            words: L.bar-style + " " + L.bar-standard + " " + L.bar-compact;
                             Row {
-                                label: L.s.bar-style;
+                                label: L.bar-style;
                                 Select {
-                                    options: [L.s.bar-standard, L.s.bar-compact];
+                                    options: [L.bar-standard, L.bar-compact];
                                     current: root.p.bar;
-                                    label: L.s.bar-style;
+                                    label: L.bar-style;
                                     picked(i) => { root.pref("barStyle", ["standard", "compact"][i]); }
                                 }
                             }
                         }
                         Setting {
                             query: root.q;
-                            words: L.s.right-panel + " " + L.s.panel-closed + " " + L.s.queue + " " + L.s.recently-played;
+                            words: L.right-panel + " " + L.panel-closed + " " + L.queue + " " + L.recently-played;
                             Row {
-                                label: L.s.right-panel;
+                                label: L.right-panel;
                                 Select {
-                                    options: [L.s.panel-closed, L.s.queue, L.s.recently-played];
+                                    options: [L.panel-closed, L.queue, L.recently-played];
                                     current: root.p.right-panel;
-                                    label: L.s.right-panel;
+                                    label: L.right-panel;
                                     picked(i) => { root.pref("rightPanel", ["closed", "queue", "recent"][i]); }
                                 }
                             }
                         }
                         Setting {
                             query: root.q;
-                            words: L.s.home-sections + " " + L.s.recently-played + " " + L.s.daily-mixes + " " + L.s.made-for-you + " " + L.s.recommended-playlists;
+                            words: L.home-sections + " " + L.recently-played + " " + L.daily-mixes + " " + L.made-for-you + " " + L.recommended-playlists;
                             Text {
-                                text: L.s.home-sections;
+                                text: L.home-sections;
                                 font-weight: 600;
                                 color: Theme.text;
                                 height: 32px;
@@ -609,7 +607,7 @@ export component SettingsPage inherits Rectangle {
                                     icon-size: 16px;
                                     enabled: i > 0;
                                     transform-rotation: 90deg;
-                                    label: L.s.move-up.replace-all("{name}", sec.label);
+                                    label: L.move-up.replace-all("{name}", sec.label);
                                     clicked => { root.move-home(i, i - 1); }
                                 }
                                 IconBtn {
@@ -620,34 +618,34 @@ export component SettingsPage inherits Rectangle {
                                     icon-size: 16px;
                                     enabled: i < root.home-sections.length - 1;
                                     transform-rotation: 90deg;
-                                    label: L.s.move-down.replace-all("{name}", sec.label);
+                                    label: L.move-down.replace-all("{name}", sec.label);
                                     clicked => { root.move-home(i, i + 1); }
                                 }
                             }
                         }
                         Setting {
                             query: root.q;
-                            words: L.s.card-size + " " + L.s.size-small + " " + L.s.size-medium + " " + L.s.size-large;
+                            words: L.card-size + " " + L.size-small + " " + L.size-medium + " " + L.size-large;
                             Row {
-                                label: L.s.card-size;
+                                label: L.card-size;
                                 Select {
-                                    options: [L.s.size-small, L.s.size-medium, L.s.size-large];
+                                    options: [L.size-small, L.size-medium, L.size-large];
                                     current: root.p.card-size;
-                                    label: L.s.card-size;
+                                    label: L.card-size;
                                     picked(i) => { root.pref("cardSize", ["small", "medium", "large"][i]); }
                                 }
                             }
                         }
                         Setting {
                             query: root.q;
-                            words: L.s.show-quality;
+                            words: L.show-quality;
                             Row {
-                                label: L.s.show-quality;
+                                label: L.show-quality;
                                 VerticalLayout {
                                     alignment: center;
                                     Switch {
                                         checked: root.p.show-quality;
-                                        label: L.s.show-quality;
+                                        label: L.show-quality;
                                         toggled(on) => { root.pref("showQuality", on ? "on" : "off"); }
                                     }
                                 }
@@ -655,14 +653,14 @@ export component SettingsPage inherits Rectangle {
                         }
                         Setting {
                             query: root.q;
-                            words: L.s.show-lyrics-button;
+                            words: L.show-lyrics-button;
                             Row {
-                                label: L.s.show-lyrics-button;
+                                label: L.show-lyrics-button;
                                 VerticalLayout {
                                     alignment: center;
                                     Switch {
                                         checked: root.p.show-lyrics;
-                                        label: L.s.show-lyrics-button;
+                                        label: L.show-lyrics-button;
                                         toggled(on) => { root.pref("showLyricsBtn", on ? "on" : "off"); }
                                     }
                                 }
@@ -670,85 +668,85 @@ export component SettingsPage inherits Rectangle {
                         }
                     }
 
-                    if root.show(2, L.s.playback + " " + L.s.audio-quality + " " + L.s.quality-high + " " + L.s.quality-saver + " " + L.s.crossfade + " " + L.s.crossfade-hint + " " + L.s.autoplay + " " + L.s.autoplay-hint + " " + L.s.resume + " " + L.s.resume-hint): VerticalLayout {
+                    if root.show(2, L.playback + " " + L.audio-quality + " " + L.quality-high + " " + L.quality-saver + " " + L.crossfade + " " + L.crossfade-hint + " " + L.autoplay + " " + L.autoplay-hint + " " + L.resume + " " + L.resume-hint): VerticalLayout {
                         SectionBar {
-                            title: L.s.playback;
+                            title: L.playback;
                             reset => { root.reset-section("playback"); }
                         }
                         Setting {
                             query: root.q;
-                            words: L.s.audio-quality + " " + L.s.quality-high + " " + L.s.quality-saver;
+                            words: L.audio-quality + " " + L.quality-high + " " + L.quality-saver;
                             Row {
-                                label: L.s.audio-quality;
+                                label: L.audio-quality;
                                 Select {
-                                    options: [L.s.quality-high, L.s.quality-saver];
+                                    options: [L.quality-high, L.quality-saver];
                                     current: root.p.quality;
-                                    label: L.s.audio-quality;
+                                    label: L.audio-quality;
                                     picked(i) => { root.pref("quality", ["high", "saver"][i]); }
                                 }
                             }
                         }
                         Setting {
                             query: root.q;
-                            words: L.s.crossfade + " " + L.s.crossfade-hint;
+                            words: L.crossfade + " " + L.crossfade-hint;
                             RangeRow {
-                                label: L.s.crossfade;
+                                label: L.crossfade;
                                 maximum: 12;
                                 step: 1;
                                 unit: root.p.crossfade == 0 ? "" : " s";
                                 value: root.p.crossfade;
                                 changed(v) => { root.pref("crossfade", round(v)); }
                             }
-                            Hint { text: L.s.crossfade-hint; }
+                            Hint { text: L.crossfade-hint; }
                         }
                         Setting {
                             query: root.q;
-                            words: L.s.autoplay + " " + L.s.autoplay-hint;
+                            words: L.autoplay + " " + L.autoplay-hint;
                             Row {
-                                label: L.s.autoplay;
+                                label: L.autoplay;
                                 VerticalLayout {
                                     alignment: center;
                                     Switch {
                                         checked: root.p.autoplay;
-                                        label: L.s.autoplay;
+                                        label: L.autoplay;
                                         toggled(on) => { root.pref("autoplay", on ? "on" : "off"); }
                                     }
                                 }
                             }
-                            Hint { text: L.s.autoplay-hint; }
+                            Hint { text: L.autoplay-hint; }
                         }
                         Setting {
                             query: root.q;
-                            words: L.s.resume + " " + L.s.resume-hint;
+                            words: L.resume + " " + L.resume-hint;
                             Row {
-                                label: L.s.resume;
+                                label: L.resume;
                                 VerticalLayout {
                                     alignment: center;
                                     Switch {
                                         checked: root.p.resume;
-                                        label: L.s.resume;
+                                        label: L.resume;
                                         toggled(on) => { root.pref("resume", on ? "on" : "off"); }
                                     }
                                 }
                             }
-                            Hint { text: L.s.resume-hint; }
+                            Hint { text: L.resume-hint; }
                         }
                     }
 
-                    if root.show(3, L.s.sound-enhancer + " " + L.s.sound-enhancer + " " + L.s.fx-preset + " " + L.s.fx-spatial + " " + L.s.fx-bass + " " + L.s.fx-normalize + " " + L.s.fx-crossfeed + " EQ"): VerticalLayout {
+                    if root.show(3, L.sound-enhancer + " " + L.sound-enhancer + " " + L.fx-preset + " " + L.fx-spatial + " " + L.fx-bass + " " + L.fx-normalize + " " + L.fx-crossfeed + " EQ"): VerticalLayout {
                         SectionBar {
-                            title: L.s.sound-enhancer;
+                            title: L.sound-enhancer;
                             reset => { root.reset-section("sound"); }
                         }
                         Setting {
                             query: root.q;
-                            words: L.s.sound-enhancer + " " + L.s.fx-preset + " " + L.s.fx-spatial + " " + L.s.fx-bass + " " + L.s.fx-normalize + " " + L.s.fx-crossfeed + " EQ";
+                            words: L.sound-enhancer + " " + L.fx-preset + " " + L.fx-spatial + " " + L.fx-bass + " " + L.fx-normalize + " " + L.fx-crossfeed + " EQ";
                             Row {
-                                label: L.s.fx-preset;
+                                label: L.fx-preset;
                                 Select {
-                                    options: [L.s.fx-off, L.s.fx-clarity, L.s.fx-preset-bass, L.s.fx-vocal, L.s.fx-preset-spatial, L.s.fx-night, L.s.fx-custom];
+                                    options: [L.fx-off, L.fx-clarity, L.fx-preset-bass, L.fx-vocal, L.fx-preset-spatial, L.fx-night, L.fx-custom];
                                     current: root.p.fx-preset;
-                                    label: L.s.fx-preset;
+                                    label: L.fx-preset;
                                     picked(i) => { root.pref("fxPreset", ["off", "clarity", "bass", "vocal", "spatial", "night", "custom"][i]); }
                                 }
                             }
@@ -787,7 +785,7 @@ export component SettingsPage inherits Rectangle {
                                                 }
                                             }
                                             accessible-role: slider;
-                                            accessible-label: L.s.fx-band.replace-all("{band}", band + " Hz");
+                                            accessible-label: L.fx-band.replace-all("{band}", band + " Hz");
                                             accessible-value: round(v);
                                         }
                                         Text {
@@ -800,82 +798,82 @@ export component SettingsPage inherits Rectangle {
                                 }
                             }
                             Row {
-                                label: L.s.fx-spatial;
+                                label: L.fx-spatial;
                                 VerticalLayout {
                                     alignment: center;
                                     Switch {
                                         checked: root.p.spatial;
-                                        label: L.s.fx-spatial;
+                                        label: L.fx-spatial;
                                         toggled(on) => { root.pref("fxSpatial", on ? "on" : "off"); }
                                     }
                                 }
                             }
                             RangeRow {
-                                label: L.s.fx-spatial-amount;
+                                label: L.fx-spatial-amount;
                                 maximum: 100;
                                 unit: "%";
                                 value: root.p.spatial-amount;
                                 changed(v) => { root.pref("fxSpatialAmount", round(v)); }
                             }
                             Row {
-                                label: L.s.fx-bass;
+                                label: L.fx-bass;
                                 VerticalLayout {
                                     alignment: center;
                                     Switch {
                                         checked: root.p.bass;
-                                        label: L.s.fx-bass;
+                                        label: L.fx-bass;
                                         toggled(on) => { root.pref("fxBass", on ? "on" : "off"); }
                                     }
                                 }
                             }
                             RangeRow {
-                                label: L.s.fx-bass-amount;
+                                label: L.fx-bass-amount;
                                 maximum: 9;
                                 unit: " dB";
                                 value: root.p.bass-db;
                                 changed(v) => { root.pref("fxBassDb", round(v)); }
                             }
                             Row {
-                                label: L.s.fx-normalize;
+                                label: L.fx-normalize;
                                 VerticalLayout {
                                     alignment: center;
                                     Switch {
                                         checked: root.p.normalize;
-                                        label: L.s.fx-normalize;
+                                        label: L.fx-normalize;
                                         toggled(on) => { root.pref("fxNormalize", on ? "on" : "off"); }
                                     }
                                 }
                             }
                             Row {
-                                label: L.s.fx-crossfeed;
+                                label: L.fx-crossfeed;
                                 VerticalLayout {
                                     alignment: center;
                                     Switch {
                                         checked: root.p.crossfeed;
-                                        label: L.s.fx-crossfeed;
+                                        label: L.fx-crossfeed;
                                         toggled(on) => { root.pref("fxCrossfeed", on ? "on" : "off"); }
                                     }
                                 }
                             }
-                            Hint { text: L.s.fx-hint; }
+                            Hint { text: L.fx-hint; }
                         }
                     }
 
-                    if root.show(4, L.s.library-section + " " + L.s.auto-download + " " + L.s.hidden-title + " " + L.s.unhide): VerticalLayout {
+                    if root.show(4, L.library-section + " " + L.auto-download + " " + L.hidden-title + " " + L.unhide): VerticalLayout {
                         SectionBar {
-                            title: L.s.library-section;
+                            title: L.library-section;
                             reset => { root.reset-section("library"); }
                         }
                         Setting {
                             query: root.q;
-                            words: L.s.auto-download;
+                            words: L.auto-download;
                             Row {
-                                label: L.s.auto-download;
+                                label: L.auto-download;
                                 VerticalLayout {
                                     alignment: center;
                                     Switch {
                                         checked: root.p.auto-download;
-                                        label: L.s.auto-download;
+                                        label: L.auto-download;
                                         toggled(on) => { root.pref("autoDownload", on ? "on" : "off"); }
                                     }
                                 }
@@ -883,15 +881,15 @@ export component SettingsPage inherits Rectangle {
                         }
                         Setting {
                             query: root.q;
-                            words: L.s.hidden-title + " " + L.s.unhide;
+                            words: L.hidden-title + " " + L.unhide;
                             Text {
-                                text: L.s.hidden-title;
+                                text: L.hidden-title;
                                 font-weight: 600;
                                 color: Theme.text;
                                 height: 32px;
                                 vertical-alignment: center;
                             }
-                            if root.hidden.length == 0: Hint { text: L.s.hidden-empty; }
+                            if root.hidden.length == 0: Hint { text: L.hidden-empty; }
                             for h[i] in root.hidden: HorizontalLayout {
                                 height: 44px;
                                 spacing: 12px;
@@ -906,7 +904,7 @@ export component SettingsPage inherits Rectangle {
                                     alignment: center;
                                     TextBtn {
                                         height: 32px;
-                                        text: L.s.unhide;
+                                        text: L.unhide;
                                         clicked => { root.unhide(i); }
                                     }
                                 }
@@ -914,44 +912,44 @@ export component SettingsPage inherits Rectangle {
                         }
                     }
 
-                    if root.show(5, L.s.window-section + " " + L.s.close-to-tray + " " + L.s.close-to-tray-hint): VerticalLayout {
+                    if root.show(5, L.window-section + " " + L.close-to-tray + " " + L.close-to-tray-hint): VerticalLayout {
                         SectionBar {
-                            title: L.s.window-section;
+                            title: L.window-section;
                             reset => { root.reset-section("window"); }
                         }
                         Setting {
                             query: root.q;
-                            words: L.s.close-to-tray + " " + L.s.close-to-tray-hint;
+                            words: L.close-to-tray + " " + L.close-to-tray-hint;
                             Row {
-                                label: L.s.close-to-tray;
+                                label: L.close-to-tray;
                                 VerticalLayout {
                                     alignment: center;
                                     Switch {
                                         checked: root.p.close-to-tray;
-                                        label: L.s.close-to-tray;
+                                        label: L.close-to-tray;
                                         toggled(on) => { root.pref("closeToTray", on ? "on" : "off"); }
                                     }
                                 }
                             }
-                            Hint { text: L.s.close-to-tray-hint; }
+                            Hint { text: L.close-to-tray-hint; }
                         }
                     }
 
-                    if root.show(6, "Discord" + " " + "discord " + L.s.discord-show): VerticalLayout {
+                    if root.show(6, "Discord" + " " + "discord " + L.discord-show): VerticalLayout {
                         SectionBar {
                             title: "Discord";
                             reset => { root.reset-section("discord"); }
                         }
                         Setting {
                             query: root.q;
-                            words: "discord " + L.s.discord-show;
+                            words: "discord " + L.discord-show;
                             Row {
-                                label: L.s.discord-show;
+                                label: L.discord-show;
                                 VerticalLayout {
                                     alignment: center;
                                     Switch {
                                         checked: root.p.discord;
-                                        label: L.s.discord-show;
+                                        label: L.discord-show;
                                         toggled(on) => { root.pref("discord", on ? "on" : "off"); }
                                     }
                                 }
@@ -964,34 +962,34 @@ export component SettingsPage inherits Rectangle {
                         }
                     }
 
-                    if root.show(7, L.s.language-section + " " + L.s.language + " English Bahasa Indonesia"): VerticalLayout {
+                    if root.show(7, L.language-section + " " + L.language + " English Bahasa Indonesia"): VerticalLayout {
                         SectionBar {
-                            title: L.s.language-section;
+                            title: L.language-section;
                             reset => { root.reset-section("language"); }
                         }
                         Setting {
                             query: root.q;
-                            words: L.s.language + " English Bahasa Indonesia";
+                            words: L.language + " English Bahasa Indonesia";
                             Row {
-                                label: L.s.language;
+                                label: L.language;
                                 Select {
                                     options: ["English", "Bahasa Indonesia"];
                                     current: root.p.lang;
-                                    label: L.s.language;
+                                    label: L.language;
                                     picked(i) => { root.pref("lang", ["en", "id"][i]); }
                                 }
                             }
                         }
                     }
 
-                    if root.show(8, L.s.updates-section + " " + L.s.updates-section + " " + L.s.updates-check): VerticalLayout {
+                    if root.show(8, L.updates-section + " " + L.updates-section + " " + L.updates-check): VerticalLayout {
                         SectionBar {
-                            title: L.s.updates-section;
+                            title: L.updates-section;
                             resettable: false;
                         }
                         Setting {
                             query: root.q;
-                            words: L.s.updates-section + " " + L.s.updates-check;
+                            words: L.updates-section + " " + L.updates-check;
                             HorizontalLayout {
                                 spacing: 12px;
                                 min-height: 44px;
@@ -1006,7 +1004,7 @@ export component SettingsPage inherits Rectangle {
                                     TextBtn {
                                         primary: true;
                                         height: 36px;
-                                        text: L.s.updates-install;
+                                        text: L.updates-install;
                                         clicked => { root.install-update(); }
                                     }
                                 }
@@ -1014,32 +1012,32 @@ export component SettingsPage inherits Rectangle {
                                     alignment: center;
                                     TextBtn {
                                         height: 36px;
-                                        text: L.s.updates-check;
+                                        text: L.updates-check;
                                         enabled: root.p.updates-enabled;
                                         opacity: self.enabled ? 1 : 0.4;
                                         clicked => { root.check-updates(); }
                                     }
                                 }
                             }
-                            Hint { text: root.p.updates-enabled ? root.p.update-status : L.s.updates-disabled; }
+                            Hint { text: root.p.updates-enabled ? root.p.update-status : L.updates-disabled; }
                         }
                     }
 
-                    if root.show(9, L.s.about + " " + L.s.server-address + " " + L.s.server-hint + " " + L.s.about + " " + L.s.send-feedback): VerticalLayout {
+                    if root.show(9, L.about + " " + L.server-address + " " + L.server-hint + " " + L.about + " " + L.send-feedback): VerticalLayout {
                         SectionBar {
-                            title: L.s.about;
+                            title: L.about;
                             reset => { root.reset-section("about"); }
                         }
                         Setting {
                             query: root.q;
-                            words: L.s.server-address + " " + L.s.server-hint;
+                            words: L.server-address + " " + L.server-hint;
                             Field {
-                                label: L.s.server-address;
+                                label: L.server-address;
                                 text: root.p.server;
                                 placeholder: "http://127.0.0.1:7878";
                                 accepted(t) => { root.pref("server", t); }
                             }
-                            Hint { text: L.s.server-hint; }
+                            Hint { text: L.server-hint; }
                             if root.p.server-error != "": Text {
                                 text: root.p.server-error;
                                 color: Theme.danger-text;
@@ -1049,13 +1047,13 @@ export component SettingsPage inherits Rectangle {
                         }
                         Setting {
                             query: root.q;
-                            words: L.s.about + " " + L.s.send-feedback;
+                            words: L.about + " " + L.send-feedback;
                             Hint { text: root.p.version; }
                             HorizontalLayout {
                                 alignment: start;
                                 padding-top: 8px;
                                 TextBtn {
-                                    text: L.s.send-feedback;
+                                    text: L.send-feedback;
                                     clicked => { root.feedback(); }
                                 }
                             }

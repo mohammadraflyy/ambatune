@@ -43,19 +43,19 @@ component SearchChips inherits HorizontalLayout {
     alignment: start;
     Pill {
         chip: true;
-        text: L.s.kind-tracks;
+        text: L.kind-tracks;
         selected: root.kind == 0;
         clicked => { root.pick(0); }
     }
     Pill {
         chip: true;
-        text: L.s.kind-channels;
+        text: L.kind-channels;
         selected: root.kind == 1;
         clicked => { root.pick(1); }
     }
     Pill {
         chip: true;
-        text: L.s.kind-playlists;
+        text: L.kind-playlists;
         selected: root.kind == 2;
         clicked => { root.pick(2); }
     }
@@ -85,7 +85,8 @@ component Header inherits VerticalLayout {
             padding-top: 40px;
             padding-bottom: 24px;
             spacing: root.narrow ? 16px : 24px;
-            VerticalLayout {
+            // Search results aren't a collection, so they get no cover column.
+            if !root.head.search: VerticalLayout {
                 alignment: end;
                 if !root.head.loading: CoverView {
                     width: root.cover-w;
@@ -158,7 +159,7 @@ component Header inherits VerticalLayout {
                 width: 56px;
                 height: 56px;
                 border-radius: 28px;
-                label: L.s.play + " " + root.head.title;
+                label: L.play + " " + root.head.title;
                 background: self.pressed ? Theme.accent-press : self.hovered ? Theme.accent-hover : Theme.accent;
                 animate background { duration: Theme.fast; }
                 transform-scale: self.pressed ? 1 : self.hovered ? 1.04 : 1;
@@ -173,7 +174,7 @@ component Header inherits VerticalLayout {
             if root.head.yt && root.can-play: VerticalLayout {
                 alignment: center;
                 TextBtn {
-                    text: L.s.save-as-playlist;
+                    text: L.save-as-playlist;
                     clicked => { root.save-yt(); }
                 }
             }
@@ -240,14 +241,14 @@ component Header inherits VerticalLayout {
                 }
                 Rectangle { width: 20px; }
                 Text {
-                    text: L.s.col-title;
+                    text: L.col-title;
                     vertical-alignment: center;
                     font-size: 13px;
                     color: Theme.muted;
                 }
                 if !root.narrow: Text {
                     width: root.ch-w;
-                    text: L.s.col-channel;
+                    text: L.col-channel;
                     vertical-alignment: center;
                     font-size: 13px;
                     color: Theme.muted;
@@ -390,7 +391,7 @@ component Row inherits Rectangle {
                 play-btn := Pressable {
                     visible: root.hot;
                     tab-stop: false;
-                    label: L.s.play + " " + root.track.title;
+                    label: L.play + " " + root.track.title;
                     clicked => { root.toggle(); }
                     PlayGlyph {
                         playing: root.playing-now;
@@ -437,7 +438,7 @@ component Row inherits Rectangle {
                             size: 14px;
                             color: root.track.dl == 2 ? Theme.accent : root.track.dl == 3 ? Theme.danger-text : Theme.muted;
                             accessible-role: image;
-                            accessible-label: root.track.dl == 2 ? L.s.dl-done : root.track.dl == 3 ? L.s.dl-error : L.s.dl-downloading;
+                            accessible-label: root.track.dl == 2 ? L.dl-done : root.track.dl == 3 ? L.dl-error : L.dl-downloading;
                         }
                     }
                     Rectangle { horizontal-stretch: 1; }
@@ -497,7 +498,7 @@ component Row inherits Rectangle {
                     height: 32px;
                     icon: Icons.more;
                     tab-stop: false;
-                    label: L.s.more-options;
+                    label: L.more-options;
                     opacity: root.hot ? 1 : 0;
                     clicked => {
                         root.select();

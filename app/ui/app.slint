@@ -1,7 +1,7 @@
 import { Palette } from "std-widgets.slint";
 import { Theme, ThemeMode } from "theme.slint";
 import { Icons, IconData } from "icons.slint";
-import { L, Strings } from "strings.slint";
+import { L } from "strings.slint";
 import { Icon, Pressable, IconBtn, Cover, TextBtn } from "widgets.slint";
 import { TitleBar } from "titlebar.slint";
 import { Sidebar, PlRow } from "sidebar.slint";
@@ -14,7 +14,7 @@ import { DialogFrame, EditDialog, RenameDialog, ImportDialog } from "dialogs.sli
 import { LyricsView, LyricLine } from "lyrics.slint";
 import { PlayerBar, SidePanel, NowPlaying, QItem } from "player.slint";
 
-export { Theme, ThemeMode, Icons, IconData, L, Strings, Cover, PlRow, CardData, TileData, TrackRow, ListHead, LyricLine, NowPlaying, QItem, Prefs, HomeSec, HiddenRow, StatCard, Bar, StatRow }
+export { Theme, ThemeMode, Icons, IconData, L, Cover, PlRow, CardData, TileData, TrackRow, ListHead, LyricLine, NowPlaying, QItem, Prefs, HomeSec, HiddenRow, StatCard, Bar, StatRow }
 
 export struct MenuEntry {
     kind: int, // 0 item, 1 separator, 2 submenu
@@ -156,6 +156,9 @@ export component AppWindow inherits Window {
     in property <float> toast-pop: 1;
     in property <float> view-fade: 1;
     in property <bool> like-pop;
+    // Eased from Rust (main.rs tween): Slint's own `animate` did not repaint here without input.
+    in property <float> side-w: 300;
+    in property <float> panel-open;
     in property <string> confirm-title;
     in property <string> confirm-text;
     in property <string> confirm-ok;
@@ -485,13 +488,14 @@ export component AppWindow inherits Window {
             }
             HorizontalLayout {
                 visible: !root.mini-mode;
+                // Hidden layouts still take space; the mini player collapses the body to nothing.
+                max-height: root.mini-mode ? 0px : 100000px;
                 padding-left: 8px;
                 padding-right: 8px;
-                padding-bottom: 8px;
+                padding-bottom: root.mini-mode ? 0 : 8px;
                 spacing: 0;
                 if !root.side-right: Sidebar {
-                    width: root.rail || root.width < 900px ? Theme.rail : Theme.side;
-                    animate width { duration: Theme.slow; easing: ease-out; }
+                    width: root.width < 900px ? Theme.rail : root.side-w * 1px;
                     rail: root.rail || root.width < 900px;
                     creating <=> root.creating;
                     playlists: root.playlists;
@@ -522,8 +526,7 @@ export component AppWindow inherits Window {
                 Rectangle { width: root.side-right ? 0 : 8px; }
                 if root.side-right && root.width >= 900px: Rectangle {
                     // The side panel slides open and closed (width eases, content clipped).
-                    width: root.panel >= 0 ? (root.width < 1100px ? 280px : Theme.queue-w) + 8px : 0;
-                    animate width { duration: Theme.slow; easing: ease-out; }
+                    width: ((root.width < 1100px ? 280px : Theme.queue-w) + 8px) * root.panel-open;
                     clip: true;
                     SidePanel {
                         x: 0;
@@ -547,7 +550,6 @@ export component AppWindow inherits Window {
                 Rectangle {
                     horizontal-stretch: 1;
                     opacity: root.view-fade;
-                    animate opacity { duration: Theme.medium; easing: ease-out; }
                     if root.view == 0: HomeView {
                         greeting: root.greeting;
                         loading: root.home-loading;
@@ -651,8 +653,7 @@ export component AppWindow inherits Window {
                 }
                 if !root.side-right && root.width >= 900px: Rectangle {
                     // The side panel slides open and closed (width eases, content clipped).
-                    width: root.panel >= 0 ? (root.width < 1100px ? 280px : Theme.queue-w) + 8px : 0;
-                    animate width { duration: Theme.slow; easing: ease-out; }
+                    width: ((root.width < 1100px ? 280px : Theme.queue-w) + 8px) * root.panel-open;
                     clip: true;
                     SidePanel {
                         x: 8px;
@@ -675,8 +676,7 @@ export component AppWindow inherits Window {
                 }
                 Rectangle { width: root.side-right ? 8px : 0; }
                 if root.side-right: Sidebar {
-                    width: root.rail || root.width < 900px ? Theme.rail : Theme.side;
-                    animate width { duration: Theme.slow; easing: ease-out; }
+                    width: root.width < 900px ? Theme.rail : root.side-w * 1px;
                     rail: root.rail || root.width < 900px;
                     creating <=> root.creating;
                     playlists: root.playlists;
@@ -788,7 +788,7 @@ export component AppWindow inherits Window {
             padding: 4px;
             Text {
                 height: 32px;
-                text: "   " + L.s.recent-searches;
+                text: "   " + L.recent-searches;
                 font-size: 12px;
                 color: Theme.muted;
                 vertical-alignment: bottom;
@@ -832,7 +832,7 @@ export component AppWindow inherits Window {
                     icon: Icons.close;
                     icon-size: 16px;
                     tab-stop: false;
-                    label: L.s.clear-searches + ": " + q;
+                    label: L.clear-searches + ": " + q;
                     clicked => { root.history-remove(q); }
                 }
             }
@@ -842,11 +842,11 @@ export component AppWindow inherits Window {
             }
             clear := Pressable {
                 height: 36px;
-                label: L.s.clear-searches;
+                label: L.clear-searches;
                 tab-stop: false;
                 clicked => { root.history-clear(); }
                 Text {
-                    text: L.s.clear-searches;
+                    text: L.clear-searches;
                     font-size: 13px;
                     font-weight: 600;
                     color: clear.hovered ? Theme.text : Theme.muted;
@@ -868,7 +868,6 @@ export component AppWindow inherits Window {
                 // The newest toast slides up and fades in.
                 opacity: ti == root.toasts.length - 1 ? root.toast-pop : 1;
                 transform-scale: ti == root.toasts.length - 1 ? 0.96 + 0.04 * root.toast-pop : 1;
-                animate opacity, transform-scale { duration: Theme.medium; easing: ease-out; }
                 border-radius: 8px;
                 background: t.error ? Theme.toast-error : Theme.toast;
                 drop-shadow-blur: 24px;
@@ -909,7 +908,7 @@ export component AppWindow inherits Window {
                         width: 32px;
                         height: 32px;
                         border-radius: 16px;
-                        label: L.s.dismiss;
+                        label: L.dismiss;
                         background: self.hovered ? #80808040 : transparent;
                         clicked => { root.toast-dismiss(t.id); }
                         Icon {
@@ -962,7 +961,6 @@ export component AppWindow inherits Window {
             opacity: root.pop;
             transform-scale: 0.96 + 0.04 * root.pop;
             transform-origin: { x: self.width, y: 0 };
-            animate opacity, transform-scale { duration: Theme.fast; easing: ease-out; }
             border-radius: 6px;
             background: Theme.float;
             drop-shadow-blur: 24px;
@@ -1092,12 +1090,10 @@ export component AppWindow inherits Window {
         Rectangle {
             background: Theme.backdrop;
             opacity: root.pop;
-            animate opacity { duration: Theme.fast; }
         }
         Rectangle {
             opacity: root.pop;
             transform-scale: 0.96 + 0.04 * root.pop;
-            animate opacity, transform-scale { duration: Theme.fast; easing: ease-out; }
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
             width: min(440px, root.width - 32px);
@@ -1126,7 +1122,7 @@ export component AppWindow inherits Window {
                     spacing: 8px;
                     padding-top: 8px;
                     TextBtn {
-                        text: L.s.cancel;
+                        text: L.cancel;
                         clicked => {
                             confirm.close();
                             keys.focus();

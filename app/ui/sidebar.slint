@@ -110,7 +110,7 @@ component PlItem inherits Rectangle {
         height: 48px;
         border-radius: 4px;
         enabled: root.pl.count > 0;
-        label: L.s.play + " " + root.pl.name;
+        label: L.play + " " + root.pl.name;
         tab-stop: false;
         opacity: (open-btn.hovered || self.hovered || root.playing-now) && self.enabled ? 1 : 0;
         animate opacity { duration: Theme.fast; }
@@ -130,7 +130,7 @@ component PlItem inherits Rectangle {
         opacity: root.hot ? 1 : 0;
         icon: Icons.more;
         tab-stop: false;
-        label: L.s.playlist-options.replace-all("{name}", root.pl.name);
+        label: L.playlist-options.replace-all("{name}", root.pl.name);
         clicked => { root.menu(self.absolute-position.x + self.width, self.absolute-position.y + self.height); }
     }
 }
@@ -173,7 +173,7 @@ component RailCover inherits Pressable {
         tab-stop: false;
         border-radius: 4px;
         background: #0000008c;
-        label: L.s.play + " " + root.pl.name;
+        label: L.play + " " + root.pl.name;
         clicked => { root.play(); }
         PlayGlyph {
             playing: root.playing-now;
@@ -225,7 +225,7 @@ export component Sidebar inherits Rectangle {
             alignment: center;
             RailBtn {
                 icon: item.kind == 0 ? Icons.library : item.kind == 1 ? Icons.plus : item.kind == 2 ? Icons.clock : item.kind == 3 ? Icons.chart : Icons.download;
-                label: item.kind == 0 ? L.s.expand-library : item.kind == 1 ? L.s.create-playlist : item.kind == 2 ? L.s.recently-played : item.kind == 3 ? L.s.stats : L.s.downloads;
+                label: item.kind == 0 ? L.expand-library : item.kind == 1 ? L.create-playlist : item.kind == 2 ? L.recently-played : item.kind == 3 ? L.stats : L.downloads;
                 current: (item.kind == 2 && root.recent-current) || (item.kind == 3 && root.stats-current) || (item.kind == 4 && root.downloads-current);
                 clicked => {
                     if item.kind == 0 {
@@ -272,7 +272,7 @@ export component Sidebar inherits Rectangle {
             alignment: center;
             RailBtn {
                 icon: Icons.settings;
-                label: L.s.settings;
+                label: L.settings;
                 current: root.settings-current;
                 clicked => { root.open-settings(); }
             }
@@ -291,7 +291,7 @@ export component Sidebar inherits Rectangle {
                 toggle := Pressable {
                     height: 40px;
                     border-radius: 6px;
-                    label: L.s.collapse-library;
+                    label: L.collapse-library;
                     clicked => { root.toggle-rail(); }
                     HorizontalLayout {
                         padding-left: 4px;
@@ -305,7 +305,7 @@ export component Sidebar inherits Rectangle {
                             }
                         }
                         Text {
-                            text: L.s.library;
+                            text: L.library;
                             vertical-alignment: center;
                             font-size: 15px;
                             font-weight: 700;
@@ -317,7 +317,7 @@ export component Sidebar inherits Rectangle {
             }
             IconBtn {
                 icon: Icons.plus;
-                label: L.s.create-playlist;
+                label: L.create-playlist;
                 clicked => { root.new-menu(self.absolute-position.x + self.width, self.absolute-position.y + self.height); }
             }
         }
@@ -334,7 +334,7 @@ export component Sidebar inherits Rectangle {
                 border-color: name.has-focus ? Theme.strong : Theme.border;
                 if name.text == "": Text {
                     x: 12px;
-                    text: L.s.playlist-name;
+                    text: L.playlist-name;
                     color: Theme.muted;
                     vertical-alignment: center;
                     height: parent.height;
@@ -345,7 +345,7 @@ export component Sidebar inherits Rectangle {
                     color: Theme.text;
                     vertical-alignment: center;
                     single-line: true;
-                    accessible-label: L.s.playlist-name;
+                    accessible-label: L.playlist-name;
                     init => { self.focus(); }
                     accepted => {
                         if self.text != "" {
@@ -363,7 +363,7 @@ export component Sidebar inherits Rectangle {
                 }
             }
             Text {
-                text: L.s.create-hint;
+                text: L.create-hint;
                 font-size: 12px;
                 color: Theme.muted;
                 height: 22px;
@@ -372,19 +372,19 @@ export component Sidebar inherits Rectangle {
         }
         NavItem {
             icon: Icons.clock;
-            text: L.s.recently-played;
+            text: L.recently-played;
             current: root.recent-current;
             clicked => { root.open-recent(); }
         }
         NavItem {
             icon: Icons.chart;
-            text: L.s.stats;
+            text: L.stats;
             current: root.stats-current;
             clicked => { root.open-stats(); }
         }
         NavItem {
             icon: Icons.download;
-            text: L.s.downloads;
+            text: L.downloads;
             current: root.downloads-current;
             clicked => { root.open-downloads(); }
         }
@@ -426,7 +426,7 @@ export component Sidebar inherits Rectangle {
                     padding: 12px;
                     spacing: 4px;
                     Text {
-                        text: L.s.playlists-error;
+                        text: L.playlists-error;
                         font-weight: 700;
                         color: Theme.text;
                     }
@@ -440,10 +440,10 @@ export component Sidebar inherits Rectangle {
                         border-radius: 18px;
                         border-width: 1px;
                         border-color: Theme.border;
-                        label: L.s.try-again;
+                        label: L.try-again;
                         clicked => { root.retry(); }
                         Text {
-                            text: L.s.try-again;
+                            text: L.try-again;
                             font-weight: 700;
                             color: Theme.text;
                         }
@@ -455,13 +455,13 @@ export component Sidebar inherits Rectangle {
                     padding-top: 16px;
                     spacing: 4px;
                     Text {
-                        text: L.s.first-playlist-title;
+                        text: L.first-playlist-title;
                         font-size: 14px;
                         font-weight: 700;
                         color: Theme.text;
                     }
                     Text {
-                        text: L.s.first-playlist-text;
+                        text: L.first-playlist-text;
                         color: Theme.muted;
                         font-size: 14px;
                         wrap: word-wrap;
@@ -471,7 +471,7 @@ export component Sidebar inherits Rectangle {
         }
         NavItem {
             icon: Icons.settings;
-            text: L.s.settings;
+            text: L.settings;
             current: root.settings-current;
             clicked => { root.open-settings(); }
         }

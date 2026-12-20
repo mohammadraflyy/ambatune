@@ -124,7 +124,7 @@ export component StatsPage inherits Rectangle {
                     padding-bottom: 24px;
                     spacing: 20px;
                     Text {
-                        text: L.s.stats;
+                        text: L.stats;
                         font-size: 32px;
                         font-weight: 700;
                         letter-spacing: -0.64px;
@@ -133,7 +133,7 @@ export component StatsPage inherits Rectangle {
                     HorizontalLayout {
                         spacing: 8px;
                         alignment: start;
-                        for r[i] in [L.s.range-day, L.s.range-week, L.s.range-month, L.s.range-year, L.s.range-all]: Pill {
+                        for r[i] in [L.range-day, L.range-week, L.range-month, L.range-year, L.range-all]: Pill {
                             text: r;
                             selected: root.range == i;
                             clicked => { root.pick-range(i); }
@@ -154,12 +154,12 @@ export component StatsPage inherits Rectangle {
                     }
                 }
                 if root.error != "": ErrorBox {
-                    title: L.s.stats-error;
+                    title: L.stats-error;
                     message: root.error;
                     try-again => { root.retry(); }
                 }
                 if root.empty: Text {
-                    text: L.s.stats-empty;
+                    text: L.stats-empty;
                     color: Theme.muted;
                     wrap: word-wrap;
                 }
@@ -214,12 +214,12 @@ export component StatsPage inherits Rectangle {
                             bars: root.days;
                         }
                         Chart {
-                            title: L.s.by-hour-title;
+                            title: L.by-hour-title;
                             bars: root.hours;
                         }
                     }
                     if root.top-tracks.length > 0: Text {
-                        text: L.s.top-tracks;
+                        text: L.top-tracks;
                         font-size: 22px;
                         font-weight: 700;
                         color: Theme.text;
@@ -276,7 +276,7 @@ export component StatsPage inherits Rectangle {
                         }
                     }
                     if root.top-artists.length > 0: Text {
-                        text: L.s.top-artists;
+                        text: L.top-artists;
                         font-size: 22px;
                         font-weight: 700;
                         color: Theme.text;
