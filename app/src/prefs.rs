@@ -74,9 +74,14 @@ impl App {
     }
 
     /// Text size (90-125 %) scales the whole UI like v0.4's zoom, on top of the monitor's own scale.
+    /// The monitor scale is read from winit each time: Slint's own factor is 1.0 until the window is
+    /// shown and already includes our zoom afterwards, so caching it shrank the UI on a theme change.
     fn apply_scale(&mut self) {
+        use slint::winit_030::WinitWindowAccessor;
         let ui = self.ui();
-        let base = *self.base_scale.get_or_insert_with(|| ui.window().scale_factor());
+        let Some(base) = ui.window().with_winit_window(|w| w.scale_factor() as f32) else {
+            return;
+        };
         let want = base * self.settings.look.ui_scale.clamp(90, 125) as f32 / 100.0;
         if (ui.window().scale_factor() - want).abs() > 0.001 {
             ui.window().dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor: want });
