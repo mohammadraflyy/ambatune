@@ -155,10 +155,21 @@ section h2 {
   font-size: clamp(1.75rem, 3.4vw, 2.6rem); letter-spacing: -0.03em; line-height: 1.1;
   margin: 0 0 clamp(24px, 4vw, 40px);
 }
-.new, .shots, .features, .install, .faq {
+.posts, .new, .shots, .features, .install, .faq {
   max-width: 1320px; margin: 0 auto;
   padding: clamp(48px, 8vw, 104px) var(--pad);
 }
+
+.posts { max-width: 880px; }
+.post { padding: 28px 0; border-top: 1px solid var(--line); }
+.post-head { margin: 0; color: var(--muted); font-size: 0.95rem; font-variant-numeric: tabular-nums; }
+.tag.is-old { background: var(--surface); color: var(--text); border: 1px solid var(--line); }
+.post h3 { margin: 10px 0 8px; font-size: 1.35rem; line-height: 1.25; letter-spacing: -0.01em; }
+.post p, .post li { color: var(--muted); text-wrap: pretty; }
+.post p { margin: 0; }
+.post ul { margin: 14px 0 0; padding-left: 1.2em; }
+.post li + li { margin-top: 8px; }
+.post-link { display: inline-block; margin-top: 12px; padding: 8px 0; font-weight: 600; }
 
 .new-cols { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: clamp(32px, 5vw, 72px); align-items: start; }
 .new-cols dt:first-child { margin-top: 0; }

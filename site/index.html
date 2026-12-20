@@ -35,6 +35,7 @@
       <span>Ambatune</span>
     </a>
     <nav aria-label="Page" class="nav">
+      <a href="#news" data-i18n="navNews">News</a>
       <a href="#features" data-i18n="navFeatures">Features</a>
       <a href="#install" data-i18n="navInstall">Install</a>
       <a href="#faq" data-i18n="navFaq">FAQ</a>
@@ -53,9 +54,9 @@
           <span class="line is-now" data-i18n="heroLine2">Hear it from YouTube</span>
           <span class="line" data-i18n="heroLine3">in a real music player.</span>
         </h1>
-        <p class="lede" data-i18n="heroLede">Ambatune is a free desktop app for Windows. It finds songs on YouTube and plays them in a player with a queue, playlists and synced lyrics. No account, no sign-in.</p>
+        <p class="lede" data-i18n="heroLede">Ambatune is a free desktop app for Windows. It finds songs on YouTube and plays them in a player with a queue, playlists and synced lyrics. No account needed.</p>
         <div class="cta">
-          <p class="news"><a href="#new"><span class="tag" data-i18n="newTag">New in 2.0</span> <span data-i18n="newLine">Rebuilt as a native app. On Home it uses about 50 MB of memory instead of 400 MB.</span></a></p>
+          <p class="news"><a href="#v2-5-0"><span class="tag" data-i18n="newTag">New in 2.5</span> <span data-i18n="newLine">Faster start, and switching accounts responds right away.</span></a></p>
           <a class="download" id="download" href="https://github.com/mohammadraflyy/ambatune/releases/latest">
             <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
             <span data-i18n="download">Download for Windows</span>
@@ -69,6 +70,53 @@
              alt="Ambatune 2.0 in the dark theme showing search results for radiohead: the query as a large header, 20 songs, tabs for songs, channels and playlists, and the song list."
              data-i18n-alt="altSearch">
       </figure>
+    </section>
+
+    <section class="posts" id="news" aria-labelledby="news-title">
+      <h2 id="news-title" data-i18n="newsTitle">News</h2>
+
+      <article class="post" id="v2-5-0" aria-labelledby="p25-title">
+        <p class="post-head"><span class="tag">2.5</span> <time datetime="2026-12-21" data-i18n="p25Date">December 21, 2026</time></p>
+        <h3 id="p25-title" data-i18n="p25T">Faster start, and account switching that responds right away</h3>
+        <p data-i18n="p25Lede">This update is about waiting less. Ambatune shows Home sooner, and the account button reacts the moment you click it.</p>
+        <ul>
+          <li data-i18n="p25a">The app no longer waits for yt-dlp before it starts loading. Asking yt-dlp for its version takes about 2 seconds on every run, so that check now happens in the background.</li>
+          <li data-i18n="p25b">Home opens from the copy saved last time. On the developer's PC, Home after a restart went from 6.6 seconds to under 0.01 seconds. A copy older than an hour refreshes in the background.</li>
+          <li data-i18n="p25c">On a first launch, Home shows what is ready within about 3 seconds and fills in the rest as it arrives.</li>
+          <li data-i18n="p25d">When you switch accounts, the title bar shows the account you picked with a spinner straight away. The account you left finishes its last sync in the background.</li>
+          <li data-i18n="p25e">In Settings, the dividers no longer touch the hint text or buttons above them.</li>
+          <li data-i18n="p25f">yt-dlp checks for its own update 30 seconds after start, so it does not slow down Home.</li>
+        </ul>
+        <a class="post-link" href="https://github.com/mohammadraflyy/ambatune/releases/tag/v2.5.0" data-i18n="postRelease">Release on GitHub</a>
+      </article>
+
+      <article class="post" id="v2-4-0" aria-labelledby="p24-title">
+        <p class="post-head"><span class="tag is-old">2.4</span> <time datetime="2026-12-20" data-i18n="p24Date">December 20, 2026</time></p>
+        <h3 id="p24-title" data-i18n="p24T">One library per Google account</h3>
+        <p data-i18n="p24D">Each Google account you sign in with gets its own library: playlists, liked songs and history. Switch between them from the account button in the title bar. The library without an account stays on this PC as before.</p>
+        <a class="post-link" href="https://github.com/mohammadraflyy/ambatune/releases/tag/v2.4.0" data-i18n="postRelease">Release on GitHub</a>
+      </article>
+
+      <article class="post" id="v2-3-0" aria-labelledby="p23-title">
+        <p class="post-head"><span class="tag is-old">2.3</span> <time datetime="2026-12-20" data-i18n="p23Date">December 20, 2026</time></p>
+        <h3 id="p23-title" data-i18n="p23T">Sync your library through Google Drive</h3>
+        <p data-i18n="p23D">Sign in with Google and your playlists, liked songs, hidden items and listening history sync between your PCs through your own Google Drive. Settings has a new Account &amp; sync page. Signing in is optional.</p>
+        <a class="post-link" href="https://github.com/mohammadraflyy/ambatune/releases/tag/v2.3.0" data-i18n="postRelease">Release on GitHub</a>
+      </article>
+
+      <article class="post" id="v2-2-0" aria-labelledby="p22-title">
+        <p class="post-head"><span class="tag is-old">2.2</span> <time datetime="2026-12-20" data-i18n="p22Date">December 20, 2026</time></p>
+        <h3 id="p22-title" data-i18n="p22T">One process instead of two</h3>
+        <p data-i18n="p22D">The music server now runs inside the app instead of as a separate program. On the lyrics page, a button brings the lyrics back in step after you scroll them by hand.</p>
+        <a class="post-link" href="https://github.com/mohammadraflyy/ambatune/releases/tag/v2.2.0" data-i18n="postRelease">Release on GitHub</a>
+      </article>
+
+      <article class="post" id="v2-1-0" aria-labelledby="p21-title">
+        <p class="post-head"><span class="tag is-old">2.1</span> <time datetime="2026-12-20" data-i18n="p21Date">December 20, 2026</time></p>
+        <h3 id="p21-title" data-i18n="p21T">A lighter installer</h3>
+        <p data-i18n="p21D">The installer no longer carries yt-dlp and deno. Ambatune downloads them on first launch instead.</p>
+        <a class="post-link" href="https://github.com/mohammadraflyy/ambatune/releases/tag/v2.1.0" data-i18n="postRelease">Release on GitHub</a>
+      </article>
     </section>
 
     <section class="new" id="new" aria-labelledby="new-title">
@@ -250,7 +298,7 @@
       </details>
       <details>
         <summary data-i18n="q2">Do I need a YouTube or Google account?</summary>
-        <p data-i18n="a2">No. Ambatune doesn't ask you to sign in to anything.</p>
+        <p data-i18n="a2">No. Signing in with Google is optional. Do it only if you want your library to sync between your PCs through your own Google Drive.</p>
       </details>
       <details>
         <summary data-i18n="q6">Can I bring my Spotify playlists?</summary>
@@ -258,7 +306,7 @@
       </details>
       <details>
         <summary data-i18n="q3">Where is my data stored?</summary>
-        <p data-i18n="a3">On your own PC. Playlists, liked songs, listening history, downloads and settings live under <code>%APPDATA%\app.tunebox.desktop</code>, the same folder 0.4 used. There is no Ambatune account or cloud server.</p>
+        <p data-i18n="a3">On your own PC. Playlists, liked songs, listening history, downloads and settings live under <code>%APPDATA%\app.tunebox.desktop</code>, the same folder 0.4 used. There is no Ambatune account or cloud server. If you sign in with Google, a copy of your library also goes to your own Google Drive.</p>
       </details>
       <details>
         <summary data-i18n="q4">How do updates work?</summary>
