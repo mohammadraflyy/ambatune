@@ -255,8 +255,10 @@ version = "2.2.0"
 dependencies = [
  "audio",
  "base64 0.21.7",
+ "chrono",
  "discord-rich-presence",
  "embed-resource",
+ "flate2",
  "image",
  "minisign-verify",
  "reqwest",
