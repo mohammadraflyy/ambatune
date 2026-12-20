@@ -13,6 +13,8 @@ import { createAudioFx, renderFxSettings, loadFx, fxActive } from './audiofx.js'
 import { createSleepTimer } from './sleep.js';
 import { initPlaylistEditor } from './playlistedit.js';
 import { exportPlaylist, playlistAsText, parsePlaylistFile } from './share.js';
+import { initSettingsPage } from './settings.js';
+import { LOOK_DEFAULTS, SECTION_KEYS, loadLook, saveLook, applyLook, applyAccent, applyBackground, saveBackgroundImage, reblurBackgroundImage, clearBackgroundImage, contrast } from './appearance.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -315,12 +317,15 @@ function submenuItem(label, iconName, buildItems) {
   return item;
 }
 
-// Places a menu at (x, y), flipping left or up when it would leave the window.
+// Places a menu at (x, y), flipping left or up when it would leave the window. Inputs are on-screen
+// coordinates; with the interface scaled (zoom on <html>) they are converted back to CSS pixels.
 function placeMenu(menu, x, y, flipX, flipY) {
-  let left = x;
-  let top = y;
-  if (left + menu.offsetWidth > innerWidth - 8) left = flipX - menu.offsetWidth;
-  if (top + menu.offsetHeight > innerHeight - 8) top = flipY - menu.offsetHeight;
+  const z = look.uiScale / 100;
+  const [vw, vh] = [innerWidth / z, innerHeight / z];
+  let left = x / z;
+  let top = y / z;
+  if (left + menu.offsetWidth > vw - 8) left = flipX / z - menu.offsetWidth;
+  if (top + menu.offsetHeight > vh - 8) top = flipY / z - menu.offsetHeight;
   menu.style.left = `${Math.max(8, left)}px`;
   menu.style.top = `${Math.max(8, top)}px`;
 }
@@ -413,7 +418,8 @@ function confirmDialog(title, text, okLabel, danger = true) {
   return new Promise((resolve) => dialog.addEventListener('close', () => resolve(dialog.returnValue === 'ok'), { once: true }));
 }
 
-$('#open-settings').addEventListener('click', () => {
+// Puts the saved values into every control on the Settings page.
+function fillSettings() {
   $('#server-url').value = server();
   $('#server-error').hidden = true;
   $('#crossfade').value = String(crossfadeSeconds());
@@ -432,9 +438,8 @@ $('#open-settings').addEventListener('click', () => {
   showAbout();
   $('#discord-on').checked = discordOn();
   showDiscordStatus();
-  $('#settings').showModal();
-});
-$('#settings-cancel').addEventListener('click', () => $('#settings').close());
+  fillLook();
+}
 
 function showCrossfade() {
   const s = Number($('#crossfade').value);
@@ -443,8 +448,8 @@ function showCrossfade() {
   fill($('#crossfade'));
 }
 $('#crossfade').addEventListener('input', showCrossfade);
-$('#settings-form').addEventListener('submit', (e) => {
-  e.preventDefault();
+// Every setting applies as soon as it changes; only the server address is validated first.
+$('#server-url').addEventListener('change', () => {
   const value = $('#server-url').value.trim();
   let url;
   try {
@@ -458,28 +463,33 @@ $('#settings-form').addEventListener('submit', (e) => {
     $('#server-error').hidden = false;
     return;
   }
-  localStorage.setItem('crossfade', $('#crossfade').value);
-  localStorage.setItem('motion', $('#motion').value);
-  applyMotion();
-  localStorage.setItem('autoplay', $('#autoplay').checked ? 'on' : 'off');
-  localStorage.setItem('resume', $('#resume').checked ? 'on' : 'off');
-  localStorage.setItem('quality', $('#quality').value);
-  localStorage.setItem('autoDownload', $('#auto-download').checked ? 'on' : 'off');
-  setCloseToTray($('#close-to-tray').checked);
-  localStorage.setItem('discord', $('#discord-on').checked ? 'on' : 'off');
-  $('#settings').close();
-  syncPresence();
-  if (url.origin !== server()) {
-    if (url.origin === defaultServer) localStorage.removeItem('server');
-    else localStorage.setItem('server', url.origin);
-    state.home = null;
-    loadPlaylists();
-    likes.load();
-    hidden.load();
-    downloads.load();
-    go({ type: 'home' });
-  }
+  $('#server-error').hidden = true;
+  if (url.origin === server()) return;
+  if (url.origin === defaultServer) localStorage.removeItem('server');
+  else localStorage.setItem('server', url.origin);
+  reloadServerData();
 });
+
+function reloadServerData() {
+  state.home = null;
+  loadPlaylists();
+  likes.load();
+  hidden.load();
+  downloads.load();
+}
+
+const saveOnChange = (id, key, read, after) => $(id).addEventListener('change', () => {
+  localStorage.setItem(key, read($(id)));
+  after?.();
+});
+saveOnChange('#crossfade', 'crossfade', (el) => el.value);
+saveOnChange('#motion', 'motion', (el) => el.value, () => applyMotion());
+saveOnChange('#autoplay', 'autoplay', (el) => (el.checked ? 'on' : 'off'));
+saveOnChange('#resume', 'resume', (el) => (el.checked ? 'on' : 'off'));
+saveOnChange('#quality', 'quality', (el) => el.value);
+saveOnChange('#auto-download', 'autoDownload', (el) => (el.checked ? 'on' : 'off'));
+saveOnChange('#discord-on', 'discord', (el) => (el.checked ? 'on' : 'off'), () => syncPresence());
+$('#close-to-tray').addEventListener('change', () => setCloseToTray($('#close-to-tray').checked));
 
 /* App state and views */
 
@@ -527,6 +537,7 @@ function render() {
   const view = state.view;
   const root = $('#view');
   const scroll = $('#main').scrollTop;
+  parkSettingsPage();
   root.replaceChildren();
   $('#main').style.removeProperty('--tint');
   const navOn = { home: view.type === 'home', recent: view.kind === 'Recent', stats: view.type === 'stats' };
@@ -542,6 +553,7 @@ function render() {
   else if (view.type === 'search') (view.q ? renderSearchResults(root, view) : renderSearchStart(root));
   else if (view.type === 'lyrics') renderLyrics(root, view);
   else if (view.type === 'stats') renderStats(root, view);
+  else if (view.type === 'settings') renderSettings(root, view);
   else renderList(root, view);
   $('#main').scrollTop = scroll;
   renderPlaylists();
@@ -589,15 +601,20 @@ function renderHome(root) {
   }
 
   const recent = data.recent.slice(0, 8);
-  hero.append(h('div', { class: 'section-head' }, h('h2', {}, tx('recentlyPlayed')),
-    h('button', { type: 'button', class: 'show-all', onclick: openRecent }, tx('showAll'))));
-  hero.append(recent.length
-    ? h('div', { class: 'tiles' }, recent.map((t, i) => tile(t, recent, i)))
-    : h('p', { class: 'muted-line' }, tx('nothingPlayed')));
-
-  if (data.daily?.length) root.append(cardSection(tx('dailyMixes'), data.daily, 'Mix', ''));
-  root.append(cardSection(tx('madeForYou'), data.mixes, 'Mix', tx('mixesEmpty')));
-  root.append(cardSection(tx('recommendedPlaylists'), data.playlists, 'Playlist', tx('playlistsEmpty')));
+  const visible = look.homeSections.filter(([, shown]) => shown).map(([id]) => id);
+  for (const id of visible) {
+    if (id === 'recent') {
+      // Recently played sits inside the greeting's gradient when it comes first.
+      const box = visible[0] === 'recent' ? hero : root.appendChild(h('section', { class: 'section' }));
+      box.append(h('div', { class: 'section-head' }, h('h2', {}, tx('recentlyPlayed')),
+        h('button', { type: 'button', class: 'show-all', onclick: openRecent }, tx('showAll'))),
+      recent.length
+        ? h('div', { class: 'tiles' }, recent.map((t, i) => tile(t, recent, i)))
+        : h('p', { class: 'muted-line' }, tx('nothingPlayed')));
+    } else if (id === 'daily' && data.daily?.length) root.append(cardSection(tx('dailyMixes'), data.daily, 'Mix', ''));
+    else if (id === 'mixes') root.append(cardSection(tx('madeForYou'), data.mixes, 'Mix', tx('mixesEmpty')));
+    else if (id === 'playlists') root.append(cardSection(tx('recommendedPlaylists'), data.playlists, 'Playlist', tx('playlistsEmpty')));
+  }
 }
 
 function cardSkeletons(title) {
@@ -1741,6 +1758,7 @@ function startCurrent(fadeMs = 0) {
   renderNow();
   prefetchLyrics(t);
   showQuality(t);
+  if (look.bgType === 'cover') refreshBackground();
   if (!metaFound.has(t.id)) {
     // Presence and the media overlay went out with the title heuristic; correct them once the match lands.
     fetchMeta(t).then((meta) => {
@@ -2253,6 +2271,8 @@ applyMotion();
 function setTheme(theme) {
   document.documentElement.dataset.theme = theme;
   localStorage.setItem('theme', theme);
+  applyAccent();
+  refreshBackground();
 }
 
 function setAccent(accent) {
@@ -2263,6 +2283,8 @@ function setAccent(accent) {
     swatch.setAttribute('aria-checked', String(on));
     swatch.tabIndex = on ? 0 : -1;
   }
+  applyAccent();
+  showAccentNote();
 }
 
 $('#theme').addEventListener('change', () => setTheme($('#theme').value));
@@ -2330,6 +2352,8 @@ function applyLanguage() {
   renderPlaylists();
   if (panelShows('recent')) loadRecentPanel();
   if (state.view) render();
+  showAccentNote();
+  showLookOutputs();
 }
 
 $('#lang').addEventListener('change', () => {
@@ -2594,6 +2618,266 @@ async function sendFeedback() {
 
 $('#feedback-btn').addEventListener('click', sendFeedback);
 
+/* Settings page and look (appearance + layout) */
+
+let look = loadLook();
+
+function updateLook(changes) {
+  look = { ...look, ...changes };
+  saveLook(look);
+  applyLook(look);
+  showLookOutputs();
+}
+
+function refreshBackground() {
+  const t = current();
+  applyBackground(look, t ? thumb(t.id) : null).then(({ clamped }) => {
+    $('#contrast-note').textContent = clamped ? tx('contrastClamped') : '';
+  });
+}
+
+// Live value labels next to the sliders, and which background options apply to the chosen type.
+function showLookOutputs() {
+  $('#bg-angle-out').textContent = `${look.bgAngle}°`;
+  $('#bg-blur-out').textContent = `${look.bgBlur}px`;
+  $('#bg-dim-out').textContent = `${look.bgDim}%`;
+  $('#panel-opacity-out').textContent = `${look.panelOpacity}%`;
+  $('#ui-scale-out').textContent = `${look.uiScale}%`;
+  $('#sidebar-width-out').textContent = `${look.sidebarWidth}px`;
+  for (const el of document.querySelectorAll('.bg-opt')) el.hidden = !el.dataset.for.split(' ').includes(look.bgType);
+  for (const slider of document.querySelectorAll('#settings-page input[type="range"]')) fill(slider);
+}
+
+function showAccentNote() {
+  const note = $('#accent-note');
+  if (!note) return;
+  if (document.documentElement.dataset.accent !== 'custom') {
+    note.textContent = '';
+    return;
+  }
+  const hex = localStorage.getItem('accentCustom') || '#1ed760';
+  const raw = Math.min(contrast(hex, '#121212'), contrast(hex, '#ffffff'));
+  note.textContent = raw < 3 ? tx('accentAdjusted') : '';
+}
+
+function fillLook() {
+  $('#accent-custom').value = localStorage.getItem('accentCustom') || '#1ed760';
+  $('#bg-type').value = look.bgType;
+  $('#bg-c1').value = look.bgC1;
+  $('#bg-c2').value = look.bgC2;
+  $('#bg-angle').value = String(look.bgAngle);
+  $('#bg-blur').value = String(look.bgBlur);
+  $('#bg-dim').value = String(look.bgDim);
+  $('#panel-opacity').value = String(look.panelOpacity);
+  $('#radius').value = look.radius;
+  $('#ui-scale').value = String(look.uiScale);
+  $('#font').value = look.font;
+  $('#density').value = look.density;
+  $('#sidebar-side').value = look.sidebarSide;
+  $('#sidebar-width').value = String(look.sidebarWidth);
+  $('#bar-style').value = look.barStyle;
+  $('#right-panel').value = look.rightPanel;
+  $('#card-size').value = look.cardSize;
+  $('#show-quality').checked = look.showQuality;
+  $('#show-lyrics').checked = look.showLyricsBtn;
+  renderHomeSectionsSetting();
+  showLookOutputs();
+  showAccentNote();
+}
+
+const HOME_SECTION_LABEL = { recent: 'recentlyPlayed', daily: 'dailyMixes', mixes: 'madeForYou', playlists: 'recommendedPlaylists' };
+
+function renderHomeSectionsSetting() {
+  const list = look.homeSections;
+  const move = (i, d) => {
+    const next = list.slice();
+    [next[i], next[i + d]] = [next[i + d], next[i]];
+    updateLook({ homeSections: next });
+    renderHomeSectionsSetting();
+    $(`#home-sections li:nth-child(${i + d + 1}) .icon-btn:${d < 0 ? 'first-of-type' : 'last-of-type'}`)?.focus();
+  };
+  $('#home-sections').replaceChildren(...list.map(([id, shown], i) => {
+    const box = h('input', { type: 'checkbox', id: `home-${id}` });
+    box.checked = shown;
+    box.addEventListener('change', () => updateLook({ homeSections: list.map((x) => (x[0] === id ? [id, box.checked] : x)) }));
+    const name = tx(HOME_SECTION_LABEL[id]);
+    return h('li', {}, box, h('label', { for: `home-${id}` }, name),
+      h('button', { type: 'button', class: 'icon-btn', 'aria-label': tx('moveUp', { name }), disabled: i === 0, onclick: () => move(i, -1) }, icon('back')),
+      h('button', { type: 'button', class: 'icon-btn', 'aria-label': tx('moveDown', { name }), disabled: i === list.length - 1, onclick: () => move(i, 1) }, icon('forward')));
+  }));
+}
+
+$('#accent-custom').addEventListener('input', () => {
+  localStorage.setItem('accentCustom', $('#accent-custom').value);
+  setAccent('custom');
+});
+
+const lookControl = (id, key, read, after) => $(id).addEventListener('input', () => {
+  updateLook({ [key]: read($(id)) });
+  after?.();
+});
+lookControl('#bg-type', 'bgType', (el) => el.value, refreshBackground);
+lookControl('#bg-c1', 'bgC1', (el) => el.value, refreshBackground);
+lookControl('#bg-c2', 'bgC2', (el) => el.value, refreshBackground);
+lookControl('#bg-angle', 'bgAngle', (el) => Number(el.value), refreshBackground);
+lookControl('#bg-dim', 'bgDim', (el) => Number(el.value), refreshBackground);
+lookControl('#panel-opacity', 'panelOpacity', (el) => Number(el.value), refreshBackground);
+lookControl('#bg-blur', 'bgBlur', (el) => Number(el.value));
+// Re-baking the blurred image is the expensive part, so it waits until the slider is let go.
+$('#bg-blur').addEventListener('change', async () => {
+  if (look.bgType === 'image') await reblurBackgroundImage(look.bgBlur);
+  refreshBackground();
+});
+lookControl('#radius', 'radius', (el) => el.value);
+lookControl('#ui-scale', 'uiScale', (el) => Number(el.value));
+lookControl('#font', 'font', (el) => el.value);
+lookControl('#density', 'density', (el) => el.value);
+lookControl('#sidebar-side', 'sidebarSide', (el) => el.value);
+lookControl('#sidebar-width', 'sidebarWidth', (el) => Number(el.value));
+lookControl('#bar-style', 'barStyle', (el) => el.value);
+lookControl('#right-panel', 'rightPanel', (el) => el.value);
+lookControl('#card-size', 'cardSize', (el) => el.value);
+lookControl('#show-quality', 'showQuality', (el) => el.checked);
+lookControl('#show-lyrics', 'showLyricsBtn', (el) => el.checked);
+for (const id of ['#bg-type', '#radius', '#font', '#density', '#sidebar-side', '#bar-style', '#right-panel', '#card-size']) {
+  // Selects fire "change" rather than "input" in some engines; both lead to the same update.
+  $(id).addEventListener('change', () => $(id).dispatchEvent(new Event('input')));
+}
+
+$('#bg-pick').addEventListener('click', () => $('#bg-file').click());
+$('#bg-file').addEventListener('change', async () => {
+  const file = $('#bg-file').files[0];
+  $('#bg-file').value = '';
+  if (!file) return;
+  try {
+    await saveBackgroundImage(file, look.bgBlur);
+    updateLook({ bgType: 'image' });
+    $('#bg-type').value = 'image';
+    refreshBackground();
+  } catch (e) {
+    toast(tx('bgImageError', { msg: e.message }), 'error');
+  }
+});
+
+// Sidebar width: drag the edge or use the arrow keys on it; the icon rail keeps its own width.
+(() => {
+  const handle = $('#sidebar-resizer');
+  const clamp = (w) => Math.max(220, Math.min(480, Math.round(w)));
+  const scale = () => look.uiScale / 100;
+  handle.addEventListener('pointerdown', (e) => {
+    handle.setPointerCapture(e.pointerId);
+    handle.classList.add('dragging');
+    const startX = e.clientX;
+    const start = look.sidebarWidth;
+    const sign = look.sidebarSide === 'right' ? -1 : 1;
+    const onMove = (ev) => {
+      const w = clamp(start + (sign * (ev.clientX - startX)) / scale());
+      document.documentElement.style.setProperty('--side-width', `${w}px`);
+      handle.setAttribute('aria-valuenow', String(w));
+    };
+    const onUp = (ev) => {
+      handle.removeEventListener('pointermove', onMove);
+      handle.classList.remove('dragging');
+      updateLook({ sidebarWidth: clamp(start + (sign * (ev.clientX - startX)) / scale()) });
+    };
+    handle.addEventListener('pointermove', onMove);
+    handle.addEventListener('pointerup', onUp, { once: true });
+  });
+  handle.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    const grow = (e.key === 'ArrowRight') === (look.sidebarSide === 'left');
+    updateLook({ sidebarWidth: clamp(look.sidebarWidth + (grow ? 20 : -20)) });
+  });
+  handle.setAttribute('aria-valuemin', '220');
+  handle.setAttribute('aria-valuemax', '480');
+  handle.setAttribute('aria-valuenow', String(look.sidebarWidth));
+})();
+
+const settingsPage = $('#settings-page');
+
+function parkSettingsPage() {
+  if (settingsPage.parentElement === document.body) return;
+  settingsPage.hidden = true;
+  document.body.append(settingsPage);
+}
+
+function renderSettings(root, view) {
+  $('#main').style.setProperty('--tint', 'var(--panel)');
+  root.append(settingsPage);
+  settingsPage.hidden = false;
+  $('.updates-web').hidden = !!window.__TAURI__?.updater;
+  fillSettings();
+  settingsShell.refresh(view.section);
+}
+
+function openSettings(section) {
+  if (state.view?.type === 'settings') settingsShell.refresh(section);
+  else go({ type: 'settings', section });
+}
+
+// Keys each section owns in localStorage, for "Reset this section" and "Reset all settings".
+const SECTION_STORAGE = {
+  appearance: ['theme', 'accent', 'accentCustom', 'motion'],
+  layout: ['sidebar'],
+  playback: ['crossfade', 'autoplay', 'resume', 'quality'],
+  sound: ['fx'],
+  library: ['autoDownload'],
+  window: ['closeToTray'],
+  discord: ['discord'],
+  language: ['lang'],
+  about: ['server'],
+};
+
+async function resetSection(name) {
+  for (const key of SECTION_STORAGE[name] || []) localStorage.removeItem(key);
+  if (SECTION_KEYS[name]) {
+    const defaults = Object.fromEntries(SECTION_KEYS[name].map((k) => [k, LOOK_DEFAULTS[k]]));
+    updateLook(defaults);
+    if (name === 'appearance') await clearBackgroundImage();
+  }
+  if (name === 'appearance') {
+    setTheme('dark');
+    setAccent('green');
+    applyMotion();
+  }
+  if (name === 'layout') applySidebar();
+  if (name === 'sound') {
+    fxSettings = loadFx();
+    applyFx();
+  }
+  if (name === 'window') setCloseToTray(true);
+  if (name === 'discord') syncPresence();
+  if (name === 'language') applyLanguage();
+  if (name === 'about') reloadServerData();
+  refreshBackground();
+  fillSettings();
+}
+
+const settingsShell = initSettingsPage({
+  h, tx, page: settingsPage,
+  confirmReset: (text) => confirmDialog(tx('resetTitle'), text, tx('reset')),
+  onReset: (name) => resetSection(name),
+  onResetAll: async () => {
+    for (const name of Object.keys(SECTION_STORAGE)) await resetSection(name);
+    toast(tx('resetDone'));
+  },
+});
+
+$('#open-settings').addEventListener('click', () => openSettings());
+$('#titlebar-settings').addEventListener('click', () => openSettings());
+document.addEventListener('keydown', (e) => {
+  if (e.ctrlKey && e.key === ',') {
+    e.preventDefault();
+    openSettings();
+  } else if (e.key === 'Escape' && state.view?.type === 'settings' && !document.querySelector('dialog[open]')
+    && !(e.target instanceof Element && e.target.closest('input, select, textarea, .menu'))) {
+    e.preventDefault();
+    if (viewHistory.index > 0) go(viewHistory.stack[--viewHistory.index], true);
+    else go({ type: 'home' });
+  }
+});
+
 /* Start */
 
 document.querySelectorAll('[data-icon]').forEach((el) => setIcon(el, el.dataset.icon));
@@ -2634,6 +2918,8 @@ document.addEventListener('keydown', (e) => {
 });
 
 setVolume(Number(localStorage.getItem('volume') ?? 1));
+applyLook(look);
+applyAccent();
 // The saved sidebar width applies without the width animation on startup.
 $('#app').style.transition = 'none';
 applyLanguage();
@@ -2654,6 +2940,8 @@ hidden.load();
 downloads.load();
 applyFx();
 updateSleepButton();
+refreshBackground();
+if (look.rightPanel !== 'closed') setPanel(look.rightPanel);
 go({ type: 'home' });
 mini = initMiniPlayer({ appWindow, button: $('#mini-btn'), tx, setIcon });
 initShortcuts({

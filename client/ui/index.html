@@ -11,6 +11,7 @@
   <script src="app.js" type="module"></script>
 </head>
 <body>
+  <div class="backdrop" id="backdrop" aria-hidden="true"></div>
   <header class="titlebar" data-tauri-drag-region>
     <div class="titlebar-left" data-tauri-drag-region>
       <span class="brand-mark" data-icon="brand"></span>
@@ -26,6 +27,7 @@
       </form>
     </div>
     <div class="titlebar-right" data-tauri-drag-region>
+      <button type="button" class="history-btn titlebar-settings" id="titlebar-settings" data-i18n-aria="settings" data-i18n-title="settings"><span data-icon="settings"></span></button>
       <div class="window-controls" id="window-controls" hidden>
         <button type="button" class="win-btn" id="win-min" data-i18n-aria="minimize"><span data-icon="win-min"></span></button>
         <button type="button" class="win-btn" id="win-max"><span data-icon="win-max"></span></button>
@@ -35,6 +37,7 @@
   </header>
   <div class="app" id="app">
     <nav class="sidebar" data-i18n-aria="mainNav">
+      <div class="sidebar-resizer" id="sidebar-resizer" role="separator" aria-orientation="vertical" tabindex="0" data-i18n-aria="sidebarWidth"></div>
       <section class="panel library" aria-labelledby="library-title">
         <header class="library-head">
           <h2 class="library-title">
@@ -105,112 +108,294 @@
   <div class="toasts" id="toasts" aria-live="polite"></div>
   <div class="menu" id="menu" role="menu" hidden></div>
 
-  <dialog id="settings" aria-labelledby="settings-title">
-    <form method="dialog" id="settings-form">
-      <h2 id="settings-title" data-i18n="settings"></h2>
-      <label for="server-url" data-i18n="serverAddress"></label>
-      <input id="server-url" type="url" required placeholder="http://127.0.0.1:7878" autocomplete="off">
-      <p class="hint" data-i18n="serverHint"></p>
-      <p class="field-error" id="server-error" hidden></p>
+  <section class="settings-page" id="settings-page" aria-labelledby="settings-title" hidden>
+    <header class="settings-top">
+      <h1 id="settings-title" data-i18n="settings"></h1>
+      <label class="sr-only" for="settings-search" data-i18n="settingsSearch"></label>
+      <input type="search" id="settings-search" class="settings-search" data-i18n-placeholder="settingsSearch" autocomplete="off">
+      <button type="button" class="btn-ghost" id="reset-all" data-i18n="resetAll"></button>
+    </header>
+    <div class="settings-body">
+      <nav class="settings-nav" data-i18n-aria="settingsCategories" id="settings-nav"></nav>
+      <div class="settings-content" id="settings-form">
 
-      <h3 class="settings-sub" data-i18n="appearance"></h3>
-      <div class="switch-row">
-        <label for="lang" data-i18n="language"></label>
-        <select id="lang" class="select">
-          <option value="en" lang="en">English</option>
-          <option value="id" lang="id">Bahasa Indonesia</option>
-        </select>
-      </div>
-      <div class="switch-row">
-        <label for="theme" data-i18n="theme"></label>
-        <select id="theme" class="select">
-          <option value="dark" data-i18n="themeDark"></option>
-          <option value="black" data-i18n="themeBlack"></option>
-          <option value="light" data-i18n="themeLight"></option>
-        </select>
-      </div>
-      <div class="switch-row">
-        <span id="accent-label" data-i18n="accent"></span>
-        <div class="swatches" id="accent" role="radiogroup" aria-labelledby="accent-label">
-          <button type="button" role="radio" class="swatch" data-accent="green" data-i18n-aria="green"></button>
-          <button type="button" role="radio" class="swatch" data-accent="blue" data-i18n-aria="blue"></button>
-          <button type="button" role="radio" class="swatch" data-accent="purple" data-i18n-aria="purple"></button>
-          <button type="button" role="radio" class="swatch" data-accent="pink" data-i18n-aria="pink"></button>
-          <button type="button" role="radio" class="swatch" data-accent="orange" data-i18n-aria="orange"></button>
-          <button type="button" role="radio" class="swatch" data-accent="red" data-i18n-aria="red"></button>
-          <button type="button" role="radio" class="swatch" data-accent="teal" data-i18n-aria="teal"></button>
-        </div>
-      </div>
-      <div class="switch-row">
-        <label for="motion" data-i18n="animations"></label>
-        <select id="motion" class="select">
-          <option value="system" data-i18n="motionSystem"></option>
-          <option value="on" data-i18n="motionOn"></option>
-          <option value="off" data-i18n="motionOff"></option>
-        </select>
-      </div>
-      <p class="hint" id="motion-hint" data-i18n="motionHint" hidden></p>
+        <section class="settings-section" data-section="appearance">
+          <header class="section-bar"><h2 data-i18n="appearance"></h2><button type="button" class="btn-ghost reset-section" data-i18n="resetSection"></button></header>
+          <div class="setting switch-row">
+            <label for="theme" data-i18n="theme"></label>
+            <select id="theme" class="select">
+              <option value="dark" data-i18n="themeDark"></option>
+              <option value="black" data-i18n="themeBlack"></option>
+              <option value="light" data-i18n="themeLight"></option>
+            </select>
+          </div>
+          <div class="setting">
+            <div class="switch-row">
+              <span id="accent-label" data-i18n="accent"></span>
+              <div class="swatches" id="accent" role="radiogroup" aria-labelledby="accent-label">
+                <button type="button" role="radio" class="swatch" data-accent="green" data-i18n-aria="green"></button>
+                <button type="button" role="radio" class="swatch" data-accent="blue" data-i18n-aria="blue"></button>
+                <button type="button" role="radio" class="swatch" data-accent="purple" data-i18n-aria="purple"></button>
+                <button type="button" role="radio" class="swatch" data-accent="pink" data-i18n-aria="pink"></button>
+                <button type="button" role="radio" class="swatch" data-accent="orange" data-i18n-aria="orange"></button>
+                <button type="button" role="radio" class="swatch" data-accent="red" data-i18n-aria="red"></button>
+                <button type="button" role="radio" class="swatch" data-accent="teal" data-i18n-aria="teal"></button>
+                <button type="button" role="radio" class="swatch swatch-custom" data-accent="custom" data-i18n-aria="customColor"></button>
+              </div>
+            </div>
+            <div class="switch-row">
+              <label for="accent-custom" data-i18n="customColor"></label>
+              <input type="color" id="accent-custom" value="#1ed760">
+            </div>
+            <p class="hint" id="accent-note" role="status"></p>
+          </div>
+          <div class="setting">
+            <div class="switch-row">
+              <label for="bg-type" data-i18n="background"></label>
+              <select id="bg-type" class="select">
+                <option value="none" data-i18n="bgNone"></option>
+                <option value="solid" data-i18n="bgSolid"></option>
+                <option value="gradient" data-i18n="bgGradient"></option>
+                <option value="image" data-i18n="bgImage"></option>
+                <option value="cover" data-i18n="bgCover"></option>
+              </select>
+            </div>
+            <div class="switch-row bg-opt" data-for="solid gradient">
+              <label for="bg-c1" data-i18n="bgColor1"></label>
+              <input type="color" id="bg-c1" value="#1d3557">
+            </div>
+            <div class="switch-row bg-opt" data-for="gradient">
+              <label for="bg-c2" data-i18n="bgColor2"></label>
+              <input type="color" id="bg-c2" value="#0b0b0b">
+            </div>
+            <div class="range-row bg-opt" data-for="gradient">
+              <label for="bg-angle" data-i18n="bgAngle"></label>
+              <input type="range" class="slider" id="bg-angle" min="0" max="360" step="5" value="160">
+              <output for="bg-angle" id="bg-angle-out"></output>
+            </div>
+            <div class="switch-row bg-opt" data-for="image">
+              <span data-i18n="bgImageFile"></span>
+              <span class="bg-file">
+                <button type="button" class="btn-ghost" id="bg-pick" data-i18n="chooseImage"></button>
+                <input type="file" id="bg-file" accept="image/png,image/jpeg,image/webp" class="sr-only" tabindex="-1">
+              </span>
+            </div>
+            <div class="range-row bg-opt" data-for="image cover">
+              <label for="bg-blur" data-i18n="bgBlur"></label>
+              <input type="range" class="slider" id="bg-blur" min="0" max="40" step="2" value="0">
+              <output for="bg-blur" id="bg-blur-out"></output>
+            </div>
+            <div class="range-row bg-opt" data-for="solid gradient image cover">
+              <label for="bg-dim" data-i18n="bgDim"></label>
+              <input type="range" class="slider" id="bg-dim" min="0" max="90" step="5" value="40">
+              <output for="bg-dim" id="bg-dim-out"></output>
+            </div>
+            <div class="range-row bg-opt" data-for="solid gradient image cover">
+              <label for="panel-opacity" data-i18n="panelOpacity"></label>
+              <input type="range" class="slider" id="panel-opacity" min="20" max="100" step="5" value="85">
+              <output for="panel-opacity" id="panel-opacity-out"></output>
+            </div>
+            <p class="hint bg-opt" data-for="solid gradient image cover" id="contrast-note" role="status"></p>
+          </div>
+          <div class="setting switch-row">
+            <label for="radius" data-i18n="cornerRadius"></label>
+            <select id="radius" class="select">
+              <option value="sharp" data-i18n="radiusSharp"></option>
+              <option value="normal" data-i18n="radiusNormal"></option>
+              <option value="round" data-i18n="radiusRound"></option>
+            </select>
+          </div>
+          <div class="setting range-row">
+            <label for="ui-scale" data-i18n="textSize"></label>
+            <input type="range" class="slider" id="ui-scale" min="90" max="125" step="5" value="100">
+            <output for="ui-scale" id="ui-scale-out"></output>
+          </div>
+          <div class="setting switch-row">
+            <label for="font" data-i18n="font"></label>
+            <select id="font" class="select">
+              <option value="inter">Inter</option>
+              <option value="system" data-i18n="fontSystem"></option>
+            </select>
+          </div>
+          <div class="setting switch-row">
+            <label for="density" data-i18n="density"></label>
+            <select id="density" class="select">
+              <option value="compact" data-i18n="densityCompact"></option>
+              <option value="comfortable" data-i18n="densityComfortable"></option>
+              <option value="spacious" data-i18n="densitySpacious"></option>
+            </select>
+          </div>
+          <div class="setting">
+            <div class="switch-row">
+              <label for="motion" data-i18n="animations"></label>
+              <select id="motion" class="select">
+                <option value="system" data-i18n="motionSystem"></option>
+                <option value="on" data-i18n="motionOn"></option>
+                <option value="off" data-i18n="motionOff"></option>
+              </select>
+            </div>
+            <p class="hint" id="motion-hint" data-i18n="motionHint" hidden></p>
+          </div>
+        </section>
 
-      <h3 class="settings-sub" data-i18n="playback"></h3>
-      <div class="switch-row">
-        <label for="quality" data-i18n="audioQuality"></label>
-        <select id="quality" class="select">
-          <option value="high" data-i18n="qualityHigh"></option>
-          <option value="saver" data-i18n="qualitySaver"></option>
-        </select>
-      </div>
-      <div class="switch-row">
-        <label for="crossfade" data-i18n="crossfade"></label>
-        <output id="crossfade-value" for="crossfade"></output>
-      </div>
-      <input type="range" class="slider crossfade" id="crossfade" min="0" max="12" step="1" value="0">
-      <p class="hint" data-i18n="crossfadeHint"></p>
-      <div class="switch-row">
-        <label for="autoplay" data-i18n="autoplay"></label>
-        <input type="checkbox" role="switch" class="switch" id="autoplay">
-      </div>
-      <p class="hint" data-i18n="autoplayHint"></p>
-      <div class="switch-row">
-        <label for="resume" data-i18n="resume"></label>
-        <input type="checkbox" role="switch" class="switch" id="resume">
-      </div>
-      <p class="hint" data-i18n="resumeHint"></p>
+        <section class="settings-section" data-section="layout">
+          <header class="section-bar"><h2 data-i18n="layoutSection"></h2><button type="button" class="btn-ghost reset-section" data-i18n="resetSection"></button></header>
+          <div class="setting switch-row">
+            <label for="sidebar-side" data-i18n="sidebarSide"></label>
+            <select id="sidebar-side" class="select">
+              <option value="left" data-i18n="sideLeft"></option>
+              <option value="right" data-i18n="sideRight"></option>
+            </select>
+          </div>
+          <div class="setting range-row">
+            <label for="sidebar-width" data-i18n="sidebarWidth"></label>
+            <input type="range" class="slider" id="sidebar-width" min="220" max="480" step="10" value="300">
+            <output for="sidebar-width" id="sidebar-width-out"></output>
+          </div>
+          <div class="setting switch-row">
+            <label for="bar-style" data-i18n="barStyle"></label>
+            <select id="bar-style" class="select">
+              <option value="standard" data-i18n="barStandard"></option>
+              <option value="compact" data-i18n="barCompact"></option>
+            </select>
+          </div>
+          <div class="setting switch-row">
+            <label for="right-panel" data-i18n="rightPanel"></label>
+            <select id="right-panel" class="select">
+              <option value="closed" data-i18n="panelClosed"></option>
+              <option value="queue" data-i18n="queue"></option>
+              <option value="recent" data-i18n="recentlyPlayed"></option>
+            </select>
+          </div>
+          <div class="setting">
+            <p class="setting-label" data-i18n="homeSections"></p>
+            <ol class="home-sections" id="home-sections"></ol>
+          </div>
+          <div class="setting switch-row">
+            <label for="card-size" data-i18n="cardSize"></label>
+            <select id="card-size" class="select">
+              <option value="small" data-i18n="sizeSmall"></option>
+              <option value="medium" data-i18n="sizeMedium"></option>
+              <option value="large" data-i18n="sizeLarge"></option>
+            </select>
+          </div>
+          <div class="setting switch-row">
+            <label for="show-quality" data-i18n="showQuality"></label>
+            <input type="checkbox" role="switch" class="switch" id="show-quality">
+          </div>
+          <div class="setting switch-row">
+            <label for="show-lyrics" data-i18n="showLyricsButton"></label>
+            <input type="checkbox" role="switch" class="switch" id="show-lyrics">
+          </div>
+        </section>
 
-      <h3 class="settings-sub" data-i18n="soundEnhancer"></h3>
-      <div id="fx-settings"></div>
+        <section class="settings-section" data-section="playback">
+          <header class="section-bar"><h2 data-i18n="playback"></h2><button type="button" class="btn-ghost reset-section" data-i18n="resetSection"></button></header>
+          <div class="setting switch-row">
+            <label for="quality" data-i18n="audioQuality"></label>
+            <select id="quality" class="select">
+              <option value="high" data-i18n="qualityHigh"></option>
+              <option value="saver" data-i18n="qualitySaver"></option>
+            </select>
+          </div>
+          <div class="setting">
+            <div class="switch-row">
+              <label for="crossfade" data-i18n="crossfade"></label>
+              <output id="crossfade-value" for="crossfade"></output>
+            </div>
+            <input type="range" class="slider crossfade" id="crossfade" min="0" max="12" step="1" value="0">
+            <p class="hint" data-i18n="crossfadeHint"></p>
+          </div>
+          <div class="setting">
+            <div class="switch-row">
+              <label for="autoplay" data-i18n="autoplay"></label>
+              <input type="checkbox" role="switch" class="switch" id="autoplay">
+            </div>
+            <p class="hint" data-i18n="autoplayHint"></p>
+          </div>
+          <div class="setting">
+            <div class="switch-row">
+              <label for="resume" data-i18n="resume"></label>
+              <input type="checkbox" role="switch" class="switch" id="resume">
+            </div>
+            <p class="hint" data-i18n="resumeHint"></p>
+          </div>
+        </section>
 
-      <h3 class="settings-sub" data-i18n="windowSection"></h3>
-      <div class="switch-row">
-        <label for="close-to-tray" data-i18n="closeToTray"></label>
-        <input type="checkbox" role="switch" class="switch" id="close-to-tray">
+        <section class="settings-section" data-section="sound">
+          <header class="section-bar"><h2 data-i18n="soundEnhancer"></h2><button type="button" class="btn-ghost reset-section" data-i18n="resetSection"></button></header>
+          <div class="setting" id="fx-settings"></div>
+        </section>
+
+        <section class="settings-section" data-section="library">
+          <header class="section-bar"><h2 data-i18n="librarySection"></h2><button type="button" class="btn-ghost reset-section" data-i18n="resetSection"></button></header>
+          <div class="setting switch-row">
+            <label for="auto-download" data-i18n="autoDownload"></label>
+            <input type="checkbox" role="switch" class="switch" id="auto-download">
+          </div>
+          <div class="setting">
+            <p class="setting-label" data-i18n="hiddenTitle"></p>
+            <div id="hidden-settings"></div>
+          </div>
+        </section>
+
+        <section class="settings-section" data-section="window">
+          <header class="section-bar"><h2 data-i18n="windowSection"></h2><button type="button" class="btn-ghost reset-section" data-i18n="resetSection"></button></header>
+          <div class="setting">
+            <div class="switch-row">
+              <label for="close-to-tray" data-i18n="closeToTray"></label>
+              <input type="checkbox" role="switch" class="switch" id="close-to-tray">
+            </div>
+            <p class="hint" data-i18n="closeToTrayHint"></p>
+          </div>
+        </section>
+
+        <section class="settings-section" data-section="discord">
+          <header class="section-bar"><h2>Discord</h2><button type="button" class="btn-ghost reset-section" data-i18n="resetSection"></button></header>
+          <div class="setting">
+            <div class="switch-row">
+              <label for="discord-on" data-i18n="discordShow"></label>
+              <input type="checkbox" role="switch" class="switch" id="discord-on">
+            </div>
+            <p class="hint discord-status" id="discord-status" role="status"></p>
+          </div>
+        </section>
+
+        <section class="settings-section" data-section="language">
+          <header class="section-bar"><h2 data-i18n="languageSection"></h2><button type="button" class="btn-ghost reset-section" data-i18n="resetSection"></button></header>
+          <div class="setting switch-row">
+            <label for="lang" data-i18n="language"></label>
+            <select id="lang" class="select">
+              <option value="en" lang="en">English</option>
+              <option value="id" lang="id">Bahasa Indonesia</option>
+            </select>
+          </div>
+        </section>
+
+        <section class="settings-section" data-section="updates">
+          <header class="section-bar"><h2 data-i18n="updatesSection"></h2></header>
+          <p class="hint updates-web" data-i18n="updatesWeb"></p>
+          <div class="dialog-actions updates-slot" hidden></div>
+        </section>
+
+        <section class="settings-section" data-section="about">
+          <header class="section-bar"><h2 data-i18n="about"></h2><button type="button" class="btn-ghost reset-section" data-i18n="resetSection"></button></header>
+          <div class="setting">
+            <label for="server-url" data-i18n="serverAddress"></label>
+            <input id="server-url" type="url" class="text-input" placeholder="http://127.0.0.1:7878" autocomplete="off">
+            <p class="hint" data-i18n="serverHint"></p>
+            <p class="field-error" id="server-error" hidden></p>
+          </div>
+          <div class="setting">
+            <p class="hint" id="about-version"></p>
+            <button type="button" class="btn-ghost feedback-btn" id="feedback-btn" data-i18n="sendFeedback"></button>
+          </div>
+        </section>
+
+        <p class="settings-empty hint" id="settings-empty" data-i18n="settingsNoMatch" hidden></p>
       </div>
-      <p class="hint" data-i18n="closeToTrayHint"></p>
-
-      <h3 class="settings-sub" data-i18n="offline"></h3>
-      <div class="switch-row">
-        <label for="auto-download" data-i18n="autoDownload"></label>
-        <input type="checkbox" role="switch" class="switch" id="auto-download">
-      </div>
-
-      <h3 class="settings-sub" data-i18n="hiddenTitle"></h3>
-      <div id="hidden-settings"></div>
-
-      <h3 class="settings-sub" data-i18n="about"></h3>
-      <p class="hint" id="about-version"></p>
-      <button type="button" class="btn-ghost feedback-btn" id="feedback-btn" data-i18n="sendFeedback"></button>
-
-      <h3 class="settings-sub">Discord</h3>
-      <div class="switch-row">
-        <label for="discord-on" data-i18n="discordShow"></label>
-        <input type="checkbox" role="switch" class="switch" id="discord-on">
-      </div>
-      <p class="hint discord-status" id="discord-status" role="status"></p>
-      <div class="dialog-actions">
-        <button type="button" class="btn-ghost" id="settings-cancel" data-i18n="cancel"></button>
-        <button type="submit" class="btn-primary" data-i18n="save"></button>
-      </div>
-    </form>
-  </dialog>
+    </div>
+  </section>
 
   <dialog id="confirm" aria-labelledby="confirm-title">
     <form method="dialog">
