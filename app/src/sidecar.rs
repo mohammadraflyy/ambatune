@@ -64,19 +64,17 @@ impl Server {
     }
 }
 
-/// `exe_dir` holds ambatune-server.exe, yt-dlp.exe and deno.exe (the installed layout);
-/// AMBATUNE_RESOURCES overrides where yt-dlp/deno are found (dev runs: client/resources).
-pub fn start(data_dir: &Path, exe_dir: &Path) -> Result<Server, String> {
+/// `exe_dir` holds ambatune-server.exe, `tools` yt-dlp.exe and deno.exe (runtime::dir).
+pub fn start(data_dir: &Path, exe_dir: &Path, tools: &Path) -> Result<Server, String> {
     let port = match ambatune_on_port(DEFAULT_PORT) {
         Some(true) => return Ok(Server { port: DEFAULT_PORT, _child: None }),
         Some(false) => free_port()?,
         None => DEFAULT_PORT,
     };
-    let resources = std::env::var_os("AMBATUNE_RESOURCES").map_or_else(|| exe_dir.to_path_buf(), Into::into);
     let mut child = Command::new(exe_dir.join("ambatune-server.exe"))
         .env("AMBATUNE_DATA_DIR", data_dir)
-        .env("AMBATUNE_YTDLP", resources.join("yt-dlp.exe"))
-        .env("AMBATUNE_JS_RUNTIME", format!("deno:{}", resources.join("deno.exe").display()))
+        .env("AMBATUNE_YTDLP", tools.join("yt-dlp.exe"))
+        .env("AMBATUNE_JS_RUNTIME", format!("deno:{}", tools.join("deno.exe").display()))
         .env("AMBATUNE_PORT", port.to_string())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

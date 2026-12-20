@@ -1,6 +1,6 @@
 # Builds Ambatune 2's NSIS installer, signs it with the updater key and writes latest.json in the
-# schema v0.x's Tauri updater and v2's updater both read. Run after `cargo build --release -p server -p app`
-# and scripts/prepare-bundle.ps1 (which fetches the pinned yt-dlp and deno into client\resources).
+# schema v0.x's Tauri updater and v2's updater both read. Run after `cargo build --release -p server -p app`.
+# yt-dlp and deno are not bundled; the app downloads them on first launch (app/src/runtime.rs).
 # Signing key: $env:TAURI_SIGNING_PRIVATE_KEY (CI secret) or -KeyPath/-PasswordPath (local).
 param(
     [string]$Version,
@@ -25,7 +25,6 @@ $stage = New-Item -ItemType Directory -Force (Join-Path $out 'stage')
 
 $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $root 'target' }
 Copy-Item (Join-Path $target 'release\ambatune-v2.exe'), (Join-Path $target 'release\ambatune-server.exe') $stage
-Copy-Item (Join-Path $root 'client\resources\yt-dlp.exe'), (Join-Path $root 'client\resources\deno.exe') $stage
 Copy-Item (Join-Path $root 'app\icons\icon.ico') $stage
 
 $makensis = (Get-Command makensis -ErrorAction SilentlyContinue).Source

@@ -76,6 +76,10 @@ strings! {
     mixes_empty: "Your mixes appear after you play a few songs.", "Mix kamu muncul setelah kamu memutar beberapa lagu.";
     playlists_empty: "No recommended playlists right now. Try again later.", "Belum ada playlist rekomendasi. Coba lagi nanti.";
     home_error: "Couldn't load Home", "Beranda gagal dimuat";
+    setup_title: "Getting Ambatune ready…", "Menyiapkan Ambatune…";
+    setup_body: "Downloading the YouTube tools Ambatune plays with. This only happens once.", "Mengunduh alat YouTube yang dipakai Ambatune untuk memutar. Ini hanya sekali.";
+    setup_offline: "You're offline. Connect to the internet, then try again.", "Kamu sedang offline. Sambungkan ke internet, lalu coba lagi.";
+    setup_failed: "The download didn't finish: {msg}", "Unduhan tidak selesai: {msg}";
     play: "Play", "Putar";
     pause: "Pause", "Jeda";
     col_title: "Title", "Judul";

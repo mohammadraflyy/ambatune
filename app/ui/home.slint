@@ -233,6 +233,63 @@ export component ErrorBox inherits VerticalLayout {
     }
 }
 
+// First launch: yt-dlp and deno download before the server can start.
+component SetupBox inherits VerticalLayout {
+    in property <float> progress;
+    in property <string> detail;
+    in property <string> error;
+    callback try-again();
+    padding-top: 48px;
+    padding-bottom: 48px;
+    spacing: 8px;
+    alignment: start;
+    Text {
+        text: L.setup-title;
+        font-size: 20px;
+        font-weight: 700;
+        color: Theme.text;
+    }
+    Text {
+        text: root.error != "" ? root.error : L.setup-body;
+        color: Theme.muted;
+        wrap: word-wrap;
+    }
+    if root.error == "": VerticalLayout {
+        padding-top: 8px;
+        spacing: 8px;
+        Rectangle {
+            height: 4px;
+            max-width: 360px;
+            border-radius: 2px;
+            background: Theme.track;
+            accessible-role: progress-indicator;
+            accessible-label: L.setup-title;
+            accessible-value: round(root.progress * 100);
+            accessible-value-minimum: 0;
+            accessible-value-maximum: 100;
+            Rectangle {
+                x: 0;
+                width: parent.width * clamp(root.progress, 0, 1);
+                border-radius: 2px;
+                background: Theme.accent;
+            }
+        }
+        Text {
+            text: root.detail;
+            font-size: 13px;
+            color: Theme.muted;
+        }
+    }
+    if root.error != "": HorizontalLayout {
+        alignment: start;
+        padding-top: 8px;
+        TextBtn {
+            text: L.try-again;
+            clicked => { root.try-again(); }
+        }
+    }
+}
+
 // Recently played tiles; sits inside the greeting's gradient when it is the first section.
 component RecentBlock inherits VerticalLayout {
     in property <[TileData]> tiles;
@@ -271,6 +328,10 @@ export component HomeView inherits Rectangle {
     in property <string> greeting;
     in property <bool> loading;
     in property <string> error;
+    in property <bool> setup;
+    in property <float> setup-progress;
+    in property <string> setup-detail;
+    in property <string> setup-error;
     in property <[TileData]> tiles;
     in property <[CardData]> daily;
     in property <[CardData]> mixes;
@@ -286,6 +347,7 @@ export component HomeView inherits Rectangle {
     callback play-card(int, int);
     callback show-all();
     callback retry();
+    callback retry-setup();
     // Home takes its header colour from the accent so the two always match.
     property <color> head: Theme.accent-dark.mix(#000000, 0.4).mix(Theme.panel, Theme.tint-mix);
     property <int> tile-cols: root.width < 700px ? 2 : 4;
@@ -320,7 +382,7 @@ export component HomeView inherits Rectangle {
                         play-tile(i) => { root.play-tile(i); }
                         show-all => { root.show-all(); }
                     }
-                    if root.loading: Rectangle {
+                    if root.loading && !root.setup: Rectangle {
                         property <length> tw: (self.width - (root.tile-cols - 1) * 8px) / root.tile-cols;
                         height: 120px;
                         for i in 8: Skel {
@@ -337,12 +399,18 @@ export component HomeView inherits Rectangle {
                 padding-left: Theme.view-pad;
                 padding-right: Theme.view-pad;
                 padding-bottom: 32px;
+                if root.setup: SetupBox {
+                    progress: root.setup-progress;
+                    detail: root.setup-detail;
+                    error: root.setup-error;
+                    try-again => { root.retry-setup(); }
+                }
                 if root.error != "": ErrorBox {
                     title: L.home-error;
                     message: root.error;
                     try-again => { root.retry(); }
                 }
-                if root.loading: VerticalLayout {
+                if root.loading && !root.setup: VerticalLayout {
                     padding-top: 32px;
                     SectionHead { text: L.made-for-you; }
                     CardSkeletons { }

@@ -11,6 +11,7 @@ mod lyrics;
 mod migrate;
 mod player;
 mod prefs;
+mod runtime;
 mod settings;
 mod sidecar;
 mod single;
@@ -2062,6 +2063,64 @@ fn song_info(title: &str, channel: &str) -> (String, String) {
     (if song.is_empty() { title.to_string() } else { song }, artist_ch)
 }
 
+/// Puts yt-dlp and deno in place (on first launch Home shows the download), then starts the server.
+fn start_server() {
+    std::thread::spawn(|| {
+        let exe_dir = std::env::current_exe().expect("exe path").parent().expect("exe has a folder").to_path_buf();
+        let tools = runtime::dir(&exe_dir);
+        let shown_mb = std::cell::Cell::new(u64::MAX);
+        let ready = runtime::prepare(&exe_dir, &tools, |done, total| {
+            if shown_mb.replace(done >> 20) == done >> 20 {
+                return;
+            }
+            with_app(move |app| {
+                let ui = app.ui();
+                ui.set_setup_active(true);
+                ui.set_setup_error(SharedString::new());
+                ui.set_setup_progress(done as f32 / total.max(1) as f32);
+                ui.set_setup_detail(format!("{} / {} MB", done >> 20, total >> 20).into());
+            });
+        });
+        if let Err(e) = ready {
+            with_app(move |app| {
+                let msg = if e == runtime::OFFLINE { app.s.setup_offline.to_string() } else { fill(&app.s.setup_failed, &[("msg", &e)]) };
+                let ui = app.ui();
+                ui.set_setup_active(true);
+                ui.set_setup_error(msg.into());
+            });
+            return;
+        }
+        let res = sidecar::start(&data_dir(), &exe_dir, &tools);
+        slint::invoke_from_event_loop(move || {
+            let app = app_rc();
+            let mut a = app.borrow_mut();
+            a.ui().set_setup_active(false);
+            match res {
+                Ok(server) => {
+                    a.bundled_server = Some(server.url());
+                    let base = a.settings.server.clone().unwrap_or_else(|| server.url());
+                    a.api = Some(Api::new(base));
+                    a.load_hidden();
+                    a.load_downloads();
+                    SERVER.with(|s| *s.borrow_mut() = Some(server));
+                    a.load_home();
+                    a.load_playlists();
+                    a.load_likes();
+                    a.restore_session();
+                    if let View::List(_) | View::Grid(_) = a.view() {
+                        a.enter();
+                    }
+                }
+                Err(e) => {
+                    a.home_error = e;
+                    a.render_home();
+                }
+            }
+        })
+        .ok();
+    });
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // A windowed exe has no console, so a panic would vanish without a trace: keep it in crash.log.
     let crash_log = data_dir().join("crash.log");
@@ -2210,36 +2269,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     wire(&ui, &tray);
 
     // The window shows at once with skeletons; the server starts (or is found) in the background.
-    let exe_dir = std::env::current_exe()?.parent().expect("exe has a folder").to_path_buf();
-    std::thread::spawn(move || {
-        let res = sidecar::start(&dir, &exe_dir);
-        slint::invoke_from_event_loop(move || {
-            let app = app_rc();
-            let mut a = app.borrow_mut();
-            match res {
-                Ok(server) => {
-                    a.bundled_server = Some(server.url());
-                    let base = a.settings.server.clone().unwrap_or_else(|| server.url());
-                    a.api = Some(Api::new(base));
-                    a.load_hidden();
-                    a.load_downloads();
-                    SERVER.with(|s| *s.borrow_mut() = Some(server));
-                    a.load_home();
-                    a.load_playlists();
-                    a.load_likes();
-                    a.restore_session();
-                    if let View::List(_) | View::Grid(_) = a.view() {
-                        a.enter();
-                    }
-                }
-                Err(e) => {
-                    a.home_error = e;
-                    a.render_home();
-                }
-            }
-        })
-        .ok();
-    });
+    start_server();
 
     // The audio device opens once the window is up; SMTC and the maximize fix wait for the HWND (pump below).
     let (smtc_tx, smtc_rx) = std::sync::mpsc::channel::<souvlaki::MediaControlEvent>();
@@ -2506,6 +2536,10 @@ fn wire(ui: &AppWindow, tray: &Tray) {
         a.home_error.clear();
         a.render_home();
         a.load_home();
+    }));
+    ui.on_retry_setup(on(|a| {
+        a.ui().set_setup_error(SharedString::new());
+        start_server();
     }));
     let list_track = |a: &App, i: i32| -> Option<(ListV, Track)> {
         let View::List(v) = a.view() else { return None };

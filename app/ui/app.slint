@@ -113,6 +113,11 @@ export component AppWindow inherits Window {
     in property <string> greeting;
     in property <bool> home-loading: true;
     in property <string> home-error;
+    // First launch: yt-dlp and deno downloading (or failed to) before the server can start.
+    in property <bool> setup-active;
+    in property <float> setup-progress;
+    in property <string> setup-detail;
+    in property <string> setup-error;
     in property <[TileData]> tiles;
     in property <[CardData]> daily;
     in property <[CardData]> mixes;
@@ -246,6 +251,7 @@ export component AppWindow inherits Window {
     callback open-card(int, int);
     callback play-card(int, int);
     callback retry-home();
+    callback retry-setup();
     callback play-row(int);
     callback toggle-row(int);
     callback open-channel(int);
@@ -559,6 +565,10 @@ export component AppWindow inherits Window {
                         greeting: root.greeting;
                         loading: root.home-loading;
                         error: root.home-error;
+                        setup: root.setup-active;
+                        setup-progress: root.setup-progress;
+                        setup-detail: root.setup-detail;
+                        setup-error: root.setup-error;
                         tiles: root.tiles;
                         daily: root.daily;
                         mixes: root.mixes;
@@ -573,6 +583,7 @@ export component AppWindow inherits Window {
                         play-card(s, i) => { root.play-card(s, i); }
                         show-all => { root.open-recent(); }
                         retry => { root.retry-home(); }
+                        retry-setup => { root.retry-setup(); }
                     }
                     list := ListPage {
                         visible: root.view == 1;

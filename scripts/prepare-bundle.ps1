@@ -1,4 +1,5 @@
 # Builds the server and downloads yt-dlp and deno into client/, where tauri.release.json picks them up.
+# The pins below are also in app/src/runtime.rs (Ambatune 2 downloads them on first launch).
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $client = Join-Path $root 'client'

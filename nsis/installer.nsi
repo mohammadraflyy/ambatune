@@ -65,8 +65,8 @@ Section Install
   Sleep 500
   File "/oname=${MAINBINARYNAME}.exe" "${SRC}\ambatune-v2.exe"
   File "${SRC}\ambatune-server.exe"
-  File "${SRC}\yt-dlp.exe"
-  File "${SRC}\deno.exe"
+  ; yt-dlp and deno are not shipped: the app downloads them into runtime\ on first launch (or moves
+  ; the copies an older install left here). An update leaves runtime\ alone.
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
   WriteRegStr HKCU "${MANUPRODUCTKEY}" "" $INSTDIR
@@ -98,6 +98,7 @@ Section Uninstall
   Delete "$INSTDIR\ambatune-server.exe"
   Delete "$INSTDIR\yt-dlp.exe"
   Delete "$INSTDIR\deno.exe"
+  RMDir /r "$INSTDIR\runtime"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
   Delete "$SMPROGRAMS\${PRODUCTNAME}.lnk"
