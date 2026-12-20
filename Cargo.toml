@@ -1,3 +1,14 @@
 [workspace]
 resolver = "3"
 members = ["shared", "server", "client", "audio", "app"]
+# client/ is the legacy Tauri app; plain `cargo build`/`cargo test` skip it, `-p client` builds it.
+default-members = ["shared", "server", "audio", "app"]
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+# Most of the app crate is Slint's generated UI code; the renderer, audio DSP and server stay at 3.
+[profile.release.package.app]
+opt-level = "s"
