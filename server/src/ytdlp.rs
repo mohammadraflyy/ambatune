@@ -210,6 +210,17 @@ struct Entry {
     channel_id: Option<String>,
     duration: Option<f64>,
     live_status: Option<String>,
+    channel_is_verified: Option<bool>,
+}
+
+/// Channels seen with YouTube's verified badge. Flat listings carry the badge but `Track` does
+/// not, so it is kept here for source verification.
+// ponytail: process-wide and never pruned; a few bytes per channel seen.
+static BADGED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<String>>> =
+    std::sync::LazyLock::new(Default::default);
+
+pub fn badged(channel_id: &str) -> bool {
+    BADGED.lock().unwrap().contains(channel_id)
 }
 
 pub fn parse_listing(json: &[u8]) -> serde_json::Result<Vec<Track>> {
@@ -223,6 +234,11 @@ fn parse_titled_listing(json: &[u8]) -> serde_json::Result<(Option<String>, Vec<
         .entries
         .into_iter()
         .filter(|e| e.live_status.as_deref() != Some("is_live"))
+        .inspect(|e| {
+            if let (Some(true), Some(id)) = (e.channel_is_verified, &e.channel_id) {
+                BADGED.lock().unwrap().insert(id.clone());
+            }
+        })
         .filter_map(|e| {
             Some(Track {
                 id: e.id?,

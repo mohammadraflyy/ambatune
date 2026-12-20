@@ -4,11 +4,12 @@ mod imports;
 mod lyrics;
 mod meta;
 mod radio;
+mod source;
 mod stats;
 mod sync;
 mod ytdlp;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::SeekFrom;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -23,7 +24,7 @@ use axum::{Json, Router};
 use rusqlite::Connection;
 use serde::Deserialize;
 use shared::{
-    ApiError, Download, DownloadStatus, Health, HiddenItem, HiddenKind, Home, ImportJob,
+    ApiError, ChannelSource, Download, DownloadStatus, Health, HiddenItem, HiddenKind, Home, ImportJob,
     ImportPlaylist, ImportStarted, ImportStatus, Lyrics, Mix, MoveTrack, NewHidden, NewImport,
     NewListen, NewPlaylist, Playlist, SearchKind, SongMeta, Stats, StatsRange, Track,
     UnmatchedSong,
@@ -189,6 +190,7 @@ pub async fn serve_until(
     let app = Router::new()
         .route("/search", get(search))
         .route("/channels/{channel_id}/tracks", get(channel_tracks))
+        .route("/channels/{channel_id}/source", put(set_channel_source))
         .route("/tracks/{id}/stream", get(stream))
         .route("/tracks/{id}/prepare", post(prepare_track))
         .route("/tracks/{id}/format", get(track_format))
@@ -331,6 +333,8 @@ async fn search(State(s): Shared, Query(p): Query<SearchParams>) -> ApiResult<Re
             let tracks = ytdlp::search(&p.q, 20)
                 .await
                 .map_err(AppError::bad_gateway)?;
+            let registry = channel_registry(&s, &tracks);
+            let tracks = authentic_first(tracks, &p.q, &registry);
             prefetch(&s, tracks.iter().take(4));
             Json(tracks).into_response()
         }
@@ -373,6 +377,24 @@ async fn channel_tracks(
         .map_err(AppError::bad_gateway)?;
     prefetch(&s, tracks.iter().take(4));
     Ok(Json(tracks))
+}
+
+async fn set_channel_source(
+    State(s): Shared,
+    Path(channel_id): Path<String>,
+    Json(body): Json<ChannelSource>,
+) -> ApiResult<StatusCode> {
+    if !ytdlp::valid_channel_id(&channel_id) {
+        return Err(AppError::bad_request("invalid channel id"));
+    }
+    let kind = match source::Kind::parse(&body.kind) {
+        Some(kind @ (source::Kind::Official | source::Kind::Rejected)) => kind,
+        _ => return Err(AppError::bad_request("kind must be official or rejected")),
+    };
+    let artist = source::channel_artist(&body.channel);
+    let now = ytdlp::now_secs() as i64;
+    db::set_channel_source(&s.db.lock().unwrap(), &channel_id, &artist, kind, now)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Runs `fut` unless a call for the same key is already running, in which case its result is shared.
@@ -1496,6 +1518,60 @@ const CURATED: [(&str, &str, &str, &str); 5] = [
     ),
 ];
 
+/// The channel registry, after learning what `tracks` show about their channels (source.rs).
+fn channel_registry(s: &AppState, tracks: &[Track]) -> source::Registry {
+    let db = s.db.lock().unwrap();
+    let now = ytdlp::now_secs() as i64;
+    for t in tracks {
+        if let Some(kind) = source::learn(t, ytdlp::badged(&t.channel_id)) {
+            let artist = source::channel_artist(&t.channel);
+            if let Err(e) = db::learn_channel(&db, &t.channel_id, &artist, kind, now) {
+                eprintln!("learning channel {} failed: {e}", t.channel_id);
+            }
+        }
+    }
+    // Without the registry, verification still runs on the title and channel alone.
+    db::channel_registry(&db).unwrap_or_else(|e| {
+        eprintln!("reading the channel registry failed: {e}");
+        source::Registry::new()
+    })
+}
+
+fn source_status(t: &Track, query: &str, registry: &source::Registry) -> source::Status {
+    source::verify(t, query, registry, ytdlp::badged(&t.channel_id)).status
+}
+
+/// Search results with the artists' own uploads first and each song by an artist once, from
+/// its best source. Nothing is removed: the user may be looking for a cover.
+fn authentic_first(tracks: Vec<Track>, query: &str, registry: &source::Registry) -> Vec<Track> {
+    let mut scored: Vec<_> = tracks
+        .into_iter()
+        .map(|t| (source_status(&t, query, registry), t))
+        .collect();
+    scored.sort_by_key(|(status, _)| *status);
+    let mut seen = HashSet::new();
+    scored
+        .into_iter()
+        .map(|(_, t)| t)
+        .filter(|t| {
+            let song = radio::normalize_title(source::song_part(&t.title));
+            song.is_empty() || seen.insert((source::artist_key(t), song))
+        })
+        .collect()
+}
+
+/// Drops rejected sources from a Home section and puts verified ones before uncertain ones.
+fn keep_authentic(s: &AppState, tracks: &mut Vec<Track>) {
+    let registry = channel_registry(s, tracks);
+    let mut scored: Vec<_> = tracks
+        .drain(..)
+        .map(|t| (source_status(&t, "", &registry), t))
+        .filter(|(status, _)| *status != source::Status::Rejected)
+        .collect();
+    scored.sort_by_key(|(status, _)| *status);
+    tracks.extend(scored.into_iter().map(|(_, t)| t));
+}
+
 /// How long /home waits for sections still being fetched.
 const HOME_WAIT: Duration = Duration::from_secs(3);
 
@@ -1605,7 +1681,10 @@ async fn radio(State(s): Shared, Path(id): Path<String>) -> ApiResult<Json<Vec<T
             db::hidden(&db)?,
         )
     };
-    let ranked = radio::rank(&id, candidates, &top, &recent, &before, &hidden);
+    let registry = channel_registry(&s, &candidates);
+    let ranked = radio::rank(&id, candidates, &top, &recent, &before, &hidden, |t| {
+        source_status(t, "", &registry)
+    });
     prefetch(&s, ranked.iter().take(4));
     Ok(Json(ranked))
 }
@@ -1765,9 +1844,18 @@ async fn daily_mixes(s: &Arc<AppState>, hidden: &db::Hidden) -> ApiResult<Vec<Mi
         let mut radio_lists = Vec::new();
         for (seed, task) in seeds {
             match task.await {
-                Ok(Some(candidates)) => radio_lists.push(radio::rank(
-                    &seed, candidates, &top, &recent, &before, hidden,
-                )),
+                Ok(Some(candidates)) => {
+                    let registry = channel_registry(s, &candidates);
+                    radio_lists.push(radio::rank(
+                        &seed,
+                        candidates,
+                        &top,
+                        &recent,
+                        &before,
+                        hidden,
+                        |t| source_status(t, "", &registry),
+                    ))
+                }
                 Ok(None) => {}
                 Err(e) => eprintln!("daily mix task failed: {e}"),
             }
@@ -1805,11 +1893,12 @@ async fn home(State(s): Shared) -> ApiResult<Json<Home>> {
                 let id = format!("mix:{}", seed.id);
                 let seed_id = seed.id.clone();
                 let fetch = async move { ytdlp::mix(&seed_id).await };
-                let tracks: Vec<_> = cached_list(&s, &id, fetch)
+                let mut tracks: Vec<_> = cached_list(&s, &id, fetch)
                     .await?
                     .into_iter()
                     .filter(|t| t.id != seed.id && !hidden.hides(t))
                     .collect();
+                keep_authentic(&s, &mut tracks);
                 (!tracks.is_empty()).then(|| Mix {
                     id,
                     title: format!("{} Mix", seed.channel),
@@ -1837,6 +1926,7 @@ async fn home(State(s): Shared) -> ApiResult<Json<Home>> {
                 };
                 let mut tracks = cached_list(&s, &id, fetch).await?;
                 tracks.retain(|t| !hidden.hides(t));
+                keep_authentic(&s, &mut tracks);
                 (!tracks.is_empty()).then(|| Mix {
                     id,
                     title: title.to_string(),
@@ -1915,6 +2005,45 @@ mod tests {
         assert_eq!(runs.load(Ordering::SeqCst), 1);
         assert!(map.lock().unwrap().is_empty());
         assert_eq!(dedup(&map, "x", work()).await, 8);
+    }
+
+    fn track(id: &str, title: &str, channel: &str) -> Track {
+        Track {
+            id: id.into(),
+            title: title.into(),
+            channel: channel.into(),
+            channel_id: format!("UC{}", channel.replace(' ', "")),
+            duration: 200,
+        }
+    }
+
+    #[test]
+    fn search_puts_artists_first_and_shows_each_song_once() {
+        let results = vec![
+            track("a0000000000", "Linkin Park - Numb", "LatinHype"),
+            track("b0000000000", "Numb (Official Music Video) • Linkin Park", "Linkin Park"),
+            track("c0000000000", "Linkin Park -  Numb (Lyrics)", "7clouds"),
+            track("d0000000000", "Adele - Hello", "Adele"),
+            track("e0000000000", "Lionel Richie - Hello", "Lionel Richie"),
+            track("f0000000000", "Numb - Linkin Park (Piano Cover)", "Keys Corner"),
+        ];
+        let out = authentic_first(results, "numb", &source::Registry::new());
+        let ids: Vec<&str> = out.iter().map(|t| t.id.as_str()).collect();
+        // The re-upload and the lyrics copy of Numb fold into the official video; two songs
+        // called Hello by different artists both stay; the cover stays, last.
+        assert_eq!(ids, ["b0000000000", "d0000000000", "e0000000000", "f0000000000"]);
+    }
+
+    #[test]
+    fn learning_never_overrides_the_users_call() {
+        let conn = db::open(":memory:").unwrap();
+        db::learn_channel(&conn, "UCa", "linkinpark", source::Kind::Official, 1).unwrap();
+        db::set_channel_source(&conn, "UCb", "musicastudios", source::Kind::Official, 1).unwrap();
+        db::set_channel_source(&conn, "UCa", "linkinpark", source::Kind::Rejected, 2).unwrap();
+        db::learn_channel(&conn, "UCa", "linkinpark", source::Kind::Official, 3).unwrap();
+        let reg = db::channel_registry(&conn).unwrap();
+        assert_eq!(reg.get("UCa"), Some(&source::Kind::Rejected));
+        assert_eq!(reg.get("UCb"), Some(&source::Kind::Official));
     }
 
     #[tokio::test]

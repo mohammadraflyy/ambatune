@@ -5,6 +5,7 @@ use shared::Track;
 
 use crate::MAX_SONG_SECS;
 use crate::db::Hidden;
+use crate::source::Status;
 
 const MAX_TRACKS: usize = 25;
 const TOP_CHANNEL_BOOST: usize = 8;
@@ -55,8 +56,9 @@ pub fn normalize_title(title: &str) -> String {
 }
 
 /// Builds an autoplay list from a seed's YouTube mix: filters out the seed, long tracks,
-/// recent plays, hidden items and duplicate songs, favours the user's top channels and known
-/// tracks, and avoids more than two tracks in a row from one channel.
+/// recent plays, hidden items, rejected sources and duplicate songs, puts verified sources
+/// before uncertain ones, favours the user's top channels and known tracks within each, and
+/// avoids more than two tracks in a row from one channel.
 pub fn rank(
     seed_id: &str,
     candidates: Vec<Track>,
@@ -64,13 +66,14 @@ pub fn rank(
     recently_played: &HashSet<String>,
     played_before: &HashSet<String>,
     hidden: &Hidden,
+    status: impl Fn(&Track) -> Status,
 ) -> Vec<Track> {
     let seed_title = candidates
         .iter()
         .find(|t| t.id == seed_id)
         .map(|t| normalize_title(&t.title));
     let mut seen: HashSet<String> = seed_title.into_iter().collect();
-    let kept: Vec<Track> = candidates
+    let kept: Vec<(Status, Track)> = candidates
         .into_iter()
         .filter(|t| {
             t.id != seed_id
@@ -78,17 +81,19 @@ pub fn rank(
                 && !recently_played.contains(&t.id)
                 && !hidden.hides(t)
         })
-        .filter(|t| {
+        .map(|t| (status(&t), t))
+        .filter(|(st, _)| *st != Status::Rejected)
+        .filter(|(_, t)| {
             let norm = normalize_title(&t.title);
             norm.is_empty() || seen.insert(norm)
         })
         .collect();
 
     let n = kept.len();
-    let mut pool: Vec<(usize, Track)> = kept
+    let mut pool: Vec<(Status, usize, Track)> = kept
         .into_iter()
         .enumerate()
-        .map(|(i, t)| {
+        .map(|(i, (st, t))| {
             let mut score = n - i;
             if top_channels.contains(&t.channel_id) {
                 score += TOP_CHANNEL_BOOST;
@@ -96,11 +101,11 @@ pub fn rank(
             if played_before.contains(&t.id) {
                 score += FAMILIAR_BOOST;
             }
-            (score, t)
+            (st, score, t)
         })
         .collect();
     // Stable, so equal scores keep mix order.
-    pool.sort_by_key(|(score, _)| Reverse(*score));
+    pool.sort_by_key(|(st, score, _)| (*st, Reverse(*score)));
 
     let mut out: Vec<Track> = Vec::new();
     while !pool.is_empty() && out.len() < MAX_TRACKS {
@@ -110,9 +115,9 @@ pub fn rank(
         };
         let pick = pool
             .iter()
-            .position(|(_, t)| Some(&t.channel_id) != run_channel)
+            .position(|(_, _, t)| Some(&t.channel_id) != run_channel)
             .unwrap_or(0);
-        out.push(pool.remove(pick).1);
+        out.push(pool.remove(pick).2);
     }
     out
 }
@@ -158,6 +163,7 @@ mod tests {
             &HashSet::new(),
             &HashSet::new(),
             &hidden,
+            |_| Status::Accepted,
         );
         assert_eq!(ids(&out), ["c1000000000"]);
     }
@@ -199,6 +205,7 @@ mod tests {
             &recent,
             &HashSet::new(),
             &none(),
+            |_| Status::Accepted,
         );
         assert_eq!(ids(&out), ["keep1000000", "keep2000000"]);
     }
@@ -219,6 +226,7 @@ mod tests {
             &HashSet::new(),
             &HashSet::new(),
             &none(),
+            |_| Status::Accepted,
         );
         assert_eq!(
             ids(&out),
@@ -242,10 +250,26 @@ mod tests {
         ];
         let top = ["UCd".to_string()];
         let before: HashSet<String> = ["c1000000000".to_string()].into();
-        let out = rank("x", candidates, &top, &HashSet::new(), &before, &none());
+        let out = rank("x", candidates, &top, &HashSet::new(), &before, &none(), |_| Status::Accepted);
         assert_eq!(
             ids(&out),
             ["d1000000000", "c1000000000", "a1000000000", "b1000000000"]
         );
+    }
+
+    #[test]
+    fn rejected_sources_are_dropped_and_uncertain_ones_follow_verified() {
+        let candidates = vec![
+            t("a1000000000", "A", "unsure", 200),
+            t("b1000000000", "B", "copy", 200),
+            t("c1000000000", "C", "artist", 200),
+        ];
+        let status = |t: &Track| match t.channel_id.as_str() {
+            "artist" => Status::Accepted,
+            "copy" => Status::Rejected,
+            _ => Status::NeedsReview,
+        };
+        let out = rank("x", candidates, &[], &HashSet::new(), &HashSet::new(), &none(), status);
+        assert_eq!(ids(&out), ["c1000000000", "a1000000000"]);
     }
 }

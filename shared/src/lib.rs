@@ -148,6 +148,14 @@ pub struct HiddenItem {
     pub label: String,
 }
 
+/// Body of `PUT /channels/{id}/source`: the user's call on whether a channel publishes the
+/// artist's own releases. `kind` is "official" or "rejected"; `channel` is its display name.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChannelSource {
+    pub kind: String,
+    pub channel: String,
+}
+
 /// Body of `PUT /hidden/{kind}/{id}`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NewHidden {

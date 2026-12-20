@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use rusqlite::{Connection, OptionalExtension, Result, Row, params};
 use shared::{DownloadStatus, HiddenItem, HiddenKind, Playlist, Track};
 
+use crate::source;
 use crate::sync;
 use crate::ytdlp::AudioFormat;
 
@@ -82,6 +83,13 @@ fn migrate(conn: &Connection) -> Result<()> {
              status TEXT NOT NULL,
              error TEXT,
              queued_at INTEGER NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS artist_channels (
+             channel_id TEXT PRIMARY KEY,
+             artist TEXT NOT NULL,
+             kind TEXT NOT NULL,
+             source TEXT NOT NULL,
+             verified_at INTEGER NOT NULL
          );",
     )?;
     add_column(conn, "playlists", "description", "TEXT")?;
@@ -517,6 +525,40 @@ impl Hidden {
     pub fn hides(&self, t: &Track) -> bool {
         self.tracks.contains(&t.id) || self.channels.contains(&t.channel_id)
     }
+}
+
+/// The channel registry (see source.rs): channel id to kind.
+pub fn channel_registry(conn: &Connection) -> Result<source::Registry> {
+    let mut stmt = conn.prepare("SELECT channel_id, kind FROM artist_channels")?;
+    let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+    let mut out = source::Registry::new();
+    for row in rows {
+        let (id, kind) = row?;
+        if let Some(kind) = source::Kind::parse(&kind) {
+            out.insert(id, kind);
+        }
+    }
+    Ok(out)
+}
+
+/// Records what the registry learned about a channel, unless it already knows the channel.
+pub fn learn_channel(conn: &Connection, id: &str, artist: &str, kind: source::Kind, now: i64) -> Result<()> {
+    conn.execute(
+        "INSERT OR IGNORE INTO artist_channels (channel_id, artist, kind, source, verified_at)
+         VALUES (?1, ?2, ?3, 'auto', ?4)",
+        params![id, artist, kind.as_str(), now],
+    )?;
+    Ok(())
+}
+
+/// The user's own call on a channel, which replaces anything learned.
+pub fn set_channel_source(conn: &Connection, id: &str, artist: &str, kind: source::Kind, now: i64) -> Result<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO artist_channels (channel_id, artist, kind, source, verified_at)
+         VALUES (?1, ?2, ?3, 'manual', ?4)",
+        params![id, artist, kind.as_str(), now],
+    )?;
+    Ok(())
 }
 
 pub fn hidden(conn: &Connection) -> Result<Hidden> {
