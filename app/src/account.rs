@@ -216,6 +216,10 @@ impl App {
             accounts: crate::vm(rows),
         });
         ui.set_sync_badge(if sy.account.is_none() { 0 } else if sy.busy { 1 } else if !sy.error.is_empty() { 2 } else { 0 });
+        // During a switch the title bar keeps showing the account being opened.
+        if self.switching {
+            return;
+        }
         let label = if active.sub.is_empty() { s.account_label_local.to_string() } else { fill(&s.account_label, &[("email", active.email.as_str())]) };
         ui.set_account_label(label.into());
         ui.set_account(active);
@@ -445,7 +449,7 @@ impl App {
     /// with none of them. Replies still on their way from the old one are dropped (`with_app`).
     /// False when the switch can't start.
     pub fn switch_profile(&mut self, to: Option<String>, adopt: bool) -> bool {
-        if self.switching || (to.as_deref() == self.profile() && !adopt) {
+        if self.switching || self.leaving || (to.as_deref() == self.profile() && !adopt) {
             return false;
         }
         if self.settings.server.is_some() {
@@ -455,6 +459,13 @@ impl App {
         }
         let Some(server) = self.server.take() else { return false };
         self.switching = true;
+        // The click shows at once: the old account's last sync and the server restart take seconds.
+        let target = to.as_deref().and_then(|sub| self.sync.accounts.iter().find(|(a, _)| a.sub == sub).map(|(a, _)| a.clone()));
+        let row = self.row(target.as_ref());
+        let ui = self.ui();
+        ui.set_account_label(fill(&self.s.switching_to, &[("name", &row.name)]).into());
+        ui.set_account(row);
+        ui.set_account_switching(true);
         let listen = self.take_listen();
         self.save_session();
         let old_api = self.api.take();
@@ -467,34 +478,61 @@ impl App {
         let old = self.settings.profile.clone();
         let root = self.root.clone();
         let tools = crate::tools_dir();
+        // The account being left syncs after the other one opens, on its own server. Moving its
+        // library in, or signing out of or removing it, needs that sync and that server done first.
+        let behind = !adopt && self.after_switch.is_none();
+        self.leaving = behind;
         std::thread::spawn(move || {
             if let (Some(api), Some(body)) = (&old_api, listen) {
                 api.post::<_, Value>("/listens", &body).ok();
             }
-            let remote = leave.and_then(|(api, oauth, account, path, local)| run_once(&api, oauth, account, &path, &local, Duration::from_secs(4), true).ok()).map(|o| o.settings);
-            server.stop();
+            let last_sync = move || leave.and_then(|(api, oauth, account, path, local)| run_once(&api, oauth, account, &path, &local, Duration::from_secs(4), true).ok()).map(|o| o.settings);
+            let (remote, later) = if behind {
+                (None, Some((last_sync, server)))
+            } else {
+                let remote = last_sync();
+                server.stop();
+                (remote, None)
+            };
             let adopted = match (&to, adopt) {
                 (Some(sub), true) => Some(profiles::adopt_root_library(&root, sub, false).map_err(|e| e.to_string())),
                 _ => None,
             };
             let res = crate::backend::start(&profiles::dir(&root, to.as_deref()), &tools, to.is_none());
             // Not `with_app`: this thread used the old server, whose replies it would drop.
+            let left = old.clone();
             slint::invoke_from_event_loop(move || {
                 crate::app_rc().borrow_mut().profile_opened(old, to, remote, adopted, res);
             })
             .ok();
+            if let Some((last_sync, server)) = later {
+                let remote = last_sync();
+                server.stop();
+                slint::invoke_from_event_loop(move || {
+                    let app = crate::app_rc();
+                    let mut app = app.borrow_mut();
+                    app.leaving = false;
+                    app.save_remote_settings(left, remote);
+                })
+                .ok();
+            }
         });
         true
     }
 
-    fn profile_opened(&mut self, old: Option<String>, to: Option<String>, remote: Option<BTreeMap<String, Value>>, adopted: Option<Result<(), String>>, res: Result<crate::backend::Server, String>) {
-        self.switching = false;
-        // Settings another device changed for the account just left; otherwise its next run
-        // would take the old values for changes made here.
+    /// Settings another device changed for the account just left; otherwise its next run would
+    /// take the old values for changes made here.
+    fn save_remote_settings(&self, old: Option<String>, remote: Option<BTreeMap<String, Value>>) {
         if let Some(values) = remote.filter(|v| !v.is_empty()) {
             let s = profiles::load_settings(&self.root, old.as_deref());
             profiles::save_settings(&self.root, old.as_deref(), &sync::with_synced(&s, &values));
         }
+    }
+
+    fn profile_opened(&mut self, old: Option<String>, to: Option<String>, remote: Option<BTreeMap<String, Value>>, adopted: Option<Result<(), String>>, res: Result<crate::backend::Server, String>) {
+        self.switching = false;
+        self.ui().set_account_switching(false);
+        self.save_remote_settings(old, remote);
         if let Some(Err(e)) = &adopted {
             let msg = fill(&self.s.adopt_failed, &[("msg", e)]);
             self.toast(msg, true, Toast::None);

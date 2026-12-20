@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
 import { L } from "strings.slint";
-import { Icon, Pressable, Avatar, AcctRow } from "widgets.slint";
+import { Icon, Pressable, Avatar, AcctRow, Spinner } from "widgets.slint";
 
 // .history-btn and the settings button: 36px circles on the panel colour.
 component HistoryBtn inherits Pressable {
@@ -53,6 +53,8 @@ export component TitleBar inherits Rectangle {
     in property <int> sync-badge; // 0 hidden, 1 syncing, 2 failed
     in property <AcctRow> account;
     in property <string> account-label;
+    // An account switch is under way; `account` already shows the one being opened.
+    in property <bool> switching;
     callback account-menu();
     // Right edge of the account button, where its menu lines up.
     out property <length> account-right: acct.x + acct.width;
@@ -206,7 +208,11 @@ export component TitleBar inherits Rectangle {
             who: root.account;
             size: 32px;
         }
-        if root.sync-badge != 0: Rectangle {
+        if root.switching: Spinner {
+            size: 44px;
+            color: Theme.accent;
+        }
+        if root.sync-badge != 0 && !root.switching: Rectangle {
             x: 31px;
             y: 31px;
             width: 12px;

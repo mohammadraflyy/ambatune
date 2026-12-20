@@ -183,6 +183,8 @@ struct App {
     /// The data folder: shared settings, the library without an account, and profiles/.
     root: PathBuf,
     switching: bool,
+    /// The account just left is still syncing on its old server; switching waits for it.
+    leaving: bool,
     /// Signing out of or removing the open account waits until it has been left.
     after_switch: Option<Confirm>,
     text: Text,
@@ -2334,6 +2336,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         settings,
         root: dir.clone(),
         switching: false,
+        leaving: false,
         after_switch: None,
         text: Text { lang: Lang::En },
         images,

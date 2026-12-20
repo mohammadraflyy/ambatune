@@ -196,6 +196,7 @@ export component AppWindow inherits Window {
     in property <SyncInfo> sync-info;
     // Title bar sync mark: 0 hidden, 1 syncing, 2 failed.
     in property <int> sync-badge;
+    in property <bool> account-switching;
     in property <float> settings-fade: 1;
     in-out property <bool> creating;
     in property <bool> side-right;
@@ -543,6 +544,7 @@ export component AppWindow inherits Window {
                 sync-badge: root.sync-badge;
                 account: root.account;
                 account-label: root.account-label;
+                switching: root.account-switching;
                 account-menu => { root.account-menu(); }
                 search-key(e) => {
                     if e.text == Key.Escape {

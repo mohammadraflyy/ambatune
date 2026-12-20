@@ -403,6 +403,7 @@ strings! {
     in_use: "In use", "Sedang dipakai";
     switch_account: "Switch", "Pindah";
     switch_to: "Switch to {name}", "Pindah ke {name}";
+    switching_to: "Switching to {name}…", "Pindah ke {name}…";
     sign_in_again: "Sign in again", "Masuk lagi";
     remove_account: "Remove", "Hapus";
     remove_title: "Remove {email} from this PC?", "Hapus {email} dari PC ini?";
