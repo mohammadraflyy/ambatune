@@ -1,7 +1,7 @@
 //! Google sign-in for sync: the installed-app OAuth flow (PKCE S256, the system browser and a
-//! one-shot loopback redirect on 127.0.0.1) asking only for `openid email drive.appdata`. The
-//! refresh token lives in Windows Credential Manager, the access token only in memory. Google
-//! tokens never go to the local server or to yt-dlp.
+//! one-shot loopback redirect on 127.0.0.1) asking only for `openid email profile drive.appdata`.
+//! Each account's refresh token lives in Windows Credential Manager under its own name, the access
+//! token only in memory. Google tokens never go to the local server or to yt-dlp.
 
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, TcpListener};
@@ -12,12 +12,14 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use reqwest::blocking::Client;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::api::enc;
 use crate::sync::SyncError;
 
 pub const DRIVE_SCOPE: &str = "https://www.googleapis.com/auth/drive.appdata";
+/// Ambatune 2.3 kept its one account here; 2.4 adds "/<sub>" per account.
 const CREDENTIAL: &str = "Ambatune/Google sync";
 /// How long the browser has to come back before sign-in gives up.
 const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(300);
@@ -28,6 +30,7 @@ pub struct OAuth {
     pub auth_url: String,
     pub token_url: String,
     pub revoke_url: String,
+    pub userinfo_url: String,
 }
 
 impl OAuth {
@@ -42,14 +45,16 @@ impl OAuth {
             auth_url: "https://accounts.google.com/o/oauth2/v2/auth".into(),
             token_url: "https://oauth2.googleapis.com/token".into(),
             revoke_url: "https://oauth2.googleapis.com/revoke".into(),
+            userinfo_url: "https://openidconnect.googleapis.com/v1/userinfo".into(),
         })
     }
 
     pub fn consent_url(&self, redirect: &str, challenge: &str, state: &str) -> String {
-        let scope = format!("openid email {DRIVE_SCOPE}");
-        // prompt=consent: Google only hands out a refresh token on a consent screen.
+        let scope = format!("openid email profile {DRIVE_SCOPE}");
+        // consent: Google only hands out a refresh token on a consent screen. select_account: the
+        // chooser shows even when the browser is signed in, so another account can be added.
         format!(
-            "{}?client_id={}&redirect_uri={}&response_type=code&scope={}&code_challenge={challenge}&code_challenge_method=S256&state={state}&access_type=offline&prompt=consent",
+            "{}?client_id={}&redirect_uri={}&response_type=code&scope={}&code_challenge={challenge}&code_challenge_method=S256&state={state}&access_type=offline&prompt=select_account%20consent",
             self.auth_url,
             enc(&self.client_id),
             enc(redirect),
@@ -128,12 +133,41 @@ pub fn pkce() -> (String, String) {
     (verifier, challenge)
 }
 
-/// The account's email from an id_token that came straight from Google's token endpoint over
-/// TLS, which Google says needs no signature check.
-pub fn email_from_id_token(id_token: &str) -> Option<String> {
+/// Who a Google account is. `sub` is Google's stable id for it (an email can change); it names
+/// the account's folder and credential.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Identity {
+    pub sub: String,
+    pub email: String,
+    pub name: String,
+    /// Profile picture URL.
+    pub picture: String,
+}
+
+impl Identity {
+    /// From id_token claims or a userinfo reply, which use the same names.
+    fn from_claims(c: &serde_json::Value) -> Option<Identity> {
+        let text = |k: &str| c[k].as_str().unwrap_or_default().to_string();
+        let sub = text("sub");
+        valid_sub(&sub).then(|| Identity { sub, email: text("email"), name: text("name"), picture: text("picture") })
+    }
+}
+
+/// Google's subs are decimal digits; anything else must not become a folder or credential name.
+pub fn valid_sub(sub: &str) -> bool {
+    !sub.is_empty() && sub.len() <= 64 && sub.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
+fn credential_name(sub: &str) -> String {
+    format!("{CREDENTIAL}/{sub}")
+}
+
+/// The account in an id_token that came straight from Google's token endpoint over TLS, which
+/// Google says needs no signature check.
+pub fn identity_from_id_token(id_token: &str) -> Option<Identity> {
     let payload = URL_SAFE_NO_PAD.decode(id_token.split('.').nth(1)?.trim_end_matches('=')).ok()?;
-    let claims: serde_json::Value = serde_json::from_slice(&payload).ok()?;
-    claims["email"].as_str().map(String::from)
+    Identity::from_claims(&serde_json::from_slice(&payload).ok()?)
 }
 
 const PAGE: &str = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Ambatune</title></head><body style=\"font-family:Segoe UI,sans-serif;background:#121212;color:#fff;display:grid;place-items:center;height:90vh;margin:0\"><div style=\"text-align:center;max-width:28em\"><h1 style=\"font-size:22px\">{title}</h1><p style=\"color:#b3b3b3\">You can close this tab and return to Ambatune.</p></div></body></html>";
@@ -214,16 +248,16 @@ fn decode(s: &str) -> String {
 
 /// A signed-in Google account: the refresh token and a cached access token.
 pub struct Account {
-    pub email: String,
+    pub sub: String,
     refresh: String,
     access: Mutex<Option<(String, Instant)>>,
 }
 
 impl Account {
-    /// The account saved by an earlier sign-in, if any.
-    pub fn load() -> Option<Account> {
-        let (email, refresh) = credential::read(CREDENTIAL)?;
-        Some(Account { email, refresh, access: Mutex::new(None) })
+    /// The account `sub` as saved by an earlier sign-in, if it is still signed in here.
+    pub fn load(sub: &str) -> Option<Account> {
+        let (_, refresh) = credential::read(&credential_name(sub))?;
+        Some(Account { sub: sub.to_string(), refresh, access: Mutex::new(None) })
     }
 
     /// A valid access token, refreshed when it is about to expire.
@@ -248,11 +282,36 @@ impl Account {
     pub fn invalidate(&self) {
         *self.access.lock().unwrap() = None;
     }
+
+    fn userinfo(&self, oauth: &OAuth, http: &Client) -> Result<Identity, SyncError> {
+        let token = self.access_token(oauth, http)?;
+        let res = http.get(&oauth.userinfo_url).bearer_auth(token).send().map_err(|_| SyncError::Offline)?;
+        if !res.status().is_success() {
+            return Err(SyncError::Failed(format!("Google userinfo answered {}", res.status().as_u16())));
+        }
+        let v: serde_json::Value = res.json().map_err(|e| SyncError::Failed(e.to_string()))?;
+        Identity::from_claims(&v).ok_or_else(|| SyncError::Failed("Google userinfo without an account id".into()))
+    }
+}
+
+/// Ambatune 2.3's one saved sign-in, moved under its account's own name. Asks Google once for
+/// the account's id; `Ok(None)` when there is nothing to move.
+pub fn take_legacy(oauth: &OAuth, http: &Client) -> Result<Option<Identity>, SyncError> {
+    take_legacy_from(CREDENTIAL, oauth, http)
+}
+
+fn take_legacy_from(target: &str, oauth: &OAuth, http: &Client) -> Result<Option<Identity>, SyncError> {
+    let Some((_, refresh)) = credential::read(target) else { return Ok(None) };
+    let account = Account { sub: String::new(), refresh, access: Mutex::new(None) };
+    let id = account.userinfo(oauth, http)?;
+    credential::write(&credential_name(&id.sub), &id.email, &account.refresh).map_err(SyncError::Failed)?;
+    credential::delete(target);
+    Ok(Some(id))
 }
 
 /// The whole sign-in: listener, consent page in the browser (`open`), code exchange, and the
-/// refresh token saved to Credential Manager.
-pub fn sign_in(oauth: &OAuth, http: &Client, cancel: &AtomicBool, open: impl FnOnce(&str) -> Result<(), String>) -> Result<Account, SignInError> {
+/// refresh token saved to Credential Manager under the account's name.
+pub fn sign_in(oauth: &OAuth, http: &Client, cancel: &AtomicBool, open: impl FnOnce(&str) -> Result<(), String>) -> Result<(Account, Identity), SignInError> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|e| SignInError::Google(e.to_string()))?;
     let port = listener.local_addr().map_err(|e| SignInError::Google(e.to_string()))?.port();
     let redirect = format!("http://127.0.0.1:{port}/");
@@ -272,10 +331,10 @@ pub fn sign_in(oauth: &OAuth, http: &Client, cancel: &AtomicBool, open: impl FnO
         return Err(SignInError::NoDriveAccess);
     }
     let refresh = t.refresh.ok_or_else(|| SignInError::Google("no refresh token".into()))?;
-    let email = t.id_token.as_deref().and_then(email_from_id_token).unwrap_or_default();
-    credential::write(CREDENTIAL, &email, &refresh).map_err(SignInError::Google)?;
+    let id = t.id_token.as_deref().and_then(identity_from_id_token).ok_or_else(|| SignInError::Google("no account id".into()))?;
+    credential::write(&credential_name(&id.sub), &id.email, &refresh).map_err(SignInError::Google)?;
     let until = Instant::now() + Duration::from_secs(t.expires_in.saturating_sub(60));
-    Ok(Account { email, refresh, access: Mutex::new(Some((t.access, until))) })
+    Ok((Account { sub: id.sub.clone(), refresh, access: Mutex::new(Some((t.access, until))) }, id))
 }
 
 /// Revokes the grant at Google (best effort: offline still signs out here) and deletes the
@@ -284,7 +343,7 @@ pub fn sign_out(oauth: &OAuth, http: &Client, account: &Account) {
     if let Err(e) = oauth.revoke(http, &account.refresh) {
         eprintln!("google revoke: {e}");
     }
-    credential::delete(CREDENTIAL);
+    credential::delete(&credential_name(&account.sub));
 }
 
 /// Windows Credential Manager, generic credentials of this user.
@@ -347,10 +406,16 @@ mod credential {
         unsafe { CredDeleteW(target.as_ptr(), CRED_TYPE_GENERIC, 0) };
     }
 
+    /// Tests that use Credential Manager take turns: a read racing another thread's write in this
+    /// process came back empty now and then.
+    #[cfg(test)]
+    pub static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[cfg(test)]
     mod tests {
         #[test]
         fn round_trips_and_deletes() {
+            let _turn = super::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
             let target = format!("Ambatune/test-{}", std::process::id());
             super::write(&target, "me@example.com", "1//secret").unwrap();
             assert_eq!(super::read(&target), Some(("me@example.com".into(), "1//secret".into())));
@@ -373,6 +438,7 @@ mod tests {
             auth_url: "https://accounts.google.com/o/oauth2/v2/auth".into(),
             token_url: String::new(),
             revoke_url: String::new(),
+            userinfo_url: String::new(),
         }
     }
 
@@ -397,7 +463,8 @@ mod tests {
         assert_eq!(get(&p, "code_challenge_method"), "S256");
         assert_eq!(get(&p, "code_challenge"), challenge);
         assert_eq!(get(&p, "response_type"), "code");
-        assert_eq!(get(&p, "scope"), "openid email https://www.googleapis.com/auth/drive.appdata");
+        assert_eq!(get(&p, "scope"), "openid email profile https://www.googleapis.com/auth/drive.appdata");
+        assert_eq!(get(&p, "prompt"), "select_account consent", "the chooser shows, and a refresh token comes back");
         assert!(!url.contains("youtube"));
     }
 
@@ -502,7 +569,7 @@ mod tests {
     }
 
     fn id_token(email: &str) -> String {
-        let claims = URL_SAFE_NO_PAD.encode(format!("{{\"email\":\"{email}\",\"sub\":\"1\"}}"));
+        let claims = URL_SAFE_NO_PAD.encode(format!("{{\"email\":\"{email}\",\"sub\":\"1\",\"name\":\"Me\",\"picture\":\"https://lh3.googleusercontent.com/a/x=s96-c\"}}"));
         format!("eyJhbGciOiJSUzI1NiJ9.{claims}.sig")
     }
 
@@ -520,8 +587,10 @@ mod tests {
             .ok()
             .unwrap();
         assert_eq!((t.access.as_str(), t.refresh.as_deref()), ("ya29.a", Some("1//r")));
-        assert_eq!(email_from_id_token(t.id_token.as_deref().unwrap()).as_deref(), Some("me@example.com"));
-        let account = Account { email: "me@example.com".into(), refresh: "1//r".into(), access: Mutex::new(None) };
+        let id = identity_from_id_token(t.id_token.as_deref().unwrap()).unwrap();
+        assert_eq!((id.sub.as_str(), id.email.as_str(), id.name.as_str()), ("1", "me@example.com", "Me"));
+        assert!(id.picture.starts_with("https://lh3.googleusercontent.com/"));
+        let account = Account { sub: "1".into(), refresh: "1//r".into(), access: Mutex::new(None) };
         assert_eq!(account.access_token(&oauth, &http).unwrap(), "ya29.b");
         assert_eq!(account.access_token(&oauth, &http).unwrap(), "ya29.b", "cached");
         account.invalidate();
@@ -530,6 +599,49 @@ mod tests {
         assert!(bodies[0].contains("code_verifier=v") && bodies[0].contains("grant_type=authorization_code"));
         assert!(bodies[0].contains("redirect_uri=http%3A%2F%2F127.0.0.1%3A9%2F"));
         assert!(bodies[1].contains("grant_type=refresh_token") && bodies[1].contains("refresh_token=1%2F%2Fr"));
+    }
+
+    #[test]
+    fn refuses_subs_that_could_leave_their_folder() {
+        assert!(valid_sub("110248495921238986420"));
+        for bad in ["", "..", "a/b", "a\\b", "1 2", &"9".repeat(65)] {
+            assert!(!valid_sub(bad), "{bad:?}");
+        }
+        assert_eq!(Identity::from_claims(&serde_json::json!({ "sub": "../x", "email": "e" })), None);
+    }
+
+    /// Each account keeps its own refresh token; signing one out leaves the other, and 2.3's
+    /// single sign-in moves under its account's name.
+    #[test]
+    fn tokens_are_stored_per_account() {
+        let _turn = credential::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let (a, b) = (format!("9{}1", std::process::id()), format!("9{}2", std::process::id()));
+        credential::write(&credential_name(&a), "a@example.com", "1//a").unwrap();
+        credential::write(&credential_name(&b), "b@example.com", "1//b").unwrap();
+        let (acc_a, acc_b) = (Account::load(&a).unwrap(), Account::load(&b).unwrap());
+        assert_eq!((acc_a.refresh.as_str(), acc_b.refresh.as_str()), ("1//a", "1//b"));
+        let (url, server) = token_server(vec![(200, String::new())]);
+        let oauth = OAuth { revoke_url: url, ..mock() };
+        sign_out(&oauth, &Client::new(), &acc_a);
+        server.join().unwrap();
+        assert!(Account::load(&a).is_none());
+        assert_eq!(Account::load(&b).unwrap().refresh, "1//b");
+        credential::delete(&credential_name(&b));
+
+        // 2.3's credential: a token refresh, then userinfo names the account.
+        let legacy = format!("Ambatune/test-legacy-{}", std::process::id());
+        credential::write(&legacy, "old@example.com", "1//old").unwrap();
+        let sub = format!("7{}", std::process::id());
+        let info = format!("{{\"sub\":\"{sub}\",\"email\":\"new@example.com\",\"name\":\"N\"}}");
+        let (url, server) = token_server(vec![(200, "{\"access_token\":\"ya29.l\",\"expires_in\":3599}".into()), (200, info)]);
+        let oauth = OAuth { token_url: url.clone(), userinfo_url: url, ..mock() };
+        let id = take_legacy_from(&legacy, &oauth, &Client::new()).unwrap().unwrap();
+        server.join().unwrap();
+        assert_eq!((id.sub.as_str(), id.email.as_str()), (sub.as_str(), "new@example.com"));
+        assert_eq!(credential::read(&legacy), None, "the old entry is gone");
+        assert_eq!(Account::load(&sub).unwrap().refresh, "1//old");
+        assert!(take_legacy_from(&legacy, &oauth, &Client::new()).unwrap().is_none());
+        credential::delete(&credential_name(&sub));
     }
 
     #[test]

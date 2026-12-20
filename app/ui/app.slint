@@ -2,7 +2,7 @@ import { Palette } from "std-widgets.slint";
 import { Theme, ThemeMode } from "theme.slint";
 import { Icons, IconData } from "icons.slint";
 import { L } from "strings.slint";
-import { Icon, Pressable, IconBtn, Cover, TextBtn } from "widgets.slint";
+import { Icon, Pressable, IconBtn, Cover, TextBtn, Avatar, AcctRow, StatusDot } from "widgets.slint";
 import { TitleBar } from "titlebar.slint";
 import { Sidebar, PlRow } from "sidebar.slint";
 import { HomeView, CardData, TileData } from "home.slint";
@@ -14,7 +14,16 @@ import { DialogFrame, EditDialog, RenameDialog, ImportDialog, UpdateDialog } fro
 import { LyricsView, LyricLine } from "lyrics.slint";
 import { PlayerBar, SidePanel, NowPlaying, QItem } from "player.slint";
 
-export { Theme, ThemeMode, Icons, IconData, L, Cover, PlRow, CardData, TileData, TrackRow, ListHead, LyricLine, NowPlaying, QItem, Prefs, HomeSec, HiddenRow, StatCard, Bar, StatRow }
+export { Theme, ThemeMode, Icons, IconData, L, Cover, PlRow, CardData, TileData, TrackRow, ListHead, LyricLine, NowPlaying, QItem, Prefs, HomeSec, HiddenRow, StatCard, Bar, StatRow, AcctRow }
+
+// The account menu. kind: 0 another account, 1 action, 2 separator. icon: 1 add, 2 no account,
+// 3 settings, 4 sign out. `label` is what a screen reader says.
+export struct AcctItem {
+    kind: int,
+    row: AcctRow,
+    label: string,
+    icon: int,
+}
 
 export struct MenuEntry {
     kind: int, // 0 item, 1 separator, 2 submenu
@@ -168,7 +177,16 @@ export component AppWindow inherits Window {
     in property <string> confirm-title;
     in property <string> confirm-text;
     in property <string> confirm-ok;
+    // Empty for the usual Cancel.
+    in property <string> confirm-cancel;
     in property <bool> confirm-danger;
+    // Title bar account button and menu
+    in property <AcctRow> account;
+    in property <string> account-label;
+    in property <[AcctItem]> account-items;
+    // Header 84px, then rows of 52px (accounts), 40px (actions) and 9px (separators), plus padding;
+    // Rust sums them like menu-h.
+    in property <length> account-menu-h: 200px;
     // Settings
     in property <Prefs> prefs;
     in property <[HomeSec]> home-sections;
@@ -308,9 +326,12 @@ export component AppWindow inherits Window {
     callback feedback();
     callback sign-in();
     callback cancel-sign-in();
-    callback sign-out();
     callback sync-now();
     callback open-sync();
+    callback account-menu();
+    callback account-pick(int);
+    // (sub, action): 0 switch, 1 sign in again, 2 sign out, 3 remove.
+    callback account-action(string, int);
     callback open-stats();
     callback stats-range-pick(int);
     callback stats-retry();
@@ -363,10 +384,23 @@ export component AppWindow inherits Window {
     public function show-confirm() {
         confirm.show();
     }
+    public function show-account-menu() {
+        acct-sel = -1;
+        account-pop.show();
+    }
     public function list-top() {
         list.scroll-top();
     }
 
+    property <int> acct-sel: -1;
+    property <int> acct-n: root.account-items.length;
+    // Arrow keys in the account menu; separators are never next to each other.
+    function acct-step(d: int) {
+        root.acct-sel = root.acct-sel < 0 && d < 0 ? root.acct-n - 1 : mod(root.acct-sel + d + root.acct-n, root.acct-n);
+        if root.account-items[root.acct-sel].kind == 2 {
+            root.acct-sel = mod(root.acct-sel + d + root.acct-n, root.acct-n);
+        }
+    }
     property <length> menu-x;
     property <length> menu-y;
     property <bool> menu-sub-open;
@@ -507,7 +541,9 @@ export component AppWindow inherits Window {
                 toggle-maximize => { root.toggle-maximize(); }
                 close-window => { root.close-window(); }
                 sync-badge: root.sync-badge;
-                open-sync => { root.open-sync(); }
+                account: root.account;
+                account-label: root.account-label;
+                account-menu => { root.account-menu(); }
                 search-key(e) => {
                     if e.text == Key.Escape {
                         titlebar.blur-search();
@@ -669,8 +705,8 @@ export component AppWindow inherits Window {
                         sync: root.sync-info;
                         sign-in => { root.sign-in(); }
                         cancel-sign-in => { root.cancel-sign-in(); }
-                        sign-out => { root.sign-out(); }
                         sync-now => { root.sync-now(); }
+                        account-action(sub, act) => { root.account-action(sub, act); }
                     }
                     if root.view == 5: StatsPage {
                         range: root.stats-range;
@@ -1087,6 +1123,166 @@ export component AppWindow inherits Window {
         }
     }
 
+    account-pop := PopupWindow {
+        x: max(8px, titlebar.account-right - self.width);
+        y: Theme.bar - 4px;
+        width: min(320px, root.width - 16px);
+        height: root.account-menu-h;
+        close-policy: close-on-click-outside;
+        FocusScope {
+            init => { self.focus(); }
+            key-pressed(e) => {
+                if e.text == Key.Escape {
+                    account-pop.close();
+                    keys.focus();
+                    return accept;
+                }
+                if e.text == Key.DownArrow || e.text == Key.Tab {
+                    root.acct-step(1);
+                    return accept;
+                }
+                if e.text == Key.UpArrow || e.text == Key.Backtab {
+                    root.acct-step(-1);
+                    return accept;
+                }
+                if (e.text == Key.Return || e.text == " ") && root.acct-sel >= 0 {
+                    account-pop.close();
+                    keys.focus();
+                    root.account-pick(root.acct-sel);
+                    return accept;
+                }
+                reject
+            }
+        }
+        Rectangle {
+            opacity: root.pop;
+            transform-scale: 0.96 + 0.04 * root.pop;
+            transform-origin: { x: self.width, y: 0 };
+            border-radius: 8px;
+            background: Theme.float;
+            drop-shadow-blur: 24px;
+            drop-shadow-offset-y: 16px;
+            drop-shadow-color: Theme.shadow;
+            accessible-role: AccessibleRole.list;
+            accessible-label: L.account-menu;
+            VerticalLayout {
+                padding: 4px;
+                HorizontalLayout {
+                    height: 84px;
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 12px;
+                    VerticalLayout {
+                        alignment: center;
+                        Avatar {
+                            who: root.account;
+                            size: 40px;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+                        Text {
+                            text: root.account.name;
+                            font-size: 15px;
+                            font-weight: 700;
+                            color: Theme.text;
+                            overflow: elide;
+                        }
+                        if root.account.sub != "" && root.account.name != root.account.email: Text {
+                            text: root.account.email;
+                            font-size: 13px;
+                            color: Theme.muted;
+                            overflow: elide;
+                        }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            if root.account.status-kind != 0: VerticalLayout {
+                                alignment: center;
+                                StatusDot { kind: root.account.status-kind; }
+                            }
+                            Text {
+                                text: root.account.status;
+                                font-size: 13px;
+                                color: root.account.status-kind == 2 ? Theme.danger-text : Theme.muted;
+                                overflow: elide;
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    height: 9px;
+                    Rectangle {
+                        height: 1px;
+                        background: Theme.line;
+                    }
+                }
+                for it[i] in root.account-items: Rectangle {
+                    height: it.kind == 2 ? 9px : it.kind == 0 ? 52px : 40px;
+                    if it.kind == 2: Rectangle {
+                        height: 1px;
+                        background: Theme.line;
+                    }
+                    if it.kind != 2: Pressable {
+                        label: it.label;
+                        tab-stop: false;
+                        border-radius: 4px;
+                        background: root.acct-sel == i || self.hovered ? Theme.float-hover : transparent;
+                        animate background { duration: Theme.fast; }
+                        // Picked before closing: closing drops this row and its `i`.
+                        clicked => {
+                            root.account-pick(i);
+                            account-pop.close();
+                            keys.focus();
+                        }
+                        changed hovered => {
+                            if self.hovered {
+                                root.acct-sel = i;
+                            }
+                        }
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 12px;
+                            if it.kind == 0: VerticalLayout {
+                                alignment: center;
+                                Avatar {
+                                    who: it.row;
+                                    size: 32px;
+                                }
+                            }
+                            if it.kind == 1: VerticalLayout {
+                                alignment: center;
+                                Icon {
+                                    icon: it.icon == 1 ? Icons.plus : it.icon == 2 ? Icons.person : it.icon == 3 ? Icons.settings : Icons.sign-out;
+                                    size: 16px;
+                                    color: Theme.muted;
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                horizontal-stretch: 1;
+                                Text {
+                                    text: it.kind == 0 ? it.row.name : it.label;
+                                    font-size: 14px;
+                                    color: Theme.text;
+                                    overflow: elide;
+                                }
+                                if it.kind == 0 && it.row.name != it.row.email: Text {
+                                    text: it.row.email;
+                                    font-size: 12px;
+                                    color: Theme.muted;
+                                    overflow: elide;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     edit-dlg := PopupWindow {
         x: 0;
         y: 0;
@@ -1222,7 +1418,7 @@ export component AppWindow inherits Window {
                     spacing: 8px;
                     padding-top: 8px;
                     TextBtn {
-                        text: L.cancel;
+                        text: root.confirm-cancel != "" ? root.confirm-cancel : L.cancel;
                         clicked => {
                             confirm.close();
                             keys.focus();

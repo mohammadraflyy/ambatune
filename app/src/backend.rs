@@ -24,15 +24,37 @@ pub fn ambatune_on_port(port: u16) -> Option<bool> {
     Some(is_ambatune)
 }
 
-/// Starts the server and returns its URL once it answers. A server already on the default port
-/// (`cargo run -p server` in development, or the 0.x app) is used instead of starting one.
-/// `tools` holds yt-dlp.exe and deno.exe (runtime::dir).
-pub fn start(data_dir: &Path, tools: &Path) -> Result<String, String> {
+/// The running server.
+pub struct Server {
+    pub url: String,
+    stop: Option<tokio::sync::oneshot::Sender<()>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Server {
+    /// Stops taking requests, gives running ones up to 3 s, then ends every task (downloads
+    /// included) and closes the database. A server Ambatune didn't start keeps running.
+    pub fn stop(mut self) {
+        if let Some(tx) = self.stop.take() {
+            tx.send(()).ok();
+        }
+        if let Some(t) = self.thread.take() {
+            t.join().ok();
+        }
+    }
+}
+
+/// Starts the server on `data_dir` and returns it once it answers. For the library without an
+/// account (`local`) it prefers the default port and uses a server already there (`cargo run -p
+/// server` in development, or the 0.x app); an account's library always gets its own server on a
+/// free port, so it can never land in another library. `tools` holds yt-dlp.exe and deno.exe
+/// (runtime::dir).
+pub fn start(data_dir: &Path, tools: &Path, local: bool) -> Result<Server, String> {
     let any_port = || TcpListener::bind((Ipv4Addr::LOCALHOST, 0));
-    let listener = match ambatune_on_port(DEFAULT_PORT) {
-        Some(true) => return Ok(url(DEFAULT_PORT)),
-        Some(false) => any_port(),
-        None => TcpListener::bind((Ipv4Addr::LOCALHOST, DEFAULT_PORT)).or_else(|_| any_port()),
+    let listener = match local.then(|| ambatune_on_port(DEFAULT_PORT)) {
+        Some(Some(true)) => return Ok(Server { url: url(DEFAULT_PORT), stop: None, thread: None }),
+        Some(None) => TcpListener::bind((Ipv4Addr::LOCALHOST, DEFAULT_PORT)).or_else(|_| any_port()),
+        Some(Some(false)) | None => any_port(),
     }
     .and_then(|l| l.set_nonblocking(true).map(|()| l))
     .map_err(|e| format!("No free port for Ambatune's server: {e}"))?;
@@ -43,19 +65,37 @@ pub fn start(data_dir: &Path, tools: &Path) -> Result<String, String> {
         js_runtime: format!("deno:{}", tools.join("deno.exe").display()),
     };
     let (failed_tx, failed) = mpsc::channel();
-    std::thread::Builder::new()
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let thread = std::thread::Builder::new()
         .name("server".into())
         .spawn(move || {
-            // A panicking request only ends its own task; this returns only if setup fails.
-            let res = tokio::runtime::Runtime::new().map_err(|e| e.to_string()).and_then(|rt| {
-                rt.block_on(async {
-                    let listener = tokio::net::TcpListener::from_std(listener).map_err(|e| e.to_string())?;
-                    server::serve(listener, config).await
-                })
+            let rt = match tokio::runtime::Runtime::new() {
+                Ok(rt) => rt,
+                Err(e) => {
+                    failed_tx.send(e.to_string()).ok();
+                    return;
+                }
+            };
+            // A panicking request only ends its own task; this returns early only if setup fails.
+            let res = rt.block_on(async {
+                let listener = tokio::net::TcpListener::from_std(listener).map_err(|e| e.to_string())?;
+                let (graceful_tx, graceful) = tokio::sync::oneshot::channel::<()>();
+                let mut serve = tokio::spawn(server::serve_until(listener, config, async {
+                    graceful.await.ok();
+                }));
+                tokio::select! {
+                    res = &mut serve => return res.map_err(|e| e.to_string())?,
+                    _ = stopped => {}
+                }
+                graceful_tx.send(()).ok();
+                // A slow yt-dlp lookup is cut off rather than holding up the switch.
+                tokio::time::timeout(Duration::from_secs(3), serve).await.ok();
+                Ok(())
             });
             if let Err(e) = res {
                 failed_tx.send(e).ok();
             }
+            rt.shutdown_timeout(Duration::from_secs(2));
         })
         .map_err(|e| format!("Ambatune's server could not start: {e}"))?;
     for _ in 0..100 {
@@ -63,7 +103,7 @@ pub fn start(data_dir: &Path, tools: &Path) -> Result<String, String> {
             return Err(format!("Ambatune's server could not start: {e}"));
         }
         if ambatune_on_port(port) == Some(true) {
-            return Ok(url(port));
+            return Ok(Server { url: url(port), stop: Some(stop), thread: Some(thread) });
         }
         std::thread::sleep(Duration::from_millis(100));
     }

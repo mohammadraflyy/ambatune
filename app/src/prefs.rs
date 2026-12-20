@@ -129,7 +129,7 @@ impl App {
     }
 
     pub fn bg_path(&self) -> std::path::PathBuf {
-        crate::data_dir().join("background.jpg")
+        self.profile_dir().join("background.jpg")
     }
 
     /// Settings > Appearance > Choose image: keeps a copy at most 1920 px wide next to settings.json.

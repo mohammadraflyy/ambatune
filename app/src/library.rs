@@ -256,6 +256,7 @@ impl App {
         ui.set_confirm_text(text.into());
         ui.set_confirm_ok(ok.into());
         ui.set_confirm_danger(danger);
+        ui.set_confirm_cancel(SharedString::new());
         self.confirm = Some(action);
         ui.invoke_show_confirm();
         crate::pop_in(&ui, crate::AppWindow::set_pop);
@@ -263,6 +264,11 @@ impl App {
 
     pub fn confirmed(&mut self, ok: bool) {
         let Some(action) = self.confirm.take() else { return };
+        if let Confirm::Adopt(sub) = action {
+            // Both buttons open the new account; Start fresh leaves the library where it is.
+            self.switch_profile(Some(sub), ok);
+            return;
+        }
         if !ok {
             return;
         }
@@ -271,7 +277,9 @@ impl App {
             Confirm::Reset(name) => self.reset_section(&name),
             Confirm::ResetAll => self.reset_all(),
             Confirm::Delete(id) => self.delete_playlist(id),
-            Confirm::SignOut => self.sign_out(),
+            Confirm::SignOut(sub) => self.sign_out(sub),
+            Confirm::Remove(sub) => self.remove_profile(sub),
+            Confirm::Adopt(_) => {}
         }
     }
 

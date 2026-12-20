@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
 import { L } from "strings.slint";
-import { Icon, Pressable } from "widgets.slint";
+import { Icon, Pressable, Avatar, AcctRow } from "widgets.slint";
 
 // .history-btn and the settings button: 36px circles on the panel colour.
 component HistoryBtn inherits Pressable {
@@ -51,7 +51,11 @@ export component TitleBar inherits Rectangle {
     callback toggle-maximize();
     callback close-window();
     in property <int> sync-badge; // 0 hidden, 1 syncing, 2 failed
-    callback open-sync();
+    in property <AcctRow> account;
+    in property <string> account-label;
+    callback account-menu();
+    // Right edge of the account button, where its menu lines up.
+    out property <length> account-right: acct.x + acct.width;
     callback search-key(KeyEvent) -> EventResult;
     public function focus-search() {
         input.focus();
@@ -183,20 +187,34 @@ export component TitleBar inherits Rectangle {
         }
     }
 
-    // Shown only while syncing or after a failed sync; opens Account & sync.
-    if root.sync-badge != 0: Pressable {
-        x: root.width - (3 * 52px + 2 * 4px) - 52px;
-        y: (root.height - 36px) / 2;
-        width: 36px;
-        height: 36px;
-        border-radius: 18px;
-        background: self.hovered ? Theme.raise : transparent;
-        label: root.sync-badge == 2 ? L.sync-failed-badge : L.syncing;
-        clicked => { root.open-sync(); }
-        Icon {
-            icon: Icons.sync;
-            size: 18px;
-            color: root.sync-badge == 2 ? Theme.danger-text : Theme.muted;
+    // The account menu, in the Home button's style; a dot shows a sync running or failed.
+    acct := Pressable {
+        x: root.width - (3 * 52px + 2 * 4px) - 16px - self.width;
+        y: (root.height - 48px) / 2;
+        width: 48px;
+        height: 48px;
+        border-radius: 24px;
+        background: self.pressed ? Theme.win-active : self.hovered ? Theme.raise-2 : Theme.raise;
+        label: root.account-label + (root.sync-badge == 1 ? ". " + L.syncing : root.sync-badge == 2 ? ". " + L.sync-failed-short : "");
+        clicked => { root.account-menu(); }
+        if root.account.sub == "": Icon {
+            icon: Icons.person;
+            size: 24px;
+            color: acct.hovered ? Theme.text : Theme.muted;
+        }
+        if root.account.sub != "": Avatar {
+            who: root.account;
+            size: 32px;
+        }
+        if root.sync-badge != 0: Rectangle {
+            x: 31px;
+            y: 31px;
+            width: 12px;
+            height: 12px;
+            border-radius: 6px;
+            border-width: 2px;
+            border-color: Theme.raise;
+            background: root.sync-badge == 2 ? Theme.danger : Theme.accent;
         }
     }
 

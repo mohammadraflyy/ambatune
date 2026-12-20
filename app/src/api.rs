@@ -1,5 +1,6 @@
 //! Blocking calls to the local server; always made from worker threads, never the UI thread.
 
+use std::cell::Cell;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -10,15 +11,40 @@ use serde::de::DeserializeOwned;
 pub struct Api {
     pub base: String,
     client: reqwest::blocking::Client,
+    generation: u64,
+}
+
+/// Bumped by every account switch; see `thread_generation`.
+static GENERATION: AtomicU64 = AtomicU64::new(0);
+
+thread_local! {
+    static USED: Cell<Option<u64>> = const { Cell::new(None) };
+}
+
+/// Starts a new generation: `Api`s made before this belong to the account switched away from.
+pub fn next_generation() {
+    GENERATION.fetch_add(1, Ordering::Relaxed);
+}
+
+pub fn generation() -> u64 {
+    GENERATION.load(Ordering::Relaxed)
+}
+
+/// The generation of the `Api` this thread last called, if any. `with_app` drops work from a
+/// thread whose answer came from an older generation, so one account's library never shows up
+/// in another's.
+pub fn thread_generation() -> Option<u64> {
+    USED.with(Cell::get)
 }
 
 impl Api {
     pub fn new(base: String) -> Api {
         let client = reqwest::blocking::Client::builder().timeout(Duration::from_secs(60)).build().expect("HTTP client");
-        Api { base, client }
+        Api { base, client, generation: generation() }
     }
 
     fn send(&self, req: reqwest::blocking::RequestBuilder) -> Result<String, String> {
+        USED.with(|u| u.set(Some(self.generation)));
         let res = req.send().map_err(|_| format!("unreachable:{}", self.base))?;
         let status = res.status();
         let text = res.text().unwrap_or_default();
@@ -85,6 +111,22 @@ pub fn enc(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// A thread that called the server before an account switch is marked as from before it.
+    #[test]
+    fn calls_carry_their_generation() {
+        let old = super::Api::new("http://127.0.0.1:9".into());
+        let seen = std::thread::spawn(move || {
+            old.get::<serde_json::Value>("/x").ok();
+            super::thread_generation()
+        })
+        .join()
+        .unwrap();
+        assert!(seen.is_some());
+        super::next_generation();
+        assert_ne!(seen, Some(super::generation()), "its replies are dropped after the switch");
+        assert_eq!(std::thread::spawn(super::thread_generation).join().unwrap(), None, "threads that never called it are not");
+    }
+
     #[test]
     fn encodes_reserved_and_unicode() {
         assert_eq!(super::enc("a b/č"), "a%20b%2F%C4%8D");

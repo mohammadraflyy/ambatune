@@ -1,7 +1,7 @@
 import { Theme, ThemeMode } from "theme.slint";
 import { Icons } from "icons.slint";
 import { L } from "strings.slint";
-import { Icon, Pressable, IconBtn, TextBtn, ThinSlider } from "widgets.slint";
+import { Icon, Pressable, IconBtn, TextBtn, ThinSlider, Avatar, AcctRow, StatusDot } from "widgets.slint";
 import { Select, Switch, RangeRow, ColorField, Field } from "controls.slint";
 
 export struct HomeSec {
@@ -14,14 +14,14 @@ export struct HiddenRow {
     label: string,
 }
 
-// Account & sync. state: 0 signed out, 1 waiting for the browser, 2 signed in.
+// Account & sync. state: 0 signed out, 1 waiting for the browser, 2 signed in. accounts starts
+// with the library without an account.
 export struct SyncInfo {
     available: bool,
     state: int,
-    email: string,
-    status: string,
     error: string,
     busy: bool,
+    accounts: [AcctRow],
 }
 
 export struct Prefs {
@@ -257,8 +257,8 @@ export component SettingsPage inherits Rectangle {
     in property <SyncInfo> sync;
     callback sign-in();
     callback cancel-sign-in();
-    callback sign-out();
     callback sync-now();
+    callback account-action(string, int);
     property <string> q: query.to-lowercase();
     // The open category; Rust remembers it between visits.
     in-out property <int> current;
@@ -1109,18 +1109,117 @@ export component SettingsPage inherits Rectangle {
                         }
                     }
 
-                    if root.show(9, L.account-section + " Google Drive " + L.sign-in-google + " " + L.sync-now + " " + L.sign-out): VerticalLayout {
+                    if root.show(9, L.account-section + " Google Drive " + L.accounts-heading + " " + L.sign-in-google + " " + L.sync-now + " " + L.sign-out + " " + L.remove-account): VerticalLayout {
                         SectionBar {
                             title: L.account-section;
                             resettable: false;
                         }
                         Setting {
                             query: root.q;
-                            words: L.account-section + " Google Drive " + L.sign-in-google + " " + L.sync-now + " " + L.sign-out;
-                            if !root.sync.available: Hint { text: L.sync-unavailable; }
-                            if root.sync.available && root.sync.state == 0: VerticalLayout {
+                            words: L.account-section + " " + L.accounts-heading + " " + L.switch-account + " " + L.sync-now + " " + L.sign-out + " " + L.remove-account;
+                            spacing: 4px;
+                            Text {
+                                text: L.accounts-heading;
+                                font-weight: 600;
+                                color: Theme.text;
+                            }
+                            for r in root.sync.accounts: HorizontalLayout {
                                 spacing: 12px;
-                                Text {
+                                min-height: 60px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Avatar {
+                                        who: r;
+                                        size: 36px;
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    horizontal-stretch: 1;
+                                    spacing: 2px;
+                                    Text {
+                                        text: r.name;
+                                        font-weight: 600;
+                                        color: Theme.text;
+                                        overflow: elide;
+                                    }
+                                    if r.sub != "" && r.name != r.email: Text {
+                                        text: r.email;
+                                        color: Theme.muted;
+                                        font-size: 13px;
+                                        overflow: elide;
+                                    }
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        if r.status-kind != 0: VerticalLayout {
+                                            alignment: center;
+                                            StatusDot { kind: r.status-kind; }
+                                        }
+                                        Text {
+                                            text: (r.active ? L.in-use + " · " : "") + r.status;
+                                            color: r.status-kind == 2 ? Theme.danger-text : Theme.muted;
+                                            font-size: 13px;
+                                            overflow: elide;
+                                        }
+                                    }
+                                }
+                                if !r.active: VerticalLayout {
+                                    alignment: center;
+                                    TextBtn {
+                                        height: 36px;
+                                        text: L.switch-account;
+                                        accessible-label: r.sub == "" ? L.use-without-account : L.switch-to.replace-all("{name}", r.name);
+                                        clicked => { root.account-action(r.sub, 0); }
+                                    }
+                                }
+                                if r.active && r.signed-in: VerticalLayout {
+                                    alignment: center;
+                                    TextBtn {
+                                        height: 36px;
+                                        text: L.sync-now;
+                                        enabled: !root.sync.busy;
+                                        opacity: self.enabled ? 1 : 0.5;
+                                        clicked => { root.sync-now(); }
+                                    }
+                                }
+                                if r.sub != "" && !r.signed-in && root.sync.available: VerticalLayout {
+                                    alignment: center;
+                                    TextBtn {
+                                        height: 36px;
+                                        text: L.sign-in-again;
+                                        accessible-label: L.sign-in-again + " " + r.email;
+                                        enabled: root.sync.state != 1;
+                                        opacity: self.enabled ? 1 : 0.5;
+                                        clicked => { root.account-action(r.sub, 1); }
+                                    }
+                                }
+                                if r.sub != "" && r.signed-in: VerticalLayout {
+                                    alignment: center;
+                                    TextBtn {
+                                        height: 36px;
+                                        text: L.sign-out;
+                                        accessible-label: L.sign-out-of.replace-all("{email}", r.email);
+                                        clicked => { root.account-action(r.sub, 2); }
+                                    }
+                                }
+                                if r.sub != "": VerticalLayout {
+                                    alignment: center;
+                                    TextBtn {
+                                        height: 36px;
+                                        text: L.remove-account;
+                                        accessible-label: L.remove-account + " " + r.email;
+                                        clicked => { root.account-action(r.sub, 3); }
+                                    }
+                                }
+                            }
+                        }
+                        Setting {
+                            query: root.q;
+                            words: L.account-section + " Google Drive " + L.sign-in-google + " " + L.add-account;
+                            if !root.sync.available: Hint { text: L.sync-unavailable; }
+                            if root.sync.available && root.sync.state != 1: VerticalLayout {
+                                spacing: 12px;
+                                if root.sync.accounts.length <= 1: Text {
                                     text: L.sync-intro;
                                     color: Theme.text;
                                     wrap: word-wrap;
@@ -1155,43 +1254,6 @@ export component SettingsPage inherits Rectangle {
                                     }
                                 }
                                 Hint { text: L.sign-in-waiting-hint; }
-                            }
-                            if root.sync.available && root.sync.state == 2: HorizontalLayout {
-                                spacing: 12px;
-                                min-height: 44px;
-                                VerticalLayout {
-                                    alignment: center;
-                                    horizontal-stretch: 1;
-                                    Text {
-                                        text: root.sync.email;
-                                        font-weight: 600;
-                                        color: Theme.text;
-                                        overflow: elide;
-                                    }
-                                    Text {
-                                        text: root.sync.status;
-                                        color: Theme.muted;
-                                        font-size: 13px;
-                                    }
-                                }
-                                VerticalLayout {
-                                    alignment: center;
-                                    TextBtn {
-                                        height: 36px;
-                                        text: L.sync-now;
-                                        enabled: !root.sync.busy;
-                                        opacity: self.enabled ? 1 : 0.5;
-                                        clicked => { root.sync-now(); }
-                                    }
-                                }
-                                VerticalLayout {
-                                    alignment: center;
-                                    TextBtn {
-                                        height: 36px;
-                                        text: L.sign-out;
-                                        clicked => { root.sign-out(); }
-                                    }
-                                }
                             }
                             if root.sync.error != "": Text {
                                 text: root.sync.error;

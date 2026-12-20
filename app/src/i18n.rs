@@ -372,15 +372,13 @@ strings! {
     sign_in_google: "Sign in with Google", "Masuk dengan Google";
     sign_in_waiting: "Finish signing in in your browser.", "Selesaikan proses masuk di browser.";
     sign_in_waiting_hint: "If Google says the app isn't verified, choose Advanced, then Go to Ambatune.", "Jika Google bilang aplikasi belum diverifikasi, pilih Lanjutan, lalu Buka Ambatune.";
-    signed_in_as: "Signed in as {email}", "Masuk sebagai {email}";
     sync_now: "Sync now", "Sinkronkan sekarang";
     syncing: "Syncing…", "Menyinkronkan…";
     sync_never: "Not synced yet", "Belum disinkronkan";
-    last_synced: "Last synced · {when}", "Terakhir disinkronkan · {when}";
-    sync_failed_badge: "Sync failed. Open Account & sync.", "Sinkronisasi gagal. Buka Akun & sinkronisasi.";
+    last_synced: "Synced · {when}", "Disinkronkan · {when}";
     sign_out: "Sign out", "Keluar";
-    sign_out_title: "Sign out of Google?", "Keluar dari Google?";
-    sign_out_text: "This PC stops syncing. Your library stays here, and the copy in your Google Drive stays for your other PCs.", "PC ini berhenti sinkronisasi. Koleksimu tetap di sini, dan salinan di Google Drive tetap ada untuk PC lainmu.";
+    sign_out_title: "Sign out of {email}?", "Keluar dari {email}?";
+    sign_out_text: "This PC stops syncing this account. Its library stays on this PC, and the copy in your Google Drive stays for your other PCs.", "PC ini berhenti menyinkronkan akun ini. Koleksinya tetap di PC ini, dan salinan di Google Drive tetap ada untuk PC lainmu.";
     sync_err_offline: "Can't reach Google. Ambatune tries again when you're back online.", "Tidak bisa terhubung ke Google. Ambatune mencoba lagi saat kamu online.";
     sync_err_signed_out: "Google signed this PC out. Sign in again to keep syncing.", "Google mengeluarkan PC ini. Masuk lagi untuk lanjut sinkronisasi.";
     sync_err_busy: "Google Drive is busy right now. Ambatune tries again in a few minutes.", "Google Drive sedang sibuk. Ambatune mencoba lagi beberapa menit lagi.";
@@ -390,6 +388,36 @@ strings! {
     sign_in_no_drive: "Ambatune needs access to its own Drive folder to sync. Sign in again and leave that box ticked.", "Ambatune perlu akses ke folder Drive-nya sendiri untuk sinkronisasi. Masuk lagi dan biarkan kotak itu tercentang.";
     sign_in_offline: "Can't reach Google. Check your connection and try again.", "Tidak bisa terhubung ke Google. Periksa koneksimu lalu coba lagi.";
     sign_in_failed: "Sign-in didn't work: {msg}", "Gagal masuk: {msg}";
+    account_label: "Account: {email}", "Akun: {email}";
+    account_label_local: "Account: not signed in", "Akun: belum masuk";
+    account_menu: "Account menu", "Menu akun";
+    no_account: "No account", "Tanpa akun";
+    no_account_hint: "Library on this PC only", "Koleksi hanya di PC ini";
+    sync_failed_short: "Sync failed", "Sinkronisasi gagal";
+    signed_out_status: "Signed out", "Sudah keluar";
+    add_account: "Add another account", "Tambah akun lain";
+    use_without_account: "Use without an account", "Pakai tanpa akun";
+    account_settings: "Account & sync settings", "Pengaturan akun & sinkronisasi";
+    sign_out_of: "Sign out of {email}", "Keluar dari {email}";
+    accounts_heading: "Accounts on this PC", "Akun di PC ini";
+    in_use: "In use", "Sedang dipakai";
+    switch_account: "Switch", "Pindah";
+    switch_to: "Switch to {name}", "Pindah ke {name}";
+    sign_in_again: "Sign in again", "Masuk lagi";
+    remove_account: "Remove", "Hapus";
+    remove_title: "Remove {email} from this PC?", "Hapus {email} dari PC ini?";
+    remove_text: "Its playlists, liked songs, history and downloaded songs are deleted from this PC. The copy in your Google Drive stays, and signing in again brings it back.", "Playlist, lagu yang disukai, riwayat, dan lagu yang diunduh di akun ini dihapus dari PC ini. Salinan di Google Drive tetap ada, dan masuk lagi akan mengembalikannya.";
+    remove_unsynced: "{email} has changes that aren't in Google Drive yet. Open it, let it sync, then remove it.", "{email} punya perubahan yang belum ada di Google Drive. Buka akunnya, tunggu sinkronisasi selesai, lalu hapus.";
+    removed: "{email} removed from this PC", "{email} dihapus dari PC ini";
+    remove_failed: "Couldn't remove {email}: {msg}", "Gagal menghapus {email}: {msg}";
+    adopt_title: "Use your current library with {email}?", "Pakai koleksimu sekarang dengan {email}?";
+    adopt_text: "Your playlists, liked songs, history and downloads move to this account and sync to your Google Drive. Start fresh keeps them on this PC, under Use without an account.", "Playlist, lagu yang disukai, riwayat, dan unduhanmu pindah ke akun ini dan disinkronkan ke Google Drive. Mulai baru menyimpannya di PC ini, di Pakai tanpa akun.";
+    adopt_ok: "Use current library", "Pakai koleksi ini";
+    adopt_fresh: "Start fresh", "Mulai baru";
+    adopt_failed: "Your library stayed on this PC without an account: {msg}", "Koleksimu tetap di PC ini tanpa akun: {msg}";
+    switched_to: "Now using {email}", "Sekarang memakai {email}";
+    switched_local: "Now using Ambatune without an account", "Sekarang memakai Ambatune tanpa akun";
+    accounts_need_server: "Switching accounts needs Ambatune's own server. Clear the server address in Settings > About first.", "Ganti akun butuh server bawaan Ambatune. Kosongkan alamat server di Pengaturan > Tentang dulu.";
 }
 
 /// Strings built in Rust (toasts, list meta, queue headings): `{name}` templates, plurals as functions.

@@ -70,6 +70,9 @@ pub struct State {
     /// Own events since this (unix seconds) are re-read each sync; older months are uploaded.
     events_since: i64,
     pub last_sync: Option<i64>,
+    /// Set when a run finished as the account was left (a switch or quitting), so everything
+    /// in its library is in Drive; cleared when the account is opened again.
+    pub clean: bool,
 }
 
 impl State {
@@ -80,11 +83,6 @@ impl State {
             s = State { device: crate::google::random_bytes::<16>().iter().map(|b| format!("{b:02x}")).collect(), machine, ..State::default() };
         }
         s
-    }
-
-    /// Signing out: another Google account starts from scratch; the device id stays.
-    pub fn forget_account(&mut self) {
-        *self = State { device: std::mem::take(&mut self.device), machine: std::mem::take(&mut self.machine), ..State::default() };
     }
 
     pub fn save(&self, path: &Path) {
@@ -496,6 +494,89 @@ mod tests {
         names.sort();
         let m = month(crate::now_ms() / 1000);
         assert_eq!(names, ["device-a0000.json.gz".to_string(), "device-b0000.json.gz".into(), format!("events-a0000-{m}.json.gz")]);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    fn playlists(api: &Api) -> Vec<String> {
+        api.get::<Vec<Playlist>>("/playlists").unwrap().into_iter().map(|p| p.name).collect()
+    }
+
+    /// What one account's Drive holds, as text.
+    fn drive_text(drive: &FolderDrive) -> String {
+        drive.list().unwrap().iter().map(|f| String::from_utf8(gunzip(&drive.download(&f.id).unwrap()).unwrap()).unwrap()).collect()
+    }
+
+    /// Two Google accounts and the library without one on one PC. Each library gets its own
+    /// server on its own folder (a switch stops one and starts the next), its own sync state and
+    /// its own Drive, and none of them sees another's playlists, likes or history.
+    #[test]
+    fn accounts_keep_their_libraries_apart() {
+        let root = std::env::temp_dir().join(format!("ambatune-accounts-e2e-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        std::fs::create_dir_all(&root).unwrap();
+        let tools = root.join("no-tools");
+        let start = |p: Option<&str>| {
+            let s = crate::backend::start(&crate::profiles::dir(&root, p), &tools, false).unwrap();
+            let api = Api::new(s.url.clone());
+            (s, api)
+        };
+        let drive = |name: &str| {
+            let d = FolderDrive { dir: root.join(name), uploads: Mutex::new(Vec::new()) };
+            std::fs::create_dir_all(&d.dir).unwrap();
+            d
+        };
+        let sync = |api: &Api, drive: &FolderDrive, sub: &str| {
+            let path = crate::profiles::dir(&root, Some(sub)).join("sync.json");
+            let mut state = State::load(&path);
+            run(api, drive, &mut state, &synced_settings(&Settings::default()), crate::now_ms()).unwrap();
+            state.save(&path);
+            state.device
+        };
+        let likes = |api: &Api| api.get::<Vec<Value>>("/likes").unwrap().len();
+        let history = |api: &Api| api.get::<Vec<Value>>("/history").unwrap().len();
+
+        // Used offline before any sign-in: nothing here needs Google.
+        let (local, api) = start(None);
+        api.post::<_, Playlist>("/playlists", &NewPlaylist { name: "Mine".into(), description: None }).unwrap();
+        api.put(&format!("/likes/{}", track("liked").id), &track("liked")).unwrap();
+        api.post::<_, Value>("/history", &track("one")).unwrap();
+        local.stop();
+
+        // First sign-in, "Use your current library": the stopped server let go of the database.
+        crate::profiles::adopt_root_library(&root, "1", false).unwrap();
+        let (a, api_a) = start(Some("1"));
+        assert!(playlists(&api_a).contains(&"Mine".to_string()));
+        assert_eq!((likes(&api_a), history(&api_a)), (1, 1));
+        let (drive_a, drive_b) = (drive("drive-a"), drive("drive-b"));
+        let device_a = sync(&api_a, &drive_a, "1");
+        a.stop();
+
+        // A second account starts fresh and syncs to its own Drive.
+        let (b, api_b) = start(Some("2"));
+        assert!(!playlists(&api_b).contains(&"Mine".to_string()));
+        assert_eq!((likes(&api_b), history(&api_b)), (0, 0));
+        api_b.post::<_, Playlist>("/playlists", &NewPlaylist { name: "Theirs".into(), description: None }).unwrap();
+        sync(&api_b, &drive_b, "2");
+        b.stop();
+
+        // The library without an account was moved out, so it is empty now.
+        let (local, api) = start(None);
+        let names = playlists(&api);
+        assert!(!names.contains(&"Mine".to_string()) && !names.contains(&"Theirs".to_string()));
+        assert_eq!((likes(&api), history(&api)), (0, 0));
+        local.stop();
+
+        // Back to the first account: its library and sync state are as it was left.
+        let (a, api_a) = start(Some("1"));
+        let names = playlists(&api_a);
+        assert!(names.contains(&"Mine".to_string()) && !names.contains(&"Theirs".to_string()));
+        assert_eq!(likes(&api_a), 1);
+        assert_eq!(sync(&api_a, &drive_a, "1"), device_a, "same device in the same account");
+        a.stop();
+
+        let (text_a, text_b) = (drive_text(&drive_a), drive_text(&drive_b));
+        assert!(text_a.contains("Mine") && !text_a.contains("Theirs"));
+        assert!(text_b.contains("Theirs") && !text_b.contains("Mine"));
         std::fs::remove_dir_all(&root).ok();
     }
 

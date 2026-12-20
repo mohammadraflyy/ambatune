@@ -182,6 +182,8 @@ pub struct Settings {
     pub update_url: Option<String>,
     /// The Settings category opened last.
     pub settings_section: i32,
+    /// The Google account (its sub) whose library is open; None is the library without one.
+    pub profile: Option<String>,
 }
 
 impl Default for Settings {
@@ -209,6 +211,7 @@ impl Default for Settings {
             updates: true,
             update_url: None,
             settings_section: 0,
+            profile: None,
         }
     }
 }

@@ -425,3 +425,59 @@ export component Spinner {
         transform-rotation: root.turns * 360deg;
     }
 }
+
+// One account in the title bar menu and Settings. An empty sub is the library without an account.
+// status-kind: 0 plain, 1 syncing, 2 failed, 3 synced.
+export struct AcctRow {
+    sub: string,
+    name: string,
+    email: string,
+    status: string,
+    status-kind: int,
+    avatar: image,
+    has-avatar: bool,
+    initial: string,
+    tint: color,
+    active: bool,
+    signed-in: bool,
+}
+
+// The account's Google picture; without one, its initial on the account's colour; a person icon
+// for no account.
+export component Avatar inherits Rectangle {
+    in property <AcctRow> who;
+    in property <length> size: 32px;
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    clip: true;
+    background: who.sub == "" || who.has-avatar ? Theme.raise-2 : who.tint;
+    accessible-role: none;
+    if who.has-avatar: Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.who.avatar;
+        image-fit: ImageFit.cover;
+    }
+    if !who.has-avatar && who.sub != "": Text {
+        text: root.who.initial;
+        color: #ffffff;
+        font-size: root.size * 0.45;
+        font-weight: 600;
+    }
+    if who.sub == "": Icon {
+        icon: Icons.person;
+        size: root.size * 0.6;
+        color: Theme.muted;
+    }
+}
+
+// Coloured dot before an account's sync status.
+export component StatusDot inherits Rectangle {
+    in property <int> kind;
+    width: 8px;
+    height: 8px;
+    border-radius: 4px;
+    background: kind == 2 ? Theme.danger : kind == 1 ? Theme.muted : Theme.accent;
+    accessible-role: none;
+}

@@ -14,6 +14,7 @@ mod lyrics;
 mod migrate;
 mod player;
 mod prefs;
+mod profiles;
 mod runtime;
 mod settings;
 mod single;
@@ -25,7 +26,7 @@ mod win;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -49,6 +50,12 @@ fn data_dir() -> PathBuf {
     }
     // Tauri's app_data_dir for identifier app.tunebox.desktop: the DB and downloads already live here.
     PathBuf::from(std::env::var_os("APPDATA").expect("APPDATA is set")).join("app.tunebox.desktop")
+}
+
+/// yt-dlp.exe and deno.exe (runtime::dir).
+fn tools_dir() -> PathBuf {
+    let exe_dir = std::env::current_exe().expect("exe path").parent().expect("exe has a folder").to_path_buf();
+    runtime::dir(&exe_dir)
 }
 
 fn thumb_dir() -> PathBuf {
@@ -118,7 +125,11 @@ enum Confirm {
     Reset(String),
     ResetAll,
     Delete(i64),
-    SignOut,
+    SignOut(String),
+    Remove(String),
+    /// First sign-in with this account: OK moves the library without an account into it,
+    /// Cancel starts it empty.
+    Adopt(String),
 }
 
 /// The playlist open in "Edit details": a new cover (bytes, MIME type) or its removal.
@@ -166,8 +177,14 @@ struct Listen {
 struct App {
     ui: slint::Weak<AppWindow>,
     api: Option<Api>,
+    /// The in-process server, restarted on another library's folder by an account switch.
+    server: Option<backend::Server>,
     settings: Settings,
-    settings_path: PathBuf,
+    /// The data folder: shared settings, the library without an account, and profiles/.
+    root: PathBuf,
+    switching: bool,
+    /// Signing out of or removing the open account waits until it has been left.
+    after_switch: Option<Confirm>,
     text: Text,
     images: Images,
     images_dirty: bool,
@@ -247,7 +264,11 @@ thread_local! {
 
 /// Runs `f` with the app on the UI thread; worker threads reach it through this.
 fn with_app(f: impl FnOnce(&mut App) + Send + 'static) {
+    let used = api::thread_generation();
     slint::invoke_from_event_loop(move || {
+        if used.is_some_and(|g| g != api::generation()) {
+            return;
+        }
         if let Some(app) = APP.with(|a| a.borrow().clone()) {
             f(&mut app.borrow_mut());
         }
@@ -349,7 +370,12 @@ impl App {
     }
 
     fn save_settings(&self) {
-        self.settings.save(&self.settings_path);
+        profiles::save_settings(&self.root, self.settings.profile.as_deref(), &self.settings);
+    }
+
+    /// The open library's folder.
+    fn profile_dir(&self) -> PathBuf {
+        profiles::dir(&self.root, self.settings.profile.as_deref())
     }
 
     // ---- appearance and language
@@ -507,7 +533,8 @@ impl App {
         if p.has_cover
             && let Some(api) = &self.api
         {
-            let url = format!("{}/playlists/{}/cover?v={}", api.base, p.id, self.cover_version);
+            // The account is in the URL because covers are cached on disk by URL.
+            let url = format!("{}/playlists/{}/cover?v={}&p={}", api.base, p.id, self.cover_version, self.settings.profile.as_deref().unwrap_or(""));
             return Cover { a: self.images.want(&url, if large { LARGE } else { SMALL }), ..Default::default() };
         }
         self.cover(tracks, &p.name, large)
@@ -1267,13 +1294,14 @@ impl App {
         });
     }
 
+    fn take_listen(&mut self) -> Option<NewListen> {
+        let track = self.listen.track.take()?;
+        (self.listen.heard >= 1.0).then(|| NewListen { track, started_at: self.listen.started_at, seconds: self.listen.heard.round() })
+    }
+
     fn flush_listen(&mut self) {
-        let Some(track) = self.listen.track.take() else { return };
-        if self.listen.heard < 1.0 {
-            return;
-        }
+        let Some(body) = self.take_listen() else { return };
         let Some(api) = self.api.clone() else { return };
-        let body = NewListen { track, started_at: self.listen.started_at, seconds: self.listen.heard.round() };
         std::thread::spawn(move || {
             api.post::<_, serde_json::Value>("/listens", &body).ok();
         });
@@ -1980,6 +2008,55 @@ impl App {
         self.start_current(s.time, true);
     }
 
+    /// Opens the audio device with the current volume and crossfade.
+    fn start_audio(&mut self) {
+        match Engine::start_device() {
+            Ok(e) => {
+                e.set_volume(self.volume);
+                e.set_crossfade(self.settings.crossfade);
+                self.engine = Some(e);
+            }
+            Err(e) => {
+                let msg = format!("Audio output: {e}");
+                self.toast(msg, true, Toast::None);
+            }
+        }
+    }
+
+    /// Stops playback and forgets everything shown from the library being left. Dropping the
+    /// engine closes its streams from the old server.
+    fn stop_library(&mut self) {
+        self.engine = None;
+        self.q = Queue { shuffle: self.q.shuffle, repeat: self.q.repeat, session: self.q.session + 1, ..Queue::default() };
+        self.epoch += 1;
+        self.queued_pos = None;
+        self.playing = false;
+        self.loading = false;
+        self.position = 0.0;
+        self.duration = 0.0;
+        self.radio_busy = false;
+        self.home = None;
+        self.home_error.clear();
+        self.playlists = None;
+        self.playlists_error.clear();
+        self.likes.clear();
+        self.hidden.clear();
+        self.downloads.clear();
+        self.recent = None;
+        self.stats = None;
+        self.import_job = None;
+        self.edit = None;
+        self.rename_target = None;
+        self.menu_track = None;
+        self.history = vec![View::Home];
+        self.idx = 0;
+        self.images.clear();
+        self.sync_os();
+        self.enter();
+        self.render_now();
+        self.render_panel();
+    }
+
     // ---- window
 
     fn close(&mut self) {
@@ -2087,11 +2164,13 @@ fn song_info(title: &str, channel: &str) -> (String, String) {
     (if song.is_empty() { title.to_string() } else { song }, artist_ch)
 }
 
-/// Puts yt-dlp and deno in place (on first launch Home shows the download), then starts the server.
-fn start_server() {
-    std::thread::spawn(|| {
+/// Puts yt-dlp and deno in place (on first launch Home shows the download), then starts the server
+/// on the open library. Ambatune 2.3's one signed-in account first gets its own library: the
+/// library it synced moves into that account's folder.
+fn start_server(root: PathBuf, profile: Option<String>) {
+    std::thread::spawn(move || {
         let exe_dir = std::env::current_exe().expect("exe path").parent().expect("exe has a folder").to_path_buf();
-        let tools = runtime::dir(&exe_dir);
+        let tools = tools_dir();
         let shown_mb = std::cell::Cell::new(u64::MAX);
         let ready = runtime::prepare(&exe_dir, &tools, |done, total| {
             if shown_mb.replace(done >> 20) == done >> 20 {
@@ -2114,13 +2193,31 @@ fn start_server() {
             });
             return;
         }
-        let res = backend::start(&data_dir(), &tools);
+        let legacy = move_legacy_account(&root, profile.is_none());
+        let pictures = root.clone();
+        std::thread::spawn(move || {
+            for id in profiles::list(&pictures) {
+                profiles::fetch_avatar(&pictures, &id);
+            }
+            with_app(|a| {
+                let root = a.root.clone();
+                a.sync.refresh(&root);
+                a.render_account();
+            });
+        });
+        let open = legacy.clone().or(profile);
+        let res = backend::start(&profiles::dir(&root, open.as_deref()), &tools, open.is_none());
         slint::invoke_from_event_loop(move || {
             let app = app_rc();
             let mut a = app.borrow_mut();
             a.ui().set_setup_active(false);
+            if legacy.is_some() {
+                a.enter_profile(legacy, true);
+            }
             match res {
-                Ok(url) => {
+                Ok(server) => {
+                    let url = server.url.clone();
+                    a.server = Some(server);
                     let base = a.settings.server.clone().unwrap_or_else(|| url.clone());
                     a.bundled_server = Some(url);
                     a.api = Some(Api::new(base));
@@ -2143,6 +2240,26 @@ fn start_server() {
         })
         .ok();
     });
+}
+
+/// Ambatune 2.3's sign-in, when there is one and no account has a library yet: it moves under its
+/// account's name and the library it synced moves into that account's folder. Offline, nothing
+/// changes and the next launch tries again. Returns the account's sub.
+fn move_legacy_account(root: &Path, local_open: bool) -> Option<String> {
+    if !local_open || !profiles::list(root).is_empty() {
+        return None;
+    }
+    let oauth = google::OAuth::google()?;
+    let http = reqwest::blocking::Client::builder().timeout(Duration::from_secs(10)).build().ok()?;
+    let id = google::take_legacy(&oauth, &http).map_err(|e| eprintln!("2.3 sign-in not moved yet: {e:?}")).ok()??;
+    if let Err(e) = profiles::save_identity(root, &id) {
+        eprintln!("account.json: {e}");
+    }
+    // A failed move leaves the library here; the account's starts empty and fills from Drive.
+    if let Err(e) = profiles::adopt_root_library(root, &id.sub, true) {
+        eprintln!("library not moved to the account: {e}");
+    }
+    Some(id.sub)
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -2176,7 +2293,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     std::fs::create_dir_all(&dir).ok();
     let settings_path = dir.join("settings.json");
     // First launch after the update from v0.4: carry its settings over (best effort).
-    let settings = migrate::first_launch(&settings_path).unwrap_or_else(|| Settings::load(&settings_path));
+    let shared = migrate::first_launch(&settings_path).unwrap_or_else(|| Settings::load(&settings_path));
+    let profile = shared.profile.clone().filter(|sub| google::valid_sub(sub) && profiles::exists(&dir, sub));
+    let mut settings = profiles::load_settings(&dir, profile.as_deref());
+    settings.profile = profile.clone();
 
     let ui = AppWindow::new()?;
     let tray = Tray::new()?;
@@ -2203,8 +2323,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let app = Rc::new(RefCell::new(App {
         ui: ui.as_weak(),
         api: None,
+        server: None,
         settings,
-        settings_path,
+        root: dir.clone(),
+        switching: false,
+        after_switch: None,
         text: Text { lang: Lang::En },
         images,
         images_dirty: false,
@@ -2281,7 +2404,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         listen: Listen { track: None, started_at: 0, heard: 0.0, last: None },
         last_save: Instant::now(),
         last_smtc: 0.0,
-        sync: account::SyncUi::new(&dir),
+        sync: account::SyncUi::new(&dir, profile.as_deref()),
     }));
     APP.with(|a| *a.borrow_mut() = Some(app.clone()));
     {
@@ -2294,24 +2417,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     wire(&ui, &tray);
 
     // The window shows at once with skeletons; the server starts (or is found) in the background.
-    start_server();
+    start_server(dir, profile);
 
     // The audio device opens once the window is up; SMTC and the maximize fix wait for the HWND (pump below).
     let (smtc_tx, smtc_rx) = std::sync::mpsc::channel::<souvlaki::MediaControlEvent>();
     Timer::single_shot(Duration::ZERO, move || {
         let app = app_rc();
         let mut a = app.borrow_mut();
-        match Engine::start_device() {
-            Ok(e) => {
-                e.set_volume(a.volume);
-                e.set_crossfade(a.settings.crossfade);
-                a.engine = Some(e);
-            }
-            Err(e) => {
-                let msg = format!("Audio output: {e}");
-                a.toast(msg, true, Toast::None);
-            }
-        }
+        a.start_audio();
         a.apply_look();
         a.apply_fx();
         let panel = match a.settings.look.right_panel.as_str() {
@@ -2567,7 +2680,7 @@ fn wire(ui: &AppWindow, tray: &Tray) {
     }));
     ui.on_retry_setup(on(|a| {
         a.ui().set_setup_error(SharedString::new());
-        start_server();
+        start_server(a.root.clone(), a.settings.profile.clone());
     }));
     let list_track = |a: &App, i: i32| -> Option<(ListV, Track)> {
         let View::List(v) = a.view() else { return None };
@@ -2853,9 +2966,11 @@ fn wire(ui: &AppWindow, tray: &Tray) {
     ui.on_feedback(on(|a| a.feedback()));
     ui.on_sign_in(on(|a| a.sign_in()));
     ui.on_cancel_sign_in(on(|a| a.cancel_sign_in()));
-    ui.on_sign_out(on(|a| a.ask_sign_out()));
     ui.on_sync_now(on(|a| a.run_sync()));
     ui.on_open_sync(on(|a| a.open_account()));
+    ui.on_account_menu(on(|a| a.open_account_menu()));
+    ui.on_account_pick(|i| soon(move |a| a.account_menu_pick(i as usize)));
+    ui.on_account_action(|sub, act| soon(move |a| a.account_action(&sub, act)));
     ui.on_open_stats(on(|a| {
         let r = a.stats_range;
         a.open_stats(r);
