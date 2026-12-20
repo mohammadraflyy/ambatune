@@ -137,6 +137,7 @@ strings! {
     lyrics_unsynced: "These lyrics aren't synced yet.", "Lirik ini belum tersinkron.";
     lyrics_none: "Lyrics aren't available for this song.", "Lirik lagu ini belum tersedia.";
     instrumental: "Instrumental", "Bagian instrumental";
+    lyrics_sync: "Sync lyrics", "Sinkronkan lirik";
     appearance: "Appearance", "Tampilan";
     theme: "Theme", "Tema";
     theme_dark: "Dark", "Gelap";

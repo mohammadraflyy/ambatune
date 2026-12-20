@@ -1,6 +1,7 @@
 import { Theme } from "theme.slint";
 import { L } from "strings.slint";
-import { Pressable, Skel } from "widgets.slint";
+import { Icon, Pressable, Skel } from "widgets.slint";
+import { Icons } from "icons.slint";
 import { ErrorBox } from "home.slint";
 
 export struct LyricLine {
@@ -22,8 +23,10 @@ export component LyricsView inherits Rectangle {
     in property <int> state; // 0 no track, 1 loading, 2 synced, 3 plain, 4 none, 5 error
     in property <string> plain;
     in property <string> error;
+    in property <bool> following: true;
     callback seek(int);
     callback wheel(length);
+    callback resync();
     callback retry();
     // Reports where the active line's centre sits so Rust can glide the track there.
     callback target(length, length, length);
@@ -34,13 +37,26 @@ export component LyricsView inherits Rectangle {
     clip: true;
     changed height => { root.target(-1px, self.height, root.track-h); }
     changed track-h => { root.target(-1px, self.height, root.track-h); }
+    // Wheel, touchpad and dragging the background scroll the lyrics (a press on a line seeks).
     TouchArea {
+        property <length> last-y;
         scroll-event(e) => {
             if root.state == 2 {
                 root.wheel(e.delta-y);
                 return accept;
             }
             reject
+        }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                self.last-y = self.mouse-y;
+            }
+        }
+        moved => {
+            if self.pressed && root.state == 2 && self.mouse-y != self.last-y {
+                root.wheel(self.mouse-y - self.last-y);
+                self.last-y = self.mouse-y;
+            }
         }
     }
     Rectangle {
@@ -127,6 +143,47 @@ export component LyricsView inherits Rectangle {
                         clicked => { root.seek(i); }
                     }
                 }
+            }
+        }
+    }
+    // Shown once the user scrolls away; brings the current line back and follows the song again.
+    Pressable {
+        property <bool> shown: root.state == 2 && !root.following;
+        label: L.lyrics-sync;
+        enabled: self.shown;
+        tab-stop: self.shown;
+        visible: self.opacity > 0;
+        opacity: self.shown ? 1 : 0;
+        animate opacity { duration: Theme.reduce-motion ? 0ms : 200ms; easing: ease; }
+        x: (root.width - self.width) / 2;
+        y: root.height - self.height - 24px;
+        width: sync-row.preferred-width;
+        height: 40px;
+        border-radius: self.height / 2;
+        background: Theme.strong;
+        drop-shadow-blur: 16px;
+        drop-shadow-color: Theme.shadow;
+        transform-scale: self.hovered && !Theme.reduce-motion ? 1.04 : 1;
+        animate transform-scale { duration: Theme.fast; }
+        clicked => { root.resync(); }
+        sync-row := HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 18px;
+            spacing: 8px;
+            VerticalLayout {
+                alignment: center;
+                Icon {
+                    icon: Icons.sync;
+                    size: 16px;
+                    color: Theme.on-strong;
+                }
+            }
+            Text {
+                text: L.lyrics-sync;
+                vertical-alignment: center;
+                font-size: 14px;
+                font-weight: 700;
+                color: Theme.on-strong;
             }
         }
     }

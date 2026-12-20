@@ -141,6 +141,7 @@ export component AppWindow inherits Window {
     in property <string> lyric-plain;
     in property <string> lyric-error;
     in property <color> lyric-tint: #2d4a3a;
+    in property <bool> lyric-following: true;
     // Settings
     // Player and side panel
     in property <NowPlaying> now;
@@ -264,6 +265,8 @@ export component AppWindow inherits Window {
     callback open-grid(int);
     callback lyric-seek(int);
     callback lyric-wheel(length);
+    callback lyric-page(int);
+    callback lyric-resync();
     callback lyric-target(length, length, length);
     callback play-pause();
     callback next();
@@ -452,6 +455,10 @@ export component AppWindow inherits Window {
                 root.toggle-mute();
                 return accept;
             }
+            if root.view == 3 && (e.text == Key.PageUp || e.text == Key.PageDown) {
+                root.lyric-page(e.text == Key.PageDown ? 1 : -1);
+                return accept;
+            }
             if e.text == "l" || e.text == "L" {
                 root.toggle-lyrics();
                 return accept;
@@ -626,8 +633,10 @@ export component AppWindow inherits Window {
                         state: root.lyric-state;
                         plain: root.lyric-plain;
                         error: root.lyric-error;
+                        following: root.lyric-following;
                         seek(i) => { root.lyric-seek(i); }
                         wheel(d) => { root.lyric-wheel(d); }
+                        resync => { root.lyric-resync(); }
                         target(c, v, t) => { root.lyric-target(c, v, t); }
                     }
                     if root.view == 4: SettingsPage {

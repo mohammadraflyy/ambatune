@@ -146,7 +146,9 @@ struct LyricsState {
     center: f64,
     viewport: f64,
     track_h: f64,
-    user_scrolled: Option<Instant>,
+    /// False once the user scrolls the lyrics; the Sync lyrics button (or a seek, a new song,
+    /// reopening the view) turns it back on.
+    following: bool,
     break_started: Instant,
 }
 
@@ -1138,7 +1140,7 @@ impl App {
         }
         self.position = secs;
         self.listen.last = None;
-        self.lyrics.user_scrolled = None;
+        self.set_lyrics_following(true);
         self.sync_lyrics(true);
         self.render_progress();
         self.sync_os();
@@ -1693,6 +1695,7 @@ impl App {
             return;
         }
         self.lyrics.track_id = t.id.clone();
+        self.set_lyrics_following(true);
         self.lyrics.state = 1;
         self.lyrics.active = -1;
         self.lyric_lines.clear();
@@ -1789,7 +1792,7 @@ impl App {
             self.lyrics.center = center as f64;
             self.lyrics.viewport = viewport as f64;
             self.lyrics.track_h = track as f64;
-            if self.lyrics.user_scrolled.is_some_and(|t| t.elapsed() < lyrics::USER_SCROLL_HOLD) {
+            if !self.lyrics.following {
                 return;
             }
             let to = lyrics::offset_for(self.lyrics.center, self.lyrics.viewport, self.lyrics.track_h);
@@ -1806,8 +1809,26 @@ impl App {
         self.tick_lyrics_anim();
     }
 
+    fn set_lyrics_following(&mut self, on: bool) {
+        self.lyrics.following = on;
+        self.ui().set_lyric_following(on);
+    }
+
+    /// The Sync lyrics button: glides back to the current line and follows the song again.
+    fn resync_lyrics(&mut self) {
+        self.set_lyrics_following(true);
+        if self.lyrics.center >= 0.0 {
+            let to = lyrics::offset_for(self.lyrics.center, self.lyrics.viewport, self.lyrics.track_h);
+            let instant = self.ui().global::<Theme>().get_reduce_motion();
+            self.lyrics.glide.go(to, instant);
+            self.ui().set_lyric_offset(self.lyrics.glide.value as f32);
+            self.tick_lyrics_anim();
+        }
+    }
+
+    /// A manual scroll (wheel, touchpad, drag, Page Up/Down) stops following until Sync lyrics.
     fn lyric_wheel(&mut self, dy: f32) {
-        self.lyrics.user_scrolled = Some(Instant::now());
+        self.set_lyrics_following(false);
         let max = self.lyrics.viewport / 3.0;
         let v = (self.lyrics.glide.value + dy as f64).clamp((max - self.lyrics.track_h).min(max), max);
         self.lyrics.glide.go(v, true);
@@ -2207,7 +2228,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             center: -1.0,
             viewport: 0.0,
             track_h: 0.0,
-            user_scrolled: None,
+            following: true,
             break_started: Instant::now(),
         },
         lyrics_return: None,
@@ -2647,11 +2668,17 @@ fn wire(ui: &AppWindow, tray: &Tray) {
         let app = app_rc();
         let mut a = app.borrow_mut();
         if let Some(t) = a.lyric_lines.get(i as usize).map(|l| l.t) {
-            a.lyrics.user_scrolled = None;
             a.seek(t);
         }
     });
     ui.on_lyric_wheel(|d| app_rc().borrow_mut().lyric_wheel(d));
+    ui.on_lyric_page(|dir| {
+        let app = app_rc();
+        let mut a = app.borrow_mut();
+        let dy = -dir as f32 * a.lyrics.viewport as f32 * 0.8;
+        a.lyric_wheel(dy);
+    });
+    ui.on_lyric_resync(on(|a| a.resync_lyrics()));
     ui.on_lyric_target(|c, v, t| soon(move |a| a.lyric_target(c, v, t)));
     ui.on_play_pause(on(|a| a.toggle_play()));
     ui.on_next(on(|a| a.next(true)));
@@ -2720,6 +2747,7 @@ fn wire(ui: &AppWindow, tray: &Tray) {
         } else {
             a.lyrics_return = Some(a.view().clone());
             a.lyrics.center = -1.0;
+            a.set_lyrics_following(true);
             a.go(View::Lyrics);
         }
     }));

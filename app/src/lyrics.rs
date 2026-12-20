@@ -8,8 +8,6 @@ use shared::LyricLine;
 pub const LEAD: f64 = 0.15;
 /// The track glides to a new line in this long (CSS: transition .5s; the plan asks for 450 ms).
 pub const GLIDE: Duration = Duration::from_millis(450);
-/// After a wheel scroll the view stops following the song for this long.
-pub const USER_SCROLL_HOLD: Duration = Duration::from_secs(3);
 
 /// Adds an instrumental marker for a long intro and for very long gaps the LRC file leaves unmarked.
 /// Slow songs often have 10-15 s between sung lines, so shorter gaps stay unmarked.
