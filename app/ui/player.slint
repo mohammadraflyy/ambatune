@@ -268,19 +268,27 @@ export component PlayerBar inherits Rectangle {
         padding-left: 8px;
         padding-right: 8px;
         spacing: 16px;
-        NowBlock {
-            min-width: 180px;
-            horizontal-stretch: 1;
-            art: Theme.compact-bar ? 40px : 56px;
-            now: root.now;
-            has-track: root.has-track;
-            like-pop: root.like-pop;
-            toggle-like => { root.toggle-like(); }
-            open-channel => { root.open-channel(); }
+        // The song and the extras get the same width, so the transport stays in the middle of the
+        // bar whatever the title's length; each part clips to its own width. The transport keeps at
+        // least 240px, the width of its buttons.
+        property <length> parts: self.width - 16px - 32px;
+        property <length> side: min(max(extras.preferred-width, parts * 0.3), (parts - 240px) / 2);
+        Rectangle {
+            width: side;
+            clip: true;
+            NowBlock {
+                width: parent.width;
+                height: parent.height;
+                art: Theme.compact-bar ? 40px : 56px;
+                now: root.now;
+                has-track: root.has-track;
+                like-pop: root.like-pop;
+                toggle-like => { root.toggle-like(); }
+                open-channel => { root.open-channel(); }
+            }
         }
         Controls {
-            min-width: 320px;
-            horizontal-stretch: 2;
+            horizontal-stretch: 1;
             has-track: root.has-track;
             is-playing: root.is-playing;
             loading: root.loading;
@@ -296,89 +304,95 @@ export component PlayerBar inherits Rectangle {
             seek(v) => { root.seek(v); }
         }
         // .extras
-        HorizontalLayout {
-            min-width: 180px;
-            horizontal-stretch: 1;
-            alignment: end;
-            spacing: 4px;
-            padding-right: 8px;
-            VerticalLayout {
-                alignment: center;
-                Ctl {
-                    icon: Icons.sliders;
-                    on: root.fx-on;
-                    label: root.fx-on ? L.fx-state-on : L.fx-state-off;
-                    clicked => { root.fx(); }
+        Rectangle {
+            width: side;
+            clip: true;
+            extras := HorizontalLayout {
+                width: parent.width;
+                height: parent.height;
+                alignment: end;
+                spacing: 4px;
+                padding-right: 8px;
+                VerticalLayout {
+                    alignment: center;
+                    Ctl {
+                        icon: Icons.sliders;
+                        on: root.fx-on;
+                        label: root.fx-on ? L.fx-state-on : L.fx-state-off;
+                        clicked => { root.fx(); }
+                    }
                 }
-            }
-            VerticalLayout {
-                alignment: center;
-                Ctl {
-                    icon: Icons.moon;
-                    on: root.sleep-label != "";
-                    label: root.sleep-label == "" ? L.sleep-timer : L.sleep-on-label.replace-all("{left}", root.sleep-label);
-                    clicked => { root.sleep(self.absolute-position.x + self.width, self.absolute-position.y - 8px); }
+                VerticalLayout {
+                    alignment: center;
+                    Ctl {
+                        icon: Icons.moon;
+                        on: root.sleep-label != "";
+                        label: root.sleep-label == "" ? L.sleep-timer : L.sleep-on-label.replace-all("{left}", root.sleep-label);
+                        clicked => { root.sleep(self.absolute-position.x + self.width, self.absolute-position.y - 8px); }
+                    }
                 }
-            }
-            if root.sleep-label != "": Text {
-                text: root.sleep-label;
-                font-size: 11px;
-                color: Theme.accent;
-                vertical-alignment: center;
-            }
-            if Theme.show-lyrics-btn: VerticalLayout {
-                alignment: center;
-                Ctl {
-                    icon: Icons.mic;
-                    on: root.lyrics-on;
-                    label: L.lyrics;
-                    clicked => { root.lyrics(); }
+                // Narrow windows drop these so the extras fit beside the transport; the sidebar
+                // still opens Recently played.
+                if root.sleep-label != "" && !root.narrow: Text {
+                    text: root.sleep-label;
+                    font-size: 11px;
+                    color: Theme.accent;
+                    vertical-alignment: center;
                 }
-            }
-            VerticalLayout {
-                alignment: center;
-                Ctl {
-                    icon: Icons.queue;
-                    on: root.queue-on;
-                    label: L.queue;
-                    clicked => { root.queue(); }
+                if Theme.show-lyrics-btn: VerticalLayout {
+                    alignment: center;
+                    Ctl {
+                        icon: Icons.mic;
+                        on: root.lyrics-on;
+                        label: L.lyrics;
+                        clicked => { root.lyrics(); }
+                    }
                 }
-            }
-            VerticalLayout {
-                alignment: center;
-                Ctl {
-                    icon: Icons.clock;
-                    on: root.recent-on;
-                    label: L.recently-played;
-                    clicked => { root.recent(); }
+                VerticalLayout {
+                    alignment: center;
+                    Ctl {
+                        icon: Icons.queue;
+                        on: root.queue-on;
+                        label: L.queue;
+                        clicked => { root.queue(); }
+                    }
                 }
-            }
-            VerticalLayout {
-                alignment: center;
-                Ctl {
-                    icon: root.volume == 0 ? Icons.muted : Icons.volume;
-                    label: root.volume == 0 ? L.unmute : L.mute;
-                    clicked => { root.toggle-mute(); }
+                if !root.narrow: VerticalLayout {
+                    alignment: center;
+                    Ctl {
+                        icon: Icons.clock;
+                        on: root.recent-on;
+                        label: L.recently-played;
+                        clicked => { root.recent(); }
+                    }
                 }
-            }
-            if !root.narrow: VerticalLayout {
-                alignment: center;
-                ThinSlider {
-                    width: 104px;
-                    maximum: 1;
-                    value: root.volume;
-                    step: 0.05;
-                    label: L.volume;
-                    changed(v) => { root.set-volume(v); }
-                    released(v) => { root.set-volume(v); }
+                VerticalLayout {
+                    alignment: center;
+                    Ctl {
+                        icon: root.volume == 0 ? Icons.muted : Icons.volume;
+                        label: root.volume == 0 ? L.unmute : L.mute;
+                        clicked => { root.toggle-mute(); }
+                    }
                 }
-            }
-            VerticalLayout {
-                alignment: center;
-                Ctl {
-                    icon: Icons.mini;
-                    label: L.mini-enter;
-                    clicked => { root.toggle-mini(); }
+                if !root.narrow: VerticalLayout {
+                    alignment: center;
+                    ThinSlider {
+                        width: 104px;
+                        maximum: 1;
+                        value: root.volume;
+                        step: 0.05;
+                        label: L.volume;
+                        changed(v) => { root.set-volume(v); }
+                        released(v) => { root.set-volume(v); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Ctl {
+                        icon: Icons.mini;
+                        label: L.mini-enter;
+                        clicked => { root.toggle-mini(); }
+                    }
                 }
             }
         }
