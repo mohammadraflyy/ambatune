@@ -8,6 +8,7 @@ mod radio;
 mod source;
 mod stats;
 mod sync;
+mod taste;
 mod ytdlp;
 
 use std::collections::{HashMap, HashSet};
@@ -1580,6 +1581,9 @@ fn keep_authentic(s: &AppState, tracks: &mut Vec<Track>) {
     tracks.extend(scored.into_iter().map(|(_, t)| t));
 }
 
+/// Days of listens the taste profile reads.
+const TASTE_DAYS: i64 = 90;
+
 /// How long /home waits for sections still being fetched.
 const HOME_WAIT: Duration = Duration::from_secs(3);
 
@@ -1720,12 +1724,13 @@ async fn radio(
         .await
         .ok_or_else(|| AppError(StatusCode::BAD_GATEWAY, "could not load radio".to_string()))?;
     let registry = channel_registry(&s, &mix);
-    // Only an artist's own channel leads the radio: a re-upload channel's other uploads are
-    // not the artist's songs.
+    // Only a verified upload's channel leads the radio: a re-upload channel's other uploads are
+    // not the artist's songs. Mix listings carry no badge, so this also covers artist channels
+    // the registry has not learned yet.
     let artist = p.artist.or_else(|| {
         mix.iter()
             .find(|t| t.id == id)
-            .filter(|t| registry.get(&t.channel_id).is_some_and(|k| *k != source::Kind::Rejected))
+            .filter(|t| source_status(t, "", &registry) == source::Status::Accepted)
             .map(|t| t.channel_id.clone())
     });
     Ok(Json(mixed_radio(&s, &id, mix, artist.as_deref()).await?))
@@ -1803,7 +1808,7 @@ async fn artist_catalog(s: &Arc<AppState>, channel_id: &str) -> Vec<Track> {
 }
 
 /// Mixes the primary artist (the `artist` channel's catalog, or the seed's artist in the mix),
-/// related artists from the mix and the user's most played songs by `discover::QUEUE`. Each
+/// related artists from the mix and the user's favourite songs by `discover::QUEUE`. Each
 /// pool is ranked by `radio::rank` first, so rejected sources, hidden items and recent plays
 /// never enter; `exclude` is the song already playing.
 async fn mixed_radio(
@@ -1828,19 +1833,18 @@ async fn mixed_radio(
     let read = || -> rusqlite::Result<_> {
         let db = s.db.lock().unwrap();
         Ok((
-            db::top_channels(&db, now - 30 * 24 * 3600, 5)?,
+            taste::Taste::load(&db, now - TASTE_DAYS * 24 * 3600)?,
             db::played_ids_since(&db, now - discover::RECENT_SECS)?,
-            db::played_ids_since(&db, 0)?,
             db::hidden(&db)?,
-            db::top_plays(&db, now - 90 * 24 * 3600, 40)?,
         ))
     };
-    let (top, recent, before, hidden, favourites) = read()?;
-    let personal: Vec<Track> = favourites.into_iter().filter(|t| !is_primary(t)).collect();
+    let (taste, recent, hidden) = read()?;
+    let personal: Vec<Track> =
+        taste.favourites(40).into_iter().filter(|t| !is_primary(t)).collect();
     let all: Vec<Track> = primary.iter().chain(&related).chain(&personal).cloned().collect();
     let registry = channel_registry(s, &all);
     let rank = |pool: Vec<Track>| {
-        radio::rank(exclude, pool, &top, &recent, &before, &hidden, |t| {
+        radio::rank(exclude, pool, &taste, &recent, &hidden, |t| {
             source_status(t, "", &registry)
         })
     };
@@ -1969,13 +1973,13 @@ async fn daily_mixes(s: &Arc<AppState>, hidden: &db::Hidden) -> ApiResult<Vec<Mi
     }
     let now = ytdlp::now_secs() as i64;
     let since = now - DAILY_DAYS * 24 * 3600;
-    let (top, own, recent, before) = {
+    let (top, own, recent, taste) = {
         let db = s.db.lock().unwrap();
         (
             db::top_channels(&db, since, 30)?,
             db::top_plays(&db, since, 500)?,
-            db::played_ids_since(&db, now - 3 * 3600)?,
-            db::played_ids_since(&db, 0)?,
+            db::played_ids_since(&db, now - discover::RECENT_SECS)?,
+            taste::Taste::load(&db, now - TASTE_DAYS * 24 * 3600)?,
         )
     };
     let clusters = daily::clusters(&top, hidden);
@@ -2010,9 +2014,8 @@ async fn daily_mixes(s: &Arc<AppState>, hidden: &db::Hidden) -> ApiResult<Vec<Mi
                     radio_lists.push(radio::rank(
                         &seed,
                         candidates,
-                        &top,
+                        &taste,
                         &recent,
-                        &before,
                         hidden,
                         |t| source_status(t, "", &registry),
                     ))
@@ -2283,11 +2286,10 @@ mod tests {
             lists.insert(format!("catalog:{lp}"), (Instant::now(), catalog));
             let db = state.db.lock().unwrap();
             db::set_channel_source(&db, lp, "linkinpark", source::Kind::Official, 0).unwrap();
-            // A favourite played long ago, and a song played a minute ago that must not return.
+            // A favourite heard to the end yesterday, and a song played a minute ago that must not return.
             let fave = song("hindia00001", "Hindia - Evaluasi", "Hindia", "UChindia");
             let now = ytdlp::now_secs() as i64;
-            db::record_play(&db, &fave, now - 24 * 3600).unwrap();
-            db::record_play(&db, &fave, now - 23 * 3600).unwrap();
+            db::record_listen(&db, &fave, now - 24 * 3600, 200.0).unwrap();
             db::record_play(&db, &lp_song("lp000000105", "Album Song 5"), now - 60).unwrap();
         }
         let params = Query(RadioParams { artist: None });

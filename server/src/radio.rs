@@ -1,15 +1,27 @@
-use std::cmp::Reverse;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use shared::Track;
 
 use crate::MAX_SONG_SECS;
 use crate::db::Hidden;
 use crate::source::Status;
+use crate::taste::Taste;
 
 const MAX_TRACKS: usize = 25;
-const TOP_CHANNEL_BOOST: usize = 8;
-const FAMILIAR_BOOST: usize = 3;
+
+/// Weights of a candidate's score. The discovery spec also weighs genre (0.20) and popularity
+/// (0.10); flat yt-dlp listings carry neither, so only these signals count.
+pub struct Weights {
+    /// How often the candidate's channel appears among the candidates: YouTube pairs it with
+    /// the seed more strongly.
+    pub artist: f32,
+    /// How early YouTube placed it in the mix.
+    pub musical: f32,
+    /// The user's taste for the song and its artist.
+    pub preference: f32,
+}
+
+pub const WEIGHTS: Weights = Weights { artist: 0.35, musical: 0.25, preference: 0.10 };
 
 /// Trailing upload decorations that don't change which song it is, longest first.
 pub const NOISE: [&str; 13] = [
@@ -56,15 +68,14 @@ pub fn normalize_title(title: &str) -> String {
 }
 
 /// Builds an autoplay list from a seed's YouTube mix: filters out the seed, long tracks,
-/// recent plays, hidden items, rejected sources and duplicate songs, puts verified sources
-/// before uncertain ones, favours the user's top channels and known tracks within each, and
+/// recent plays, hidden items, rejected sources, songs and artists the user keeps skipping and
+/// duplicate songs, puts verified sources before uncertain ones, orders each by `WEIGHTS`, and
 /// avoids more than two tracks in a row from one channel.
 pub fn rank(
     seed_id: &str,
     candidates: Vec<Track>,
-    top_channels: &[String],
+    taste: &Taste,
     recently_played: &HashSet<String>,
-    played_before: &HashSet<String>,
     hidden: &Hidden,
     status: impl Fn(&Track) -> Status,
 ) -> Vec<Track> {
@@ -80,6 +91,7 @@ pub fn rank(
                 && t.duration <= MAX_SONG_SECS
                 && !recently_played.contains(&t.id)
                 && !hidden.hides(t)
+                && !taste.rejects(t)
         })
         .map(|t| (status(&t), t))
         .filter(|(st, _)| *st != Status::Rejected)
@@ -89,23 +101,26 @@ pub fn rank(
         })
         .collect();
 
-    let n = kept.len();
-    let mut pool: Vec<(Status, usize, Track)> = kept
-        .into_iter()
+    let mut per_channel: HashMap<&str, f32> = HashMap::new();
+    for (_, t) in &kept {
+        *per_channel.entry(&t.channel_id).or_default() += 1.0;
+    }
+    let most = per_channel.values().copied().fold(1.0, f32::max);
+    let n = kept.len() as f32;
+    let w = &WEIGHTS;
+    let scores: Vec<f32> = kept
+        .iter()
         .enumerate()
-        .map(|(i, (st, t))| {
-            let mut score = n - i;
-            if top_channels.contains(&t.channel_id) {
-                score += TOP_CHANNEL_BOOST;
-            }
-            if played_before.contains(&t.id) {
-                score += FAMILIAR_BOOST;
-            }
-            (st, score, t)
+        .map(|(i, (_, t))| {
+            w.artist * per_channel[t.channel_id.as_str()] / most
+                + w.musical * (1.0 - i as f32 / n)
+                + w.preference * taste.preference(t)
         })
         .collect();
+    let mut pool: Vec<(Status, f32, Track)> =
+        kept.into_iter().zip(scores).map(|((st, t), score)| (st, score, t)).collect();
     // Stable, so equal scores keep mix order.
-    pool.sort_by_key(|(st, score, _)| (*st, Reverse(*score)));
+    pool.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)));
 
     let mut out: Vec<Track> = Vec::new();
     while !pool.is_empty() && out.len() < MAX_TRACKS {
@@ -159,8 +174,7 @@ mod tests {
         let out = rank(
             "x",
             candidates,
-            &[],
-            &HashSet::new(),
+            &Taste::default(),
             &HashSet::new(),
             &hidden,
             |_| Status::Accepted,
@@ -201,9 +215,8 @@ mod tests {
         let out = rank(
             "seed0000000",
             candidates,
-            &[],
+            &Taste::default(),
             &recent,
-            &HashSet::new(),
             &none(),
             |_| Status::Accepted,
         );
@@ -222,8 +235,7 @@ mod tests {
         let out = rank(
             "x",
             candidates,
-            &[],
-            &HashSet::new(),
+            &Taste::default(),
             &HashSet::new(),
             &none(),
             |_| Status::Accepted,
@@ -240,21 +252,30 @@ mod tests {
         );
     }
 
+    fn accepted(_: &Track) -> Status {
+        Status::Accepted
+    }
+
     #[test]
-    fn top_channels_and_familiar_tracks_rank_higher() {
+    fn artists_the_mix_pairs_more_often_rank_higher() {
         let candidates = vec![
             t("a1000000000", "a1", "UCa", 200),
             t("b1000000000", "b1", "UCb", 200),
-            t("c1000000000", "c1", "UCc", 200),
-            t("d1000000000", "d1", "UCd", 200),
+            t("b2000000000", "b2", "UCb", 200),
         ];
-        let top = ["UCd".to_string()];
-        let before: HashSet<String> = ["c1000000000".to_string()].into();
-        let out = rank("x", candidates, &top, &HashSet::new(), &before, &none(), |_| Status::Accepted);
-        assert_eq!(
-            ids(&out),
-            ["d1000000000", "c1000000000", "a1000000000", "b1000000000"]
-        );
+        let out = rank("x", candidates, &Taste::default(), &HashSet::new(), &none(), accepted);
+        assert_eq!(ids(&out), ["b1000000000", "b2000000000", "a1000000000"]);
+    }
+
+    #[test]
+    fn liked_songs_move_up_and_early_skips_drop_out() {
+        let candidates: Vec<Track> =
+            (0..10).map(|i| t(&format!("t{i}000000000"), &format!("s{i}"), &format!("UC{i}"), 200)).collect();
+        let skipped = (candidates[0].clone(), 5.0);
+        let taste = Taste::new(&[skipped.clone(), skipped], &[candidates[9].clone()], &[]);
+        let out = rank("x", candidates, &taste, &HashSet::new(), &none(), accepted);
+        let want: Vec<String> = [1, 2, 3, 4, 5, 6, 7, 9, 8].iter().map(|i| format!("t{i}000000000")).collect();
+        assert_eq!(ids(&out), want);
     }
 
     #[test]
@@ -269,7 +290,7 @@ mod tests {
             "copy" => Status::Rejected,
             _ => Status::NeedsReview,
         };
-        let out = rank("x", candidates, &[], &HashSet::new(), &HashSet::new(), &none(), status);
+        let out = rank("x", candidates, &Taste::default(), &HashSet::new(), &none(), status);
         assert_eq!(ids(&out), ["c1000000000", "a1000000000"]);
     }
 }

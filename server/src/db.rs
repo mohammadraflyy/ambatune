@@ -771,6 +771,25 @@ pub fn top_plays(conn: &Connection, since: i64, limit: u32) -> Result<Vec<Track>
     .collect()
 }
 
+/// Listens since `since` (unix secs), with the seconds heard.
+pub fn listens_since(conn: &Connection, since: i64) -> Result<Vec<(Track, f64)>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, title, channel, channel_id, duration, seconds FROM listens WHERE started_at >= ?1",
+    )?;
+    stmt.query_map([since], |r| Ok((track_from(r)?, r.get(5)?)))?
+        .collect()
+}
+
+/// Each song kept in any playlist, once.
+pub fn listed_tracks(conn: &Connection) -> Result<Vec<Track>> {
+    let mut stmt = conn.prepare(
+        "SELECT t.id, t.title, t.channel, t.channel_id, t.duration FROM playlist_tracks t
+         JOIN playlists p ON p.id = t.playlist_id
+         WHERE t.deleted_at IS NULL AND p.deleted_at IS NULL GROUP BY t.id",
+    )?;
+    stmt.query_map([], track_from)?.collect()
+}
+
 /// Ids of tracks played since `since` (unix secs).
 pub fn played_ids_since(conn: &Connection, since: i64) -> Result<HashSet<String>> {
     let mut stmt = conn.prepare("SELECT DISTINCT id FROM plays WHERE played_at >= ?1")?;
