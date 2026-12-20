@@ -16,7 +16,11 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      # Restores what ci.yml's warm-release job saved from master; a release build never saves.
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release
+          save-if: false
 
       - uses: actions/setup-node@v4
         with:
@@ -29,21 +33,24 @@ jobs:
           $version = ([regex]'(?m)^version = "([^"]+)"').Match((Get-Content app/Cargo.toml -Raw)).Groups[1].Value
           if ("v$version" -ne $env:GITHUB_REF_NAME) { throw "tag $env:GITHUB_REF_NAME does not match version $version; run scripts/bump-version.ps1" }
 
-      # The audio crate builds libopus from source with CMake; NSIS packs the installer.
+      # NSIS packs the installer; the runner has none, and choco installs it into this folder.
+      - name: Restore NSIS
+        uses: actions/cache@v4
+        with:
+          path: C:\Program Files (x86)\NSIS
+          key: nsis-3.13.0
+
+      # The audio crate builds libopus from source with CMake.
       - name: Check CMake and NSIS
         shell: pwsh
         run: |
           cmake --version
-          if (-not (Get-Command makensis -ErrorAction SilentlyContinue) -and -not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) {
-            choco install nsis --no-progress -y
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) {
+            choco install nsis --version 3.13.0 --no-progress -y
           }
 
       - name: Build the server and the app
         run: cargo build --release -p server -p app
-
-      - name: Fetch the pinned yt-dlp and deno
-        shell: pwsh
-        run: ./scripts/prepare-bundle.ps1
 
       - name: Build and sign the installer, write latest.json
         shell: pwsh

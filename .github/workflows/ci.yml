@@ -18,3 +18,16 @@ jobs:
       - run: cmake --version
       - run: cargo clippy -p server -p shared -p audio -p app --all-targets -- -D warnings
       - run: cargo test -p server -p shared -p audio -p app
+
+  # Builds the release profile on master so a tag's release build restores warm dependencies
+  # (same shared-key; only this job saves it).
+  warm-release:
+    if: github.event_name == 'push'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release
+      - run: cargo build --release -p server -p app
