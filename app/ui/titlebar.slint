@@ -50,6 +50,8 @@ export component TitleBar inherits Rectangle {
     callback minimize();
     callback toggle-maximize();
     callback close-window();
+    in property <int> sync-badge; // 0 hidden, 1 syncing, 2 failed
+    callback open-sync();
     callback search-key(KeyEvent) -> EventResult;
     public function focus-search() {
         input.focus();
@@ -178,6 +180,23 @@ export component TitleBar inherits Rectangle {
                     }
                 }
             }
+        }
+    }
+
+    // Shown only while syncing or after a failed sync; opens Account & sync.
+    if root.sync-badge != 0: Pressable {
+        x: root.width - (3 * 52px + 2 * 4px) - 52px;
+        y: (root.height - 36px) / 2;
+        width: 36px;
+        height: 36px;
+        border-radius: 18px;
+        background: self.hovered ? Theme.raise : transparent;
+        label: root.sync-badge == 2 ? L.sync-failed-badge : L.syncing;
+        clicked => { root.open-sync(); }
+        Icon {
+            icon: Icons.sync;
+            size: 18px;
+            color: root.sync-badge == 2 ? Theme.danger-text : Theme.muted;
         }
     }
 

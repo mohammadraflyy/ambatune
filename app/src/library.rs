@@ -271,6 +271,7 @@ impl App {
             Confirm::Reset(name) => self.reset_section(&name),
             Confirm::ResetAll => self.reset_all(),
             Confirm::Delete(id) => self.delete_playlist(id),
+            Confirm::SignOut => self.sign_out(),
         }
     }
 

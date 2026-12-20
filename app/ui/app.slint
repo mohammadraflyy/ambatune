@@ -8,7 +8,7 @@ import { Sidebar, PlRow } from "sidebar.slint";
 import { HomeView, CardData, TileData } from "home.slint";
 import { ListPage, TrackRow, ListHead } from "list.slint";
 import { SearchGrid } from "pages.slint";
-import { SettingsPage, Prefs, HomeSec, HiddenRow } from "settings.slint";
+import { SettingsPage, Prefs, HomeSec, HiddenRow, SyncInfo } from "settings.slint";
 import { StatsPage, StatCard, Bar, StatRow } from "stats.slint";
 import { DialogFrame, EditDialog, RenameDialog, ImportDialog, UpdateDialog } from "dialogs.slint";
 import { LyricsView, LyricLine } from "lyrics.slint";
@@ -175,6 +175,9 @@ export component AppWindow inherits Window {
     in property <[HiddenRow]> hidden-rows;
     in-out property <string> settings-query;
     in property <int> settings-page;
+    in property <SyncInfo> sync-info;
+    // Title bar sync mark: 0 hidden, 1 syncing, 2 failed.
+    in property <int> sync-badge;
     in property <float> settings-fade: 1;
     in-out property <bool> creating;
     in property <bool> side-right;
@@ -303,6 +306,11 @@ export component AppWindow inherits Window {
     callback check-updates();
     callback install-update();
     callback feedback();
+    callback sign-in();
+    callback cancel-sign-in();
+    callback sign-out();
+    callback sync-now();
+    callback open-sync();
     callback open-stats();
     callback stats-range-pick(int);
     callback stats-retry();
@@ -498,6 +506,8 @@ export component AppWindow inherits Window {
                 minimize => { root.minimize(); }
                 toggle-maximize => { root.toggle-maximize(); }
                 close-window => { root.close-window(); }
+                sync-badge: root.sync-badge;
+                open-sync => { root.open-sync(); }
                 search-key(e) => {
                     if e.text == Key.Escape {
                         titlebar.blur-search();
@@ -656,6 +666,11 @@ export component AppWindow inherits Window {
                         check-updates => { root.check-updates(); }
                         install-update => { root.install-update(); }
                         feedback => { root.feedback(); }
+                        sync: root.sync-info;
+                        sign-in => { root.sign-in(); }
+                        cancel-sign-in => { root.cancel-sign-in(); }
+                        sign-out => { root.sign-out(); }
+                        sync-now => { root.sync-now(); }
                     }
                     if root.view == 5: StatsPage {
                         range: root.stats-range;

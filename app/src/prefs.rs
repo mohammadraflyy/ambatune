@@ -280,6 +280,7 @@ impl App {
             })
             .collect();
         ui.set_hidden_rows(vm(hidden));
+        self.render_account();
     }
 
     /// One changed control on the Settings page; every change applies and saves at once.

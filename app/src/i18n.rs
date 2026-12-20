@@ -364,6 +364,32 @@ strings! {
     updates_check_failed: "Could not check for updates: {msg}", "Gagal memeriksa pembaruan: {msg}";
     updates_bad_signature: "The update's signature did not match, so it was not installed.", "Tanda tangan pembaruan tidak cocok, jadi tidak dipasang.";
     bg_image_error: "Couldn't use that image: {msg}", "Gambar itu tidak bisa dipakai: {msg}";
+    account_section: "Account & sync", "Akun & sinkronisasi";
+    sync_unavailable: "Google sync isn't available in this build of Ambatune.", "Sinkronisasi Google tidak tersedia di versi Ambatune ini.";
+    sync_intro: "Sign in to keep your playlists, liked songs, hidden songs, history and settings the same on every PC you use.", "Masuk agar playlist, lagu yang disukai, lagu tersembunyi, riwayat, dan pengaturanmu sama di setiap PC yang kamu pakai.";
+    sync_privacy: "Your data is stored in a hidden folder in your own Google Drive. Ambatune can't see your other files.", "Datamu disimpan di folder tersembunyi di Google Drive milikmu sendiri. Ambatune tidak bisa melihat file lainmu.";
+    sync_local_note: "Downloaded songs and this PC's own settings, like volume, window and tray, stay on this PC.", "Lagu yang diunduh dan pengaturan khusus PC ini, seperti volume, jendela, dan tray, tetap di PC ini.";
+    sign_in_google: "Sign in with Google", "Masuk dengan Google";
+    sign_in_waiting: "Finish signing in in your browser.", "Selesaikan proses masuk di browser.";
+    sign_in_waiting_hint: "If Google says the app isn't verified, choose Advanced, then Go to Ambatune.", "Jika Google bilang aplikasi belum diverifikasi, pilih Lanjutan, lalu Buka Ambatune.";
+    signed_in_as: "Signed in as {email}", "Masuk sebagai {email}";
+    sync_now: "Sync now", "Sinkronkan sekarang";
+    syncing: "Syncing…", "Menyinkronkan…";
+    sync_never: "Not synced yet", "Belum disinkronkan";
+    last_synced: "Last synced · {when}", "Terakhir disinkronkan · {when}";
+    sync_failed_badge: "Sync failed. Open Account & sync.", "Sinkronisasi gagal. Buka Akun & sinkronisasi.";
+    sign_out: "Sign out", "Keluar";
+    sign_out_title: "Sign out of Google?", "Keluar dari Google?";
+    sign_out_text: "This PC stops syncing. Your library stays here, and the copy in your Google Drive stays for your other PCs.", "PC ini berhenti sinkronisasi. Koleksimu tetap di sini, dan salinan di Google Drive tetap ada untuk PC lainmu.";
+    sync_err_offline: "Can't reach Google. Ambatune tries again when you're back online.", "Tidak bisa terhubung ke Google. Ambatune mencoba lagi saat kamu online.";
+    sync_err_signed_out: "Google signed this PC out. Sign in again to keep syncing.", "Google mengeluarkan PC ini. Masuk lagi untuk lanjut sinkronisasi.";
+    sync_err_busy: "Google Drive is busy right now. Ambatune tries again in a few minutes.", "Google Drive sedang sibuk. Ambatune mencoba lagi beberapa menit lagi.";
+    sync_err_failed: "Sync didn't finish: {msg}", "Sinkronisasi tidak selesai: {msg}";
+    sign_in_denied: "Google didn't allow the sign-in. If it said access is blocked, the app's owner has to add your Google account as a test user first.", "Google tidak mengizinkan proses masuk. Jika tertulis akses diblokir, pemilik aplikasi perlu menambahkan akun Google-mu sebagai pengguna uji dulu.";
+    sign_in_timeout: "Sign-in timed out. Try again when you're ready.", "Waktu masuk habis. Coba lagi kalau sudah siap.";
+    sign_in_no_drive: "Ambatune needs access to its own Drive folder to sync. Sign in again and leave that box ticked.", "Ambatune perlu akses ke folder Drive-nya sendiri untuk sinkronisasi. Masuk lagi dan biarkan kotak itu tercentang.";
+    sign_in_offline: "Can't reach Google. Check your connection and try again.", "Tidak bisa terhubung ke Google. Periksa koneksimu lalu coba lagi.";
+    sign_in_failed: "Sign-in didn't work: {msg}", "Gagal masuk: {msg}";
 }
 
 /// Strings built in Rust (toasts, list meta, queue headings): `{name}` templates, plurals as functions.
@@ -397,6 +423,22 @@ impl Text {
             (Lang::Id, 0, 1..) => format!("{m} mnt"),
             (Lang::En, 0, 0) => format!("{secs} sec"),
             (Lang::Id, 0, 0) => format!("{secs} dtk"),
+        }
+    }
+
+    /// "just now", "5 min ago", "3 h ago", "2 days ago".
+    pub fn ago(&self, ms: i64) -> String {
+        let min = ms.max(0) / 60_000;
+        match (self.lang, min) {
+            (Lang::En, 0) => "just now".into(),
+            (Lang::Id, 0) => "baru saja".into(),
+            (Lang::En, 1..60) => format!("{min} min ago"),
+            (Lang::Id, 1..60) => format!("{min} mnt lalu"),
+            (Lang::En, 60..1440) => format!("{} h ago", min / 60),
+            (Lang::Id, 60..1440) => format!("{} jam lalu", min / 60),
+            (Lang::En, _) if min < 2880 => "1 day ago".into(),
+            (Lang::En, _) => format!("{} days ago", min / 1440),
+            (Lang::Id, _) => format!("{} hari lalu", min / 1440),
         }
     }
 

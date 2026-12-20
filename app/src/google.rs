@@ -416,6 +416,23 @@ mod tests {
         assert_eq!(get(&p, "code_challenge_method"), "S256");
     }
 
+    /// Asks Google whether it accepts the built-in client with a loopback redirect, without
+    /// signing in: scripts/with-google-oauth.ps1 cargo test -p app google_accepts -- --ignored
+    #[test]
+    #[ignore]
+    fn google_accepts_the_built_in_client() {
+        let oauth = OAuth::google().expect("built without the Google client");
+        let (_, challenge) = pkce();
+        let url = oauth.consent_url("http://127.0.0.1:53682/", &challenge, "st");
+        let http = Client::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap();
+        let res = http.get(&url).send().unwrap();
+        let status = res.status().as_u16();
+        let to = res.headers().get("location").and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+        assert!(status == 302 || status == 200, "consent page answered {status}");
+        assert!(!to.contains("/error") && !to.contains("authError"), "Google rejected the client or the redirect");
+        eprintln!("consent page: {status}, redirects to {}", to.split('?').next().unwrap_or_default());
+    }
+
     fn browser(port: u16, path: &str) -> String {
         let mut s = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
         write!(s, "GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").unwrap();

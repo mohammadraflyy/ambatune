@@ -50,6 +50,10 @@ jobs:
           }
 
       - name: Build the app
+        # The Google sync client is baked in at build time (app/src/google.rs); PR CI builds without it.
+        env:
+          AMBATUNE_GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          AMBATUNE_GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
         run: cargo build --release -p app
 
       - name: Build and sign the installer, write latest.json

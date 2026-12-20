@@ -14,6 +14,16 @@ export struct HiddenRow {
     label: string,
 }
 
+// Account & sync. state: 0 signed out, 1 waiting for the browser, 2 signed in.
+export struct SyncInfo {
+    available: bool,
+    state: int,
+    email: string,
+    status: string,
+    error: string,
+    busy: bool,
+}
+
 export struct Prefs {
     theme: int,
     accent: string,
@@ -145,6 +155,68 @@ component SectionBar inherits Rectangle {
     }
 }
 
+// Google's neutral sign-in button: the G mark and "Sign in with Google", light or dark to match the theme.
+component GoogleButton inherits Pressable {
+    property <bool> dark: !Theme.light;
+    height: 40px;
+    width: gt.preferred-width + 52px;
+    border-radius: 20px;
+    border-width: 1px;
+    border-color: dark ? #8e918f : #747775;
+    background: dark ? (self.hovered ? #2a2b2c : #131314) : (self.hovered ? #f2f2f2 : #ffffff);
+    label: L.sign-in-google;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 10px;
+        alignment: center;
+        Rectangle {
+            width: 18px;
+            height: 18px;
+            y: (parent.height - 18px) / 2;
+            Path {
+                width: 18px;
+                height: 18px;
+                viewbox-width: 48;
+                viewbox-height: 48;
+                fill: #ea4335;
+                commands: "M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z";
+            }
+            Path {
+                width: 18px;
+                height: 18px;
+                viewbox-width: 48;
+                viewbox-height: 48;
+                fill: #4285f4;
+                commands: "M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z";
+            }
+            Path {
+                width: 18px;
+                height: 18px;
+                viewbox-width: 48;
+                viewbox-height: 48;
+                fill: #fbbc05;
+                commands: "M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z";
+            }
+            Path {
+                width: 18px;
+                height: 18px;
+                viewbox-width: 48;
+                viewbox-height: 48;
+                fill: #34a853;
+                commands: "M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z";
+            }
+        }
+        gt := Text {
+            text: L.sign-in-google;
+            font-size: 14px;
+            font-weight: 500;
+            color: root.dark ? #e3e3e3 : #1f1f1f;
+            vertical-alignment: center;
+        }
+    }
+}
+
 component Swatch inherits Pressable {
     in property <color> c;
     in property <bool> on;
@@ -182,6 +254,11 @@ export component SettingsPage inherits Rectangle {
     callback check-updates();
     callback install-update();
     callback feedback();
+    in property <SyncInfo> sync;
+    callback sign-in();
+    callback cancel-sign-in();
+    callback sign-out();
+    callback sync-now();
     property <string> q: query.to-lowercase();
     // The open category; Rust remembers it between visits.
     in-out property <int> current;
@@ -272,7 +349,7 @@ export component SettingsPage inherits Rectangle {
                     height: 0;
                     key-pressed(e) => {
                         if e.text == Key.DownArrow || e.text == Key.UpArrow {
-                            root.page(mod(root.current + (e.text == Key.DownArrow ? 1 : 9), 10));
+                            root.page(mod(root.current + (e.text == Key.DownArrow ? 1 : 10), 11));
                             return accept;
                         }
                         reject
@@ -280,7 +357,7 @@ export component SettingsPage inherits Rectangle {
                 }
                 for name[i] in [
                     L.appearance, L.layout-section, L.playback, L.sound-enhancer, L.library-section,
-                    L.window-section, "Discord", L.language-section, L.updates-section, L.about,
+                    L.window-section, "Discord", L.language-section, L.updates-section, L.account-section, L.about,
                 ]: Pressable {
                     height: 36px;
                     border-radius: 6px;
@@ -1032,7 +1109,107 @@ export component SettingsPage inherits Rectangle {
                         }
                     }
 
-                    if root.show(9, L.about + " " + L.server-address + " " + L.server-hint + " " + L.about + " " + L.send-feedback): VerticalLayout {
+                    if root.show(9, L.account-section + " Google Drive " + L.sign-in-google + " " + L.sync-now + " " + L.sign-out): VerticalLayout {
+                        SectionBar {
+                            title: L.account-section;
+                            resettable: false;
+                        }
+                        Setting {
+                            query: root.q;
+                            words: L.account-section + " Google Drive " + L.sign-in-google + " " + L.sync-now + " " + L.sign-out;
+                            if !root.sync.available: Hint { text: L.sync-unavailable; }
+                            if root.sync.available && root.sync.state == 0: VerticalLayout {
+                                spacing: 12px;
+                                Text {
+                                    text: L.sync-intro;
+                                    color: Theme.text;
+                                    wrap: word-wrap;
+                                }
+                                HorizontalLayout {
+                                    alignment: start;
+                                    GoogleButton {
+                                        clicked => { root.sign-in(); }
+                                    }
+                                }
+                            }
+                            if root.sync.available && root.sync.state == 1: VerticalLayout {
+                                spacing: 8px;
+                                HorizontalLayout {
+                                    spacing: 12px;
+                                    min-height: 44px;
+                                    Text {
+                                        text: L.sign-in-waiting;
+                                        font-weight: 600;
+                                        color: Theme.text;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                        wrap: word-wrap;
+                                    }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        TextBtn {
+                                            height: 36px;
+                                            text: L.cancel;
+                                            clicked => { root.cancel-sign-in(); }
+                                        }
+                                    }
+                                }
+                                Hint { text: L.sign-in-waiting-hint; }
+                            }
+                            if root.sync.available && root.sync.state == 2: HorizontalLayout {
+                                spacing: 12px;
+                                min-height: 44px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    horizontal-stretch: 1;
+                                    Text {
+                                        text: root.sync.email;
+                                        font-weight: 600;
+                                        color: Theme.text;
+                                        overflow: elide;
+                                    }
+                                    Text {
+                                        text: root.sync.status;
+                                        color: Theme.muted;
+                                        font-size: 13px;
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    TextBtn {
+                                        height: 36px;
+                                        text: L.sync-now;
+                                        enabled: !root.sync.busy;
+                                        opacity: self.enabled ? 1 : 0.5;
+                                        clicked => { root.sync-now(); }
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    TextBtn {
+                                        height: 36px;
+                                        text: L.sign-out;
+                                        clicked => { root.sign-out(); }
+                                    }
+                                }
+                            }
+                            if root.sync.error != "": Text {
+                                text: root.sync.error;
+                                color: Theme.danger-text;
+                                font-size: 13px;
+                                wrap: word-wrap;
+                            }
+                        }
+                        if root.sync.available: Setting {
+                            query: root.q;
+                            words: L.account-section + " Google Drive";
+                            spacing: 6px;
+                            Hint { text: L.sync-privacy; }
+                            Hint { text: L.sync-local-note; }
+                        }
+                    }
+
+                    if root.show(10, L.about + " " + L.server-address + " " + L.server-hint + " " + L.about + " " + L.send-feedback): VerticalLayout {
                         SectionBar {
                             title: L.about;
                             reset => { root.reset-section("about"); }

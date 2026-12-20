@@ -1,5 +1,6 @@
 //! Blocking calls to the local server; always made from worker threads, never the UI thread.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use serde::Serialize;
@@ -39,11 +40,12 @@ impl Api {
 
     pub fn post<B: Serialize, T: DeserializeOwned>(&self, path: &str, body: &B) -> Result<T, String> {
         let text = self.send(self.client.post(format!("{}{path}", self.base)).json(body))?;
+        note_write(path);
         serde_json::from_str(if text.is_empty() { "null" } else { &text }).map_err(|e| e.to_string())
     }
 
     pub fn put<B: Serialize>(&self, path: &str, body: &B) -> Result<(), String> {
-        self.send(self.client.put(format!("{}{path}", self.base)).json(body)).map(drop)
+        self.send(self.client.put(format!("{}{path}", self.base)).json(body)).map(|_| note_write(path))
     }
 
     /// Raw bytes with their content type (playlist covers).
@@ -52,7 +54,20 @@ impl Api {
     }
 
     pub fn delete(&self, path: &str) -> Result<(), String> {
-        self.send(self.client.delete(format!("{}{path}", self.base))).map(drop)
+        self.send(self.client.delete(format!("{}{path}", self.base))).map(|_| note_write(path))
+    }
+}
+
+static LIBRARY_WRITES: AtomicU64 = AtomicU64::new(0);
+
+/// Counts successful changes to synced parts of the library, so sync can run soon after one.
+pub fn library_writes() -> u64 {
+    LIBRARY_WRITES.load(Ordering::Relaxed)
+}
+
+fn note_write(path: &str) {
+    if ["/playlists", "/likes", "/hidden"].iter().any(|p| path.starts_with(p)) {
+        LIBRARY_WRITES.fetch_add(1, Ordering::Relaxed);
     }
 }
 

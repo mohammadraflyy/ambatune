@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod account;
 mod api;
 mod backend;
 mod color;
@@ -117,6 +118,7 @@ enum Confirm {
     Reset(String),
     ResetAll,
     Delete(i64),
+    SignOut,
 }
 
 /// The playlist open in "Edit details": a new cover (bytes, MIME type) or its removal.
@@ -232,6 +234,7 @@ struct App {
     listen: Listen,
     last_save: Instant,
     last_smtc: f64,
+    sync: account::SyncUi,
 }
 
 thread_local! {
@@ -2127,6 +2130,7 @@ fn start_server() {
                     a.load_playlists();
                     a.load_likes();
                     a.restore_session();
+                    a.run_sync();
                     if let View::List(_) | View::Grid(_) = a.view() {
                         a.enter();
                     }
@@ -2277,6 +2281,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         listen: Listen { track: None, started_at: 0, heard: 0.0, last: None },
         last_save: Instant::now(),
         last_smtc: 0.0,
+        sync: account::SyncUi::new(&dir),
     }));
     APP.with(|a| *a.borrow_mut() = Some(app.clone()));
     {
@@ -2335,6 +2340,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         })
     });
+
+    let sync_timer = Timer::default();
+    sync_timer.start(TimerMode::Repeated, Duration::from_secs(5), || soon(|a| a.sync_tick()));
 
     // Engine events, second-launch requests and media keys, drained on the UI thread.
     let weak = ui.as_weak();
@@ -2405,6 +2413,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut a = app.borrow_mut();
         a.flush_listen();
         a.save_session();
+        a.sync_on_exit();
         a.discord.send(discord::Msg::Clear).ok();
     }
     // Let the last listen POST and the presence clear go out before the process (and its server) ends.
@@ -2826,7 +2835,7 @@ fn wire(ui: &AppWindow, tray: &Tray) {
     ui.on_pref(|k, v| soon(move |a| a.pref(&k, &v)));
     ui.on_settings_page_pick(|i| {
         soon(move |a| {
-            a.settings.settings_section = i.clamp(0, 9);
+            a.settings.settings_section = i.clamp(0, 10);
             a.save_settings();
             let ui = a.ui();
             ui.set_settings_page(a.settings.settings_section);
@@ -2842,6 +2851,11 @@ fn wire(ui: &AppWindow, tray: &Tray) {
     ui.on_update_install(on(|a| a.install_update()));
     ui.on_install_update(on(|a| a.install_update()));
     ui.on_feedback(on(|a| a.feedback()));
+    ui.on_sign_in(on(|a| a.sign_in()));
+    ui.on_cancel_sign_in(on(|a| a.cancel_sign_in()));
+    ui.on_sign_out(on(|a| a.ask_sign_out()));
+    ui.on_sync_now(on(|a| a.run_sync()));
+    ui.on_open_sync(on(|a| a.open_account()));
     ui.on_open_stats(on(|a| {
         let r = a.stats_range;
         a.open_stats(r);

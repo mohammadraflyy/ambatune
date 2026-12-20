@@ -82,6 +82,11 @@ impl State {
         s
     }
 
+    /// Signing out: another Google account starts from scratch; the device id stays.
+    pub fn forget_account(&mut self) {
+        *self = State { device: std::mem::take(&mut self.device), machine: std::mem::take(&mut self.machine), ..State::default() };
+    }
+
     pub fn save(&self, path: &Path) {
         let Ok(json) = serde_json::to_string_pretty(self) else { return };
         let tmp = path.with_extension("json.tmp");
@@ -498,9 +503,7 @@ mod tests {
     fn months_and_settings_helpers() {
         assert_eq!(month(1_766_000_000), "202512");
         assert_eq!(previous_month_start(1_767_225_600 + 5), 1_764_547_200, "Jan 2026 -> Dec 2025");
-        let mut s = Settings::default();
-        s.crossfade = 4.0;
-        s.close_to_tray = "0".into();
+        let s = Settings { crossfade: 4.0, close_to_tray: "0".into(), ..Settings::default() };
         let synced = synced_settings(&s);
         assert_eq!(synced.len(), SYNCED.len());
         assert!(!synced.contains_key("closeToTray") && !synced.contains_key("volume"));
