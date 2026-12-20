@@ -266,6 +266,13 @@ pub async fn channel_tracks(channel_id: &str) -> Result<Vec<Track>, String> {
     listing(&[&url, "--flat-playlist", "--playlist-end", "50", "-J"]).await
 }
 
+/// Albums and singles on a channel's Releases tab, newest first; empty for channels without one.
+pub async fn releases(channel_id: &str) -> Result<Vec<PlaylistResult>, String> {
+    let url = format!("https://www.youtube.com/channel/{channel_id}/releases");
+    let out = run(&[&url, "--flat-playlist", "--playlist-end", "30", "-J"]).await?;
+    parse_playlists(&out).map_err(|e| format!("bad yt-dlp output: {e}"))
+}
+
 /// Title and tracks of a YouTube playlist; private, deleted and live entries are skipped.
 pub async fn playlist(id: &str) -> Result<(Option<String>, Vec<Track>), String> {
     let url = format!("https://www.youtube.com/playlist?list={id}");

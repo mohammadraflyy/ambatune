@@ -85,6 +85,11 @@ const LOOSE: [&str; 9] = [
     "lyrics", "lyric", "lirik", "greatest hits", "top 10", "top 100", "full album", "best of",
     "nonstop",
 ];
+/// Words of uploads that are about the music rather than a song: trailers, interviews, tour diaries.
+const NOT_SONG: [&str; 11] = [
+    "trailer", "teaser", "interview", "behind the scenes", "documentary", "episode", "podcast",
+    "making of", "vlog", "sneak preview", "inside the studio",
+];
 /// Channel name words of record labels and distributors.
 const LABEL: [&str; 9] = [
     "records", "music", "entertainment", "studios", "studio", "label", "production",
@@ -165,6 +170,19 @@ pub fn channel_artist(channel: &str) -> String {
     ws.concat()
 }
 
+/// The song a title names with the channel's artist name taken out, squashed: "Faint (Official
+/// Video) - Linkin Park" by Linkin Park, "Faint" by Linkin Park - Topic and "Linkin Park - Faint"
+/// by LinkinParkVEVO all give "faint".
+fn bare_song(t: &Track) -> String {
+    squash(&crate::radio::normalize_title(&t.title)).replace(&channel_artist(&t.channel), "")
+}
+
+/// Whether two uploads carry the same song by the same artist, as far as titles tell.
+pub fn same_song(a: &Track, b: &Track) -> bool {
+    let song = bare_song(a);
+    !song.is_empty() && song == bare_song(b)
+}
+
 fn is_label(channel: &str) -> bool {
     words(channel).iter().any(|w| LABEL.contains(&w.as_str()))
 }
@@ -229,7 +247,10 @@ pub fn verify(t: &Track, query: &str, registry: &Registry, badge: bool) -> Verdi
     let official_lyrics = has_phrase(&title_words, "official lyric video")
         || has_phrase(&title_words, "official lyrics video");
     let trusted = channel >= 0.8;
-    let metadata = if marked(&ALTERED) {
+    let not_song = marked(&NOT_SONG);
+    let metadata = if not_song {
+        0.0
+    } else if marked(&ALTERED) {
         if trusted { 0.6 } else { 0.0 }
     } else if marked(&LOOSE) && !official_lyrics {
         if trusted { 0.8 } else { 0.4 }
@@ -248,6 +269,7 @@ pub fn verify(t: &Track, query: &str, registry: &Registry, badge: bool) -> Verdi
     };
 
     let content = match t.duration {
+        _ if not_song => 0.0,
         60..=900 => 1.0,
         30..=59 => 0.5,
         _ => 0.0,
@@ -349,6 +371,20 @@ mod tests {
         assert_eq!(verify(&up, "", &reg, false).status, Status::Rejected);
     }
 
+    // Real uploads on the Linkin Park channel's Videos tab.
+    #[test]
+    fn uploads_about_the_music_are_not_songs() {
+        let mut reg = Registry::new();
+        reg.insert(id_of("Linkin Park"), Kind::Official);
+        let check = |title: &str, secs| verify(&t(title, "Linkin Park", secs), "", &reg, true).status;
+        let diary = "Inside the Studio for \"Unshatter\" [LPTV FROM ZERO: Episode 43] - Linkin Park";
+        assert_eq!(check(diary, 363), Status::Rejected);
+        assert_eq!(check("LINKIN PARK: UNSHATTER [Official Trailer] - In Theaters Now", 108), Status::Rejected);
+        assert_eq!(check("Faint [Live in Sao Paulo] (Official Video) - Linkin Park", 254), Status::Accepted);
+        let asked = verify(&t(diary, "Linkin Park", 363), "linkin park inside the studio episode", &reg, true);
+        assert_eq!(asked.status, Status::Accepted);
+    }
+
     #[test]
     fn channels_are_learned_from_their_own_titles() {
         assert_eq!(learn(&t("Linkin Park - Numb", "Linkin Park", 186), true), Some(Kind::Official));
@@ -356,6 +392,15 @@ mod tests {
         assert_eq!(learn(&t("Linkin Park -  Numb (Lyrics)", "7clouds", 186), true), None);
         assert_eq!(learn(&t("Numb", "Linkin Park - Topic", 186), false), Some(Kind::Topic));
         assert_eq!(learn(&t("Linkin Park - Numb", "LinkinParkVEVO", 186), false), Some(Kind::Vevo));
+    }
+
+    #[test]
+    fn one_song_is_recognised_across_official_uploads() {
+        let mv = t("Faint (Official Music Video) [4K UPGRADE] – Linkin Park", "Linkin Park", 162);
+        assert!(same_song(&mv, &t("Faint", "Linkin Park - Topic", 162)));
+        assert!(same_song(&mv, &t("Linkin Park - Faint", "LinkinParkVEVO", 162)));
+        assert!(!same_song(&mv, &t("Numb", "Linkin Park - Topic", 186)));
+        assert!(!same_song(&mv, &t("Linkin Park - Faint (Lyrics)", "7clouds", 162)));
     }
 
     #[test]

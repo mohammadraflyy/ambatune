@@ -1,5 +1,6 @@
 mod daily;
 mod db;
+mod discover;
 mod imports;
 mod lyrics;
 mod meta;
@@ -191,10 +192,12 @@ pub async fn serve_until(
         .route("/search", get(search))
         .route("/channels/{channel_id}/tracks", get(channel_tracks))
         .route("/channels/{channel_id}/source", put(set_channel_source))
+        .route("/channels/{channel_id}/radio", get(channel_radio))
         .route("/tracks/{id}/stream", get(stream))
         .route("/tracks/{id}/prepare", post(prepare_track))
         .route("/tracks/{id}/format", get(track_format))
         .route("/tracks/{id}/radio", get(radio))
+        .route("/tracks/{id}/alternative", get(alternative))
         .route("/tracks/{id}/lyrics", get(track_lyrics))
         .route("/tracks/{id}/meta", get(track_meta))
         .route("/yt-playlists/{id}/tracks", get(yt_playlist_tracks))
@@ -376,6 +379,11 @@ async fn channel_tracks(
         .await
         .map_err(AppError::bad_gateway)?;
     prefetch(&s, tracks.iter().take(4));
+    // Warms the catalog so the page's play button starts artist radio without the album fetches.
+    let warm = s.clone();
+    tokio::spawn(async move {
+        artist_catalog(&warm, &channel_id).await;
+    });
     Ok(Json(tracks))
 }
 
@@ -1659,34 +1667,187 @@ async fn join_sections(
     (out, partial)
 }
 
-async fn radio(State(s): Shared, Path(id): Path<String>) -> ApiResult<Json<Vec<Track>>> {
+#[derive(Deserialize)]
+struct AlternativeParams {
+    title: String,
+    #[serde(default)]
+    channel: String,
+}
+
+/// Another verified upload of the same song, for when `id` no longer plays; null when none is found.
+async fn alternative(
+    State(s): Shared,
+    Path(id): Path<String>,
+    Query(p): Query<AlternativeParams>,
+) -> ApiResult<Json<Option<Track>>> {
     if !ytdlp::valid_video_id(&id) {
         return Err(AppError::bad_request("invalid video id"));
     }
-    let seed = id.clone();
-    let candidates = cached_list(
-        &s,
-        &format!("mix:{id}"),
-        async move { ytdlp::mix(&seed).await },
-    )
+    if p.title.trim().is_empty() || p.title.chars().count() > 300 || p.channel.chars().count() > 300 {
+        return Err(AppError::bad_request("title must be 1-300 characters, channel at most 300"));
+    }
+    let lost = Track { id, title: p.title, channel: p.channel, channel_id: String::new(), duration: 0 };
+    let artist = lost.channel.trim_end_matches(" - Topic").trim_end_matches("VEVO");
+    let q = format!("{} {artist}", radio::normalize_title(&lost.title));
+    let found = ytdlp::search(&q, 10).await.map_err(AppError::bad_gateway)?;
+    let registry = channel_registry(&s, &found);
+    Ok(Json(found.into_iter().find(|t| {
+        t.id != lost.id
+            && source::same_song(t, &lost)
+            && source_status(t, "", &registry) == source::Status::Accepted
+    })))
+}
+
+#[derive(Deserialize)]
+struct RadioParams {
+    /// Channel id of the artist whose playback the radio continues.
+    artist: Option<String>,
+}
+
+/// Track radio: the seed's mix, the seed artist's catalog and the user's favourites.
+async fn radio(
+    State(s): Shared,
+    Path(id): Path<String>,
+    Query(p): Query<RadioParams>,
+) -> ApiResult<Json<Vec<Track>>> {
+    if !ytdlp::valid_video_id(&id) {
+        return Err(AppError::bad_request("invalid video id"));
+    }
+    if p.artist.as_deref().is_some_and(|a| !ytdlp::valid_channel_id(a)) {
+        return Err(AppError::bad_request("invalid channel id"));
+    }
+    let mix = mix_of(&s, &id)
+        .await
+        .ok_or_else(|| AppError(StatusCode::BAD_GATEWAY, "could not load radio".to_string()))?;
+    let registry = channel_registry(&s, &mix);
+    // Only an artist's own channel leads the radio: a re-upload channel's other uploads are
+    // not the artist's songs.
+    let artist = p.artist.or_else(|| {
+        mix.iter()
+            .find(|t| t.id == id)
+            .filter(|t| registry.get(&t.channel_id).is_some_and(|k| *k != source::Kind::Rejected))
+            .map(|t| t.channel_id.clone())
+    });
+    Ok(Json(mixed_radio(&s, &id, mix, artist.as_deref()).await?))
+}
+
+/// Artist playback: the artist's albums in turn, with related artists and favourites mixed in.
+async fn channel_radio(
+    State(s): Shared,
+    Path(channel_id): Path<String>,
+) -> ApiResult<Json<Vec<Track>>> {
+    if !ytdlp::valid_channel_id(&channel_id) {
+        return Err(AppError::bad_request("invalid channel id"));
+    }
+    let catalog = artist_catalog(&s, &channel_id).await;
+    if catalog.is_empty() {
+        return Err(AppError(StatusCode::BAD_GATEWAY, "could not load this artist".to_string()));
+    }
+    // A mix seeded by one song is mostly that artist again; three songs from different albums
+    // (the catalog takes albums in turn) bring in more related artists. Intros make poor seeds.
+    let seeds: Vec<String> = catalog
+        .iter()
+        .filter(|t| t.duration >= discover::MIN_SEED_SECS)
+        .take(discover::ARTIST_SEEDS)
+        .map(|t| t.id.clone())
+        .collect();
+    let fetches: Vec<_> = seeds
+        .into_iter()
+        .map(|id| {
+            let s = s.clone();
+            tokio::spawn(async move { mix_of(&s, &id).await.unwrap_or_default() })
+        })
+        .collect();
+    let mut mixes = Vec::new();
+    for f in fetches {
+        mixes.push(f.await.unwrap_or_default());
+    }
+    let mix = discover::take_turns(mixes);
+    Ok(Json(mixed_radio(&s, "", mix, Some(&channel_id)).await?))
+}
+
+async fn mix_of(s: &Arc<AppState>, id: &str) -> Option<Vec<Track>> {
+    let seed = id.to_string();
+    cached_list(s, &format!("mix:{id}"), async move { ytdlp::mix(&seed).await }).await
+}
+
+/// The artist's songs from up to `CATALOG_ALBUMS` studio releases, one album after another in
+/// turn; the channel's latest uploads when it has no Releases tab. Empty when nothing loads.
+async fn artist_catalog(s: &Arc<AppState>, channel_id: &str) -> Vec<Track> {
+    let id = channel_id.to_string();
+    cached_list(s, &format!("catalog:{channel_id}"), async move {
+        let releases = ytdlp::releases(&id).await.unwrap_or_else(|e| {
+            eprintln!("releases of {id} failed: {e}");
+            Vec::new()
+        });
+        let albums = discover::studio_releases(releases, discover::CATALOG_ALBUMS);
+        if albums.is_empty() {
+            return ytdlp::channel_tracks(&id).await;
+        }
+        let fetches: Vec<_> = albums
+            .into_iter()
+            .map(|r| tokio::spawn(async move { (ytdlp::playlist(&r.id).await, r.id) }))
+            .collect();
+        let mut lists = Vec::new();
+        for f in fetches {
+            match f.await {
+                Ok((Ok((_, tracks)), _)) => lists.push(tracks),
+                Ok((Err(e), album)) => eprintln!("album {album} failed: {e}"),
+                Err(e) => eprintln!("album fetch panicked: {e}"),
+            }
+        }
+        Ok(discover::take_turns(lists))
+    })
     .await
-    .ok_or_else(|| AppError(StatusCode::BAD_GATEWAY, "could not load radio".to_string()))?;
+    .unwrap_or_default()
+}
+
+/// Mixes the primary artist (the `artist` channel's catalog, or the seed's artist in the mix),
+/// related artists from the mix and the user's most played songs by `discover::QUEUE`. Each
+/// pool is ranked by `radio::rank` first, so rejected sources, hidden items and recent plays
+/// never enter; `exclude` is the song already playing.
+async fn mixed_radio(
+    s: &Arc<AppState>,
+    exclude: &str,
+    mix: Vec<Track>,
+    artist: Option<&str>,
+) -> ApiResult<Vec<Track>> {
+    let catalog = match artist {
+        Some(a) => artist_catalog(s, a).await,
+        None => Vec::new(),
+    };
+    let seed_artist = mix.iter().find(|t| t.id == exclude).map(source::artist_key);
+    let is_primary = |t: &Track| match artist {
+        Some(a) => t.channel_id == a,
+        None => seed_artist.as_ref() == Some(&source::artist_key(t)),
+    };
+    let (from_artist, related): (Vec<Track>, Vec<Track>) = mix.into_iter().partition(is_primary);
+    // The mix's picks from the artist lead: YouTube chose them for this seed.
+    let primary: Vec<Track> = from_artist.into_iter().chain(catalog).collect();
     let now = ytdlp::now_secs() as i64;
-    let (top, recent, before, hidden) = {
+    let read = || -> rusqlite::Result<_> {
         let db = s.db.lock().unwrap();
-        (
+        Ok((
             db::top_channels(&db, now - 30 * 24 * 3600, 5)?,
-            db::played_ids_since(&db, now - 3 * 3600)?,
+            db::played_ids_since(&db, now - discover::RECENT_SECS)?,
             db::played_ids_since(&db, 0)?,
             db::hidden(&db)?,
-        )
+            db::top_plays(&db, now - 90 * 24 * 3600, 40)?,
+        ))
     };
-    let registry = channel_registry(&s, &candidates);
-    let ranked = radio::rank(&id, candidates, &top, &recent, &before, &hidden, |t| {
-        source_status(t, "", &registry)
-    });
-    prefetch(&s, ranked.iter().take(4));
-    Ok(Json(ranked))
+    let (top, recent, before, hidden, favourites) = read()?;
+    let personal: Vec<Track> = favourites.into_iter().filter(|t| !is_primary(t)).collect();
+    let all: Vec<Track> = primary.iter().chain(&related).chain(&personal).cloned().collect();
+    let registry = channel_registry(s, &all);
+    let rank = |pool: Vec<Track>| {
+        radio::rank(exclude, pool, &top, &recent, &before, &hidden, |t| {
+            source_status(t, "", &registry)
+        })
+    };
+    let pools = [rank(primary), rank(related), rank(personal)];
+    let out = discover::interleave(pools, &discover::QUEUE, discover::MAX_RADIO);
+    prefetch(s, out.iter().take(4));
+    Ok(out)
 }
 
 #[derive(Deserialize)]
@@ -2048,21 +2209,7 @@ mod tests {
 
     #[tokio::test]
     async fn stored_lists_are_served_then_refreshed() {
-        let state = Arc::new(AppState {
-            db: Mutex::new(db::open(":memory:").unwrap()),
-            http: reqwest::Client::new(),
-            streams: Mutex::new(HashMap::new()),
-            resolving: Mutex::new(HashMap::new()),
-            prepares: Semaphore::new(3),
-            lists: Mutex::new(HashMap::new()),
-            fetching: Mutex::new(HashMap::new()),
-            ytdlp_version: OnceCell::new(),
-            data_dir: PathBuf::new(),
-            download_tasks: Mutex::new(HashMap::new()),
-            download_slots: Semaphore::new(2),
-            daily: Mutex::new(None),
-            imports: Mutex::new(HashMap::new()),
-        });
+        let state = memory_state();
         let track = |id: &str| Track {
             id: id.into(),
             title: "t".into(),
@@ -2094,6 +2241,65 @@ mod tests {
             state.lists.lock().unwrap().get("pl:x").map(|(_, t)| t),
             Some(&new)
         );
+    }
+
+    fn memory_state() -> Arc<AppState> {
+        Arc::new(AppState {
+            db: Mutex::new(db::open(":memory:").unwrap()),
+            http: reqwest::Client::new(),
+            streams: Mutex::new(HashMap::new()),
+            resolving: Mutex::new(HashMap::new()),
+            // No permits: the test never starts yt-dlp to prefetch audio.
+            prepares: Semaphore::new(0),
+            lists: Mutex::new(HashMap::new()),
+            fetching: Mutex::new(HashMap::new()),
+            ytdlp_version: OnceCell::new(),
+            data_dir: PathBuf::new(),
+            download_tasks: Mutex::new(HashMap::new()),
+            download_slots: Semaphore::new(2),
+            daily: Mutex::new(None),
+            imports: Mutex::new(HashMap::new()),
+        })
+    }
+
+    #[tokio::test]
+    async fn track_radio_leads_with_the_artist_then_mixes_related_and_favourites() {
+        let state = memory_state();
+        let lp = "UCZU9T1ceaOgwfLRq7OKFU4Q";
+        let song = |id: &str, title: &str, channel: &str, channel_id: &str| Track {
+            id: id.into(),
+            title: title.into(),
+            channel: channel.into(),
+            channel_id: channel_id.into(),
+            duration: 200,
+        };
+        let lp_song = |id: &str, name: &str| song(id, &format!("{name} - Linkin Park"), "Linkin Park", lp);
+        let mut mix = vec![lp_song("seed0000000", "Numb"), lp_song("lp000000001", "Faint")];
+        mix.extend((0..6).map(|i| song(&format!("muse0000{i:03}"), &format!("Muse - Song {i}"), "Muse", "UCmuse")));
+        let catalog: Vec<Track> = (0..10).map(|i| lp_song(&format!("lp0000001{i:02}"), &format!("Album Song {i}"))).collect();
+        {
+            let mut lists = state.lists.lock().unwrap();
+            lists.insert("mix:seed0000000".into(), (Instant::now(), mix));
+            lists.insert(format!("catalog:{lp}"), (Instant::now(), catalog));
+            let db = state.db.lock().unwrap();
+            db::set_channel_source(&db, lp, "linkinpark", source::Kind::Official, 0).unwrap();
+            // A favourite played long ago, and a song played a minute ago that must not return.
+            let fave = song("hindia00001", "Hindia - Evaluasi", "Hindia", "UChindia");
+            let now = ytdlp::now_secs() as i64;
+            db::record_play(&db, &fave, now - 24 * 3600).unwrap();
+            db::record_play(&db, &fave, now - 23 * 3600).unwrap();
+            db::record_play(&db, &lp_song("lp000000105", "Album Song 5"), now - 60).unwrap();
+        }
+        let params = Query(RadioParams { artist: None });
+        let Ok(Json(out)) = radio(State(state.clone()), Path("seed0000000".into()), params).await else {
+            panic!("radio failed");
+        };
+        let ids: Vec<&str> = out.iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(&ids[..2], ["lp000000001", "lp000000100"], "the mix's pick from the artist leads");
+        assert!(!ids.contains(&"seed0000000") && !ids.contains(&"lp000000105"));
+        assert!(ids.contains(&"hindia00001"));
+        assert_eq!(out.iter().filter(|t| t.channel_id == "UCmuse").count(), 6);
+        assert_eq!(out.len(), 1 + 9 + 6 + 1);
     }
 
     #[test]
