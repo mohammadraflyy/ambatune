@@ -546,6 +546,13 @@ impl App {
         let Some(api) = self.api.clone() else { return };
         std::thread::spawn(move || {
             let res = api.get::<Home>("/home");
+            // The server keeps fetching the sections it left out; they are in its cache soon.
+            if res.as_ref().is_ok_and(|h| h.partial) {
+                std::thread::spawn(|| {
+                    std::thread::sleep(Duration::from_secs(1));
+                    with_app(|app| app.load_home());
+                });
+            }
             with_app(move |app| {
                 match res {
                     Ok(h) => {

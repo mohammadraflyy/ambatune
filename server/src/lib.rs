@@ -47,6 +47,8 @@ struct AppState {
     prepares: Semaphore,
     /// yt-dlp-backed home sections by key ("mix:<id>", "pl:<key>"), with fetch time.
     lists: Mutex<HashMap<String, (Instant, Vec<Track>)>>,
+    /// Section fetches under way, so a /home asked again while one runs waits for it.
+    fetching: InFlight<Result<Vec<Track>, String>>,
     ytdlp_version: OnceCell<String>,
     data_dir: PathBuf,
     /// Waiting or running downloads by video id, so a delete can cancel them.
@@ -171,6 +173,7 @@ pub async fn serve_until(
         resolving: Mutex::new(HashMap::new()),
         prepares: Semaphore::new(3),
         lists: Mutex::new(HashMap::new()),
+        fetching: Mutex::new(HashMap::new()),
         ytdlp_version: OnceCell::new(),
         data_dir,
         download_tasks: Mutex::new(HashMap::new()),
@@ -1436,13 +1439,16 @@ async fn add_events(
 }
 
 async fn health(State(s): Shared) -> Json<Health> {
-    // Failures are not cached, so a yt-dlp installed after startup shows up on the next call.
-    let ytdlp = s
-        .ytdlp_version
-        .get_or_try_init(ytdlp::version)
-        .await
-        .ok()
-        .cloned();
+    // `yt-dlp --version` takes ~2 s (the exe unpacks itself on every run), and the app waits for
+    // /health before it loads anything, so the version is looked up in the background and is null
+    // until then. Failures are not cached, so a yt-dlp installed after startup shows up later.
+    let ytdlp = s.ytdlp_version.get().cloned();
+    if ytdlp.is_none() {
+        let s = s.clone();
+        tokio::spawn(async move {
+            s.ytdlp_version.get_or_try_init(ytdlp::version).await.ok();
+        });
+    }
     let downloads_dir_bytes = std::fs::read_dir(s.data_dir.join("downloads")).map_or(0, |dir| {
         dir.filter_map(|e| e.ok()?.metadata().ok())
             .map(|m| m.len())
@@ -1490,23 +1496,61 @@ const CURATED: [(&str, &str, &str, &str); 5] = [
     ),
 ];
 
+/// How long /home waits for sections still being fetched.
+const HOME_WAIT: Duration = Duration::from_secs(3);
+
 /// Longest track kept in curated lists, so they hold songs rather than multi-hour mixes.
 const MAX_SONG_SECS: u32 = 15 * 60;
 
 /// Returns the list cached under `key` if under an hour old, else fetches and caches it.
+/// Lists are also kept in the `meta` table, so after a restart the last copy is served at once
+/// and refreshed in the background instead of every section waiting on a cold yt-dlp run.
 /// A failed fetch is logged and yields None so one section never breaks /home.
 async fn cached_list(
-    s: &AppState,
+    s: &Arc<AppState>,
     key: &str,
-    fetch: impl Future<Output = Result<Vec<Track>, String>>,
+    fetch: impl Future<Output = Result<Vec<Track>, String>> + Send + 'static,
 ) -> Option<Vec<Track>> {
     if let Some((at, tracks)) = s.lists.lock().unwrap().get(key)
         && at.elapsed() < Duration::from_secs(3600)
     {
         return Some(tracks.clone());
     }
-    match fetch.await {
+    let stored = db::cached_meta(&s.db.lock().unwrap(), &format!("list:{key}"))
+        .ok()
+        .flatten()
+        .and_then(|(json, at)| Some((serde_json::from_str::<Vec<Track>>(&json).ok()?, at)));
+    if let Some((tracks, at)) = stored {
+        // Held in memory as fresh so the hour passes before another refresh is started.
+        s.lists
+            .lock()
+            .unwrap()
+            .insert(key.to_string(), (Instant::now(), tracks.clone()));
+        if ytdlp::now_secs() as i64 - at >= 3600 {
+            let s = s.clone();
+            let key = key.to_string();
+            tokio::spawn(
+                async move { store_list(&s, &key, dedup(&s.fetching, &key, fetch).await) },
+            );
+        }
+        return Some(tracks);
+    }
+    store_list(s, key, dedup(&s.fetching, key, fetch).await)
+}
+
+fn store_list(s: &AppState, key: &str, fetched: Result<Vec<Track>, String>) -> Option<Vec<Track>> {
+    match fetched {
         Ok(tracks) => {
+            let json = serde_json::to_string(&tracks).expect("tracks serialize to JSON");
+            let saved = db::cache_meta(
+                &s.db.lock().unwrap(),
+                &format!("list:{key}"),
+                &json,
+                ytdlp::now_secs() as i64,
+            );
+            if let Err(e) = saved {
+                eprintln!("caching home section {key} failed: {e}");
+            }
             s.lists
                 .lock()
                 .unwrap()
@@ -1520,25 +1564,37 @@ async fn cached_list(
     }
 }
 
-async fn join_sections(handles: Vec<tokio::task::JoinHandle<Option<Mix>>>) -> Vec<Mix> {
+/// The sections done by `deadline`, and whether any were still loading. Those keep running and
+/// land in the cache for the next /home.
+async fn join_sections(
+    handles: Vec<tokio::task::JoinHandle<Option<Mix>>>,
+    deadline: tokio::time::Instant,
+) -> (Vec<Mix>, bool) {
     let mut out = Vec::new();
+    let mut partial = false;
     for h in handles {
-        match h.await {
-            Ok(Some(mix)) => out.push(mix),
-            Ok(None) => {}
-            Err(e) => eprintln!("home section task failed: {e}"),
+        match tokio::time::timeout_at(deadline, h).await {
+            Ok(Ok(Some(mix))) => out.push(mix),
+            Ok(Ok(None)) => {}
+            Ok(Err(e)) => eprintln!("home section task failed: {e}"),
+            Err(_) => partial = true,
         }
     }
-    out
+    (out, partial)
 }
 
 async fn radio(State(s): Shared, Path(id): Path<String>) -> ApiResult<Json<Vec<Track>>> {
     if !ytdlp::valid_video_id(&id) {
         return Err(AppError::bad_request("invalid video id"));
     }
-    let candidates = cached_list(&s, &format!("mix:{id}"), ytdlp::mix(&id))
-        .await
-        .ok_or_else(|| AppError(StatusCode::BAD_GATEWAY, "could not load radio".to_string()))?;
+    let seed = id.clone();
+    let candidates = cached_list(
+        &s,
+        &format!("mix:{id}"),
+        async move { ytdlp::mix(&seed).await },
+    )
+    .await
+    .ok_or_else(|| AppError(StatusCode::BAD_GATEWAY, "could not load radio".to_string()))?;
     let now = ytdlp::now_secs() as i64;
     let (top, recent, before, hidden) = {
         let db = s.db.lock().unwrap();
@@ -1694,7 +1750,10 @@ async fn daily_mixes(s: &Arc<AppState>, hidden: &db::Hidden) -> ApiResult<Vec<Mi
                     let id = seed.id.clone();
                     let task = tokio::spawn({
                         let id = id.clone();
-                        async move { cached_list(&s, &format!("mix:{id}"), ytdlp::mix(&id)).await }
+                        async move {
+                            let key = format!("mix:{id}");
+                            cached_list(&s, &key, async move { ytdlp::mix(&id).await }).await
+                        }
                     });
                     (id, task)
                 })
@@ -1744,7 +1803,9 @@ async fn home(State(s): Shared) -> ApiResult<Json<Home>> {
             let hidden = hidden.clone();
             tokio::spawn(async move {
                 let id = format!("mix:{}", seed.id);
-                let tracks: Vec<_> = cached_list(&s, &id, ytdlp::mix(&seed.id))
+                let seed_id = seed.id.clone();
+                let fetch = async move { ytdlp::mix(&seed_id).await };
+                let tracks: Vec<_> = cached_list(&s, &id, fetch)
                     .await?
                     .into_iter()
                     .filter(|t| t.id != seed.id && !hidden.hides(t))
@@ -1765,7 +1826,7 @@ async fn home(State(s): Shared) -> ApiResult<Json<Home>> {
             let hidden = hidden.clone();
             tokio::spawn(async move {
                 let id = format!("pl:{key}");
-                let fetch = async {
+                let fetch = async move {
                     // Over-fetch since the duration filter drops many results.
                     let tracks = ytdlp::search(query, 40).await?;
                     Ok(tracks
@@ -1787,11 +1848,17 @@ async fn home(State(s): Shared) -> ApiResult<Json<Home>> {
         .collect();
 
     let daily = daily_mixes(&s, &hidden).await?;
+    // A cold start fetches every section from YouTube (several seconds); Home shows what is
+    // ready and the app asks again for the rest.
+    let deadline = tokio::time::Instant::now() + HOME_WAIT;
+    let (mixes, mixes_partial) = join_sections(mixes, deadline).await;
+    let (playlists, playlists_partial) = join_sections(playlists, deadline).await;
     let home = Home {
         recent,
-        mixes: join_sections(mixes).await,
-        playlists: join_sections(playlists).await,
+        mixes,
+        playlists,
         daily,
+        partial: mixes_partial || playlists_partial,
     };
     let firsts = home.recent.iter().take(2).chain(
         home.daily
@@ -1848,6 +1915,56 @@ mod tests {
         assert_eq!(runs.load(Ordering::SeqCst), 1);
         assert!(map.lock().unwrap().is_empty());
         assert_eq!(dedup(&map, "x", work()).await, 8);
+    }
+
+    #[tokio::test]
+    async fn stored_lists_are_served_then_refreshed() {
+        let state = Arc::new(AppState {
+            db: Mutex::new(db::open(":memory:").unwrap()),
+            http: reqwest::Client::new(),
+            streams: Mutex::new(HashMap::new()),
+            resolving: Mutex::new(HashMap::new()),
+            prepares: Semaphore::new(3),
+            lists: Mutex::new(HashMap::new()),
+            fetching: Mutex::new(HashMap::new()),
+            ytdlp_version: OnceCell::new(),
+            data_dir: PathBuf::new(),
+            download_tasks: Mutex::new(HashMap::new()),
+            download_slots: Semaphore::new(2),
+            daily: Mutex::new(None),
+            imports: Mutex::new(HashMap::new()),
+        });
+        let track = |id: &str| Track {
+            id: id.into(),
+            title: "t".into(),
+            channel: "c".into(),
+            channel_id: "UCSJ4gkVC6NrvII8umztf0Ow".into(),
+            duration: 100,
+        };
+        let old = vec![track("n61ULEU7CO0")];
+        let new = vec![track("dQw4w9WgXcQ")];
+        let failing = async { Err::<Vec<Track>, _>("offline".to_string()) };
+
+        let got = cached_list(&state, "pl:x", std::future::ready(Ok(old.clone()))).await;
+        assert_eq!(got.as_ref(), Some(&old));
+        // A restart empties memory; the stored copy is served without fetching.
+        state.lists.lock().unwrap().clear();
+        assert_eq!(
+            cached_list(&state, "pl:x", failing).await.as_ref(),
+            Some(&old)
+        );
+
+        // Older than an hour: still served at once, replaced in the background.
+        let json = serde_json::to_string(&old).unwrap();
+        db::cache_meta(&state.db.lock().unwrap(), "list:pl:x", &json, 0).unwrap();
+        state.lists.lock().unwrap().clear();
+        let got = cached_list(&state, "pl:x", std::future::ready(Ok(new.clone()))).await;
+        assert_eq!(got.as_ref(), Some(&old));
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(
+            state.lists.lock().unwrap().get("pl:x").map(|(_, t)| t),
+            Some(&new)
+        );
     }
 
     #[test]

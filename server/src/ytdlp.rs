@@ -171,6 +171,8 @@ pub fn spawn_self_update() {
         return;
     }
     tokio::spawn(async move {
+        // Each yt-dlp run unpacks itself first; held back so startup's Home fetches get the CPU.
+        tokio::time::sleep(std::time::Duration::from_secs(30)).await;
         let child = command(&path)
             .arg("-U")
             .stdin(Stdio::null())

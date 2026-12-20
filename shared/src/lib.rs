@@ -192,6 +192,9 @@ pub struct Home {
     pub playlists: Vec<Mix>,
     /// Up to three mixes from the user's top artists, rebuilt once per day.
     pub daily: Vec<Mix>,
+    /// Some sections were still loading; asking again shortly brings them.
+    #[serde(default)]
+    pub partial: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

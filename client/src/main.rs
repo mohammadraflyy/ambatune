@@ -175,7 +175,7 @@ fn report(app: &AppHandle, message: String) {
 fn ambatune_on_port(port: u16) -> Option<bool> {
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     let mut stream = TcpStream::connect_timeout(&addr, Duration::from_millis(300)).ok()?;
-    // The first /health call runs `yt-dlp --version`, which can take a few seconds.
+    // /health answers at once (the server looks up the yt-dlp version in the background).
     stream.set_read_timeout(Some(Duration::from_secs(10))).ok();
     let mut reply = String::new();
     // The server answers an HTTP/1.0 request with an HTTP/1.0 status line, so match the code only.
