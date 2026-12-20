@@ -43,6 +43,9 @@ use settings::{Session, Settings};
 
 slint::include_modules!();
 
+/// Autoplay asks for more songs once this many or fewer are left in the queue, the current one included.
+const RADIO_AHEAD: usize = 2;
+
 fn data_dir() -> PathBuf {
     // An inherited AMBATUNE_DATA_DIR wins so measurements and test runs never touch the real library.
     if let Some(dir) = std::env::var_os("AMBATUNE_DATA_DIR") {
@@ -1080,7 +1083,9 @@ impl App {
                 eprintln!("open {}: {e}", t.id);
                 self.failures += 1;
                 self.playing = false;
-                if self.failures >= 3 {
+                if self.failures == 1 && self.try_alternative(t.clone(), paused) {
+                    // Retried with another upload; its outcome lands here again.
+                } else if self.failures >= 3 {
                     let msg = self.text.play_failed_stop(&t.title);
                     self.toast(msg, true, Toast::None);
                 } else {
@@ -1101,7 +1106,7 @@ impl App {
             self.prefetch_radio();
             return;
         };
-        if self.q.order.len() - self.q.pos <= 2 {
+        if self.q.order.len() - self.q.pos <= RADIO_AHEAD {
             self.prefetch_radio();
         }
         let (Some(t), Some(rate)) = (self.q.track_at(pos).cloned(), self.engine.as_ref().map(|e| e.rate)) else { return };
@@ -1241,8 +1246,10 @@ impl App {
         self.radio_busy = true;
         self.render_panel();
         let session = self.q.session;
+        let artist = self.q.artist.clone();
         std::thread::spawn(move || {
-            let res = api.get::<Vec<Track>>(&format!("/tracks/{}/radio", enc(&seed.id)));
+            let artist = artist.map(|a| format!("?artist={}", enc(&a))).unwrap_or_default();
+            let res = api.get::<Vec<Track>>(&format!("/tracks/{}/radio{artist}", enc(&seed.id)));
             with_app(move |app| {
                 app.radio_busy = false;
                 if session != app.q.session {
@@ -1268,6 +1275,68 @@ impl App {
                     }
                 }
                 app.render_panel();
+            });
+        });
+    }
+
+    /// Asks for another verified upload of `t` and plays it in its place; false when that can't start.
+    fn try_alternative(&mut self, t: Track, paused: bool) -> bool {
+        let Some(api) = self.api.clone() else { return false };
+        let (session, pos) = (self.q.session, self.q.pos);
+        self.loading = true;
+        std::thread::spawn(move || {
+            let q = format!("title={}&channel={}", enc(&t.title), enc(&t.channel));
+            let res = api.get::<Option<Track>>(&format!("/tracks/{}/alternative?{q}", enc(&t.id)));
+            with_app(move |app| {
+                if session != app.q.session || pos != app.q.pos {
+                    return;
+                }
+                app.loading = false;
+                match (res, app.q.order.get(pos).copied()) {
+                    (Ok(Some(alt)), Some(idx)) => {
+                        app.q.queue[idx] = alt;
+                        app.start_current(0.0, paused);
+                    }
+                    _ => {
+                        let msg = app.text.play_failed_skip(&t.title);
+                        app.toast(msg, true, Toast::None);
+                        app.next(false);
+                    }
+                }
+            });
+        });
+        true
+    }
+
+    /// Artist playback: the artist's albums in turn with related artists mixed in; autoplay
+    /// keeps the artist in the lead.
+    fn play_artist(&mut self, channel_id: String, name: String, key: String) {
+        let Some(api) = self.api.clone() else { return };
+        self.radio_busy = true;
+        self.render_panel();
+        let session = self.q.session;
+        std::thread::spawn(move || {
+            let res = api.get::<Vec<Track>>(&format!("/channels/{}/radio", enc(&channel_id)));
+            with_app(move |app| {
+                app.radio_busy = false;
+                // Something else started playing while the artist loaded.
+                if session != app.q.session {
+                    app.render_panel();
+                    return;
+                }
+                match res {
+                    Ok(tracks) => {
+                        let tracks: Vec<Track> = tracks.into_iter().filter(|t| !app.is_hidden(t)).collect();
+                        let label = app.text.radio_label(&name);
+                        app.play_list(tracks, 0, label, key);
+                        app.q.artist = Some(channel_id);
+                    }
+                    Err(e) => {
+                        let msg = app.text.radio_error(&name, &app.err_text(&e));
+                        app.toast(msg, true, Toast::None);
+                        app.render_panel();
+                    }
+                }
             });
         });
     }
@@ -2705,7 +2774,9 @@ fn wire(ui: &AppWindow, tray: &Tray) {
             a.play_radio(t);
         } else {
             let key = a.view_key(&v);
+            let artist = if let Load::Channel(id) = &v.load { Some(id.clone()) } else { None };
             a.play_list(v.tracks.unwrap_or_default(), i as usize, v.title, key);
+            a.q.artist = artist;
         }
     });
     ui.on_toggle_row(move |i| {
@@ -2749,6 +2820,8 @@ fn wire(ui: &AppWindow, tray: &Tray) {
             if let Some(t) = tracks.first() {
                 a.play_radio(t.clone());
             }
+        } else if let Load::Channel(id) = &v.load {
+            a.play_artist(id.clone(), v.title.clone(), key);
         } else {
             a.play_list(tracks, 0, v.title, key);
         }

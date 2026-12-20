@@ -26,6 +26,8 @@ pub struct Queue {
     pub manual: HashSet<usize>,
     pub played: HashSet<String>,
     pub radio_seeds: HashSet<String>,
+    /// Channel id of the artist being played, so autoplay keeps that artist in the lead.
+    pub artist: Option<String>,
     pub shuffle: bool,
     pub repeat: Repeat,
     /// Bumped by every new queue, so late radio replies for an old one are dropped.
@@ -57,6 +59,7 @@ impl Queue {
         self.labels = vec![label.to_string(); tracks.len()];
         self.context = label.to_string();
         self.radio_seeds.clear();
+        self.artist = None;
         let all: Vec<usize> = (0..tracks.len()).collect();
         if self.shuffle {
             let rest = shuffled(all.into_iter().filter(|&i| i != first).collect());
