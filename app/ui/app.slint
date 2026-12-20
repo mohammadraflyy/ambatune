@@ -457,9 +457,8 @@ export component AppWindow inherits Window {
             y: 0;
             width: root.width;
             height: root.height;
+            visible: !root.mini-mode;
             titlebar := TitleBar {
-                visible: !root.mini-mode;
-                height: root.mini-mode ? 0 : Theme.bar;
                 can-back: root.can-back;
                 can-forward: root.can-forward;
                 on-home: root.view == 0;
@@ -487,12 +486,9 @@ export component AppWindow inherits Window {
                 }
             }
             HorizontalLayout {
-                visible: !root.mini-mode;
-                // Hidden layouts still take space; the mini player collapses the body to nothing.
-                max-height: root.mini-mode ? 0px : 100000px;
                 padding-left: 8px;
                 padding-right: 8px;
-                padding-bottom: root.mini-mode ? 0 : 8px;
+                padding-bottom: 8px;
                 spacing: 0;
                 if !root.side-right: Sidebar {
                     width: root.width < 900px ? Theme.rail : root.side-w * 1px;
@@ -706,12 +702,10 @@ export component AppWindow inherits Window {
                 }
             }
             HorizontalLayout {
-                padding-left: root.mini-mode ? 0 : 8px;
-                padding-right: root.mini-mode ? 0 : 8px;
-                padding-bottom: root.mini-mode ? 0 : 8px;
-                vertical-stretch: root.mini-mode ? 1 : 0;
+                padding-left: 8px;
+                padding-right: 8px;
+                padding-bottom: 8px;
                 PlayerBar {
-                    mini: root.mini-mode;
                     like-pop: root.like-pop;
                     fx-on: root.fx-on;
                     sleep-label: root.sleep-label;
@@ -748,6 +742,48 @@ export component AppWindow inherits Window {
                 }
             }
         }
+    }
+
+    // Mini player: the window shrinks to the bar, which covers it completely.
+    if root.mini-mode: PlayerBar {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        mini: true;
+        like-pop: root.like-pop;
+        fx-on: root.fx-on;
+        sleep-label: root.sleep-label;
+        fx => { root.fx(); }
+        sleep(x, y) => { root.sleep(x, y); }
+        toggle-mini => { root.mini(); }
+        drag => { root.drag(); }
+        now: root.now;
+        has-track: root.has-track;
+        is-playing: root.is-playing;
+        loading: root.loading;
+        position: root.position;
+        duration: root.duration;
+        shuffle: root.shuffle;
+        repeat: root.repeat;
+        volume: root.volume;
+        lyrics-on: root.view == 3;
+        queue-on: root.panel == 0;
+        recent-on: root.panel == 1;
+        window-width: root.window-width;
+        play-pause => { root.play-pause(); }
+        next => { root.next(); }
+        prev => { root.prev(); }
+        toggle-shuffle => { root.toggle-shuffle(); }
+        cycle-repeat => { root.cycle-repeat(); }
+        seek(v) => { root.seek(v); }
+        set-volume(v) => { root.set-volume(v); }
+        toggle-mute => { root.toggle-mute(); }
+        toggle-like => { root.toggle-like(); }
+        open-channel => { root.open-now-channel(); }
+        lyrics => { root.toggle-lyrics(); }
+        queue => { root.set-panel(root.panel == 0 ? -1 : 0); }
+        recent => { root.set-panel(root.panel == 1 ? -1 : 1); }
     }
 
     // Narrow windows show the side panel as an overlay above the main view, like v0.4 below 900px.
