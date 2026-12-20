@@ -144,6 +144,16 @@ pub struct Config {
 
 /// Serves the API on `listener` until the runtime shuts down; errors only while setting up.
 pub async fn serve(listener: tokio::net::TcpListener, config: Config) -> Result<(), String> {
+    serve_until(listener, config, std::future::pending()).await
+}
+
+/// Like `serve`, but stops taking connections once `shutdown` resolves and returns when the
+/// requests already running have finished.
+pub async fn serve_until(
+    listener: tokio::net::TcpListener,
+    config: Config,
+    shutdown: impl std::future::Future<Output = ()> + Send + 'static,
+) -> Result<(), String> {
     let data_dir = config.data_dir;
     for sub in ["downloads", "covers"] {
         std::fs::create_dir_all(data_dir.join(sub))
@@ -235,6 +245,7 @@ pub async fn serve(listener: tokio::net::TcpListener, config: Config) -> Result<
         .layer(cors())
         .with_state(state);
     axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown)
         .await
         .map_err(|e| format!("server error: {e}"))
 }

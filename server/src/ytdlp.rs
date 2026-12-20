@@ -162,9 +162,14 @@ pub async fn version() -> Result<String, String> {
 /// Updates a bundled standalone yt-dlp in the background; PATH installs (winget, pip)
 /// cannot self-update, so they are left alone.
 pub fn spawn_self_update() {
+    // Once per process: the app restarts the server when it switches accounts.
+    static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     let Some(path) = tools().0.clone() else {
         return;
     };
+    if STARTED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
     tokio::spawn(async move {
         let child = command(&path)
             .arg("-U")
