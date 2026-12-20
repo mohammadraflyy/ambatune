@@ -1,0 +1,89 @@
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { L } from "strings.slint";
+
+import { CardData, CardGrid, CardSkeletons, ErrorBox } from "home.slint";
+import { SearchChips } from "list.slint";
+
+// Channel and playlist search results: hero with the query and kind chips, then a card grid.
+export component SearchGrid inherits Rectangle {
+    in property <string> query;
+    in property <int> kind;
+    in property <bool> loading;
+    in property <string> error;
+    in property <string> empty;
+    in property <[CardData]> cards;
+    in property <bool> started: query != "";
+    callback pick-kind(int);
+    callback open(int);
+    callback retry();
+    property <color> head: Theme.accent-dark.mix(#000000, 0.4).mix(Theme.panel, Theme.tint-mix);
+    background: Theme.surface;
+    animate background { duration: Theme.medium; }
+    border-radius: Theme.radius;
+    clip: true;
+    Flickable {
+        VerticalLayout {
+            alignment: start;
+            if !root.started: VerticalLayout {
+                padding: Theme.view-pad;
+                padding-top: 56px;
+                spacing: 8px;
+                Text {
+                    text: L.search-label;
+                    font-size: 28px;
+                    font-weight: 700;
+                    color: Theme.text;
+                }
+                Text {
+                    text: L.search-start-text;
+                    color: Theme.muted;
+                    wrap: word-wrap;
+                }
+            }
+            if root.started: Rectangle {
+                background: @linear-gradient(180deg, root.head 0%, Theme.panel 100%);
+                VerticalLayout {
+                    padding-left: Theme.view-pad;
+                    padding-right: Theme.view-pad;
+                    padding-top: 40px;
+                    padding-bottom: 24px;
+                    Text {
+                        text: root.query;
+                        font-size: 32px;
+                        font-weight: 700;
+                        letter-spacing: -0.64px;
+                        color: Theme.text;
+                        overflow: elide;
+                    }
+                    Rectangle { height: 16px; }
+                    SearchChips {
+                        kind: root.kind;
+                        pick(k) => { root.pick-kind(k); }
+                    }
+                }
+            }
+            if root.started: VerticalLayout {
+                padding-left: Theme.view-pad;
+                padding-right: Theme.view-pad;
+                padding-bottom: 32px;
+                if root.loading: CardSkeletons { }
+                if root.error != "": ErrorBox {
+                    title: L.search-failed;
+                    message: root.error;
+                    try-again => { root.retry(); }
+                }
+                if root.empty != "": Text {
+                    text: root.empty;
+                    color: Theme.muted;
+                    wrap: word-wrap;
+                }
+                if !root.loading: CardGrid {
+                    cards: root.cards;
+                    round: root.kind == 1;
+                    open(i) => { root.open(i); }
+                }
+            }
+        }
+    }
+}

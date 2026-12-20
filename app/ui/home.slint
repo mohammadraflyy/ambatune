@@ -1,0 +1,414 @@
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { L } from "strings.slint";
+import { Icon, Pressable, Cover, CoverView, RoundPlay, Skel, TextBtn } from "widgets.slint";
+
+export struct CardData {
+    key: string,
+    title: string,
+    subtitle: string,
+    cover: Cover,
+    count: int,
+}
+
+export struct TileData {
+    id: string,
+    title: string,
+    art: image,
+}
+
+// .tile: compact recently-played button with a play circle on hover.
+component Tile inherits Pressable {
+    in property <TileData> tile;
+    in property <bool> current;
+    in property <bool> playing-now;
+    height: 56px;
+    border-radius: 4px;
+    clip: true;
+    label: L.play + " " + tile.title;
+    background: self.hovered && !self.pressed ? Theme.tile-hover : Theme.tile;
+    animate background { duration: Theme.medium; }
+    HorizontalLayout {
+        spacing: 12px;
+        Image {
+            width: 56px;
+            source: root.tile.art;
+            image-fit: ImageFit.cover;
+        }
+        Text {
+            text: root.tile.title;
+            vertical-alignment: center;
+            font-size: 14px;
+            font-weight: 700;
+            wrap: word-wrap;
+            max-lines: 2;
+            overflow: elide;
+            color: root.current ? Theme.accent : Theme.text;
+        }
+        Rectangle { width: 52px; }
+    }
+    RoundPlay {
+        x: parent.width - 44px;
+        y: (parent.height - 36px) / 2 + (self.show ? 0 : 6px);
+        animate y { duration: Theme.medium; }
+        width: 36px;
+        height: 36px;
+        show: root.hovered || root.playing-now;
+        playing: root.playing-now;
+        tab-stop: false;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component Card inherits Rectangle {
+    in property <CardData> card;
+    in property <bool> playing-now;
+    in property <bool> round;
+    callback open();
+    callback play();
+    border-radius: Theme.radius;
+    background: open-btn.pressed ? Theme.raise-2 : open-btn.hovered || play-btn.hovered || open-btn.focused ? Theme.raise : transparent;
+    animate background { duration: Theme.medium; }
+    open-btn := Pressable {
+        label: root.card.title;
+        border-radius: Theme.radius;
+        clicked => { root.open(); }
+    }
+    VerticalLayout {
+        padding: 12px;
+        spacing: 0px;
+        alignment: start;
+        art := CoverView {
+            height: self.width;
+            cover: root.card.cover;
+            radius: 6px;
+            drop-shadow-blur: 24px;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-color: Theme.shadow;
+        }
+        Rectangle { height: 10px; }
+        Text {
+            text: root.card.title;
+            font-size: 15px;
+            font-weight: 700;
+            color: Theme.text;
+            overflow: elide;
+        }
+        Rectangle { height: 4px; }
+        Text {
+            text: root.card.subtitle;
+            font-size: 13px;
+            color: Theme.muted;
+            wrap: word-wrap;
+            max-lines: 2;
+            overflow: elide;
+            height: 38px;
+            vertical-alignment: top;
+        }
+    }
+    play-btn := RoundPlay {
+        x: 12px + art.width - 56px;
+        y: 12px + art.height - 56px + (self.show ? 0 : 8px);
+        animate y { duration: Theme.medium; }
+        visible: !root.round;
+        enabled: root.card.count > 0;
+        show: open-btn.hovered || self.hovered || root.playing-now;
+        playing: root.playing-now;
+        label: L.play + " " + root.card.title;
+        clicked => { root.play(); }
+    }
+}
+
+// Auto-fill grid with minmax(card-min, 1fr) columns, like .cards.
+export component CardGrid inherits Rectangle {
+    in property <[CardData]> cards;
+    in property <string> context-key;
+    in property <bool> is-playing;
+    in property <bool> round;
+    in property <int> max-rows: 0;
+    callback open(int);
+    callback play(int);
+    property <length> gap: 8px;
+    property <length> inner: self.width + 24px;
+    property <int> cols: max(1, floor((inner + gap) / (Theme.card-min + gap)));
+    property <length> card-w: (inner - (cols - 1) * gap) / cols;
+    property <length> card-h: card-w + 82px;
+    property <int> shown: max-rows > 0 ? min(cards.length, cols * max-rows) : cards.length;
+    height: ceil(shown / cols) * (card-h + gap) - gap;
+    for card[i] in root.cards: Card {
+        visible: i < root.shown;
+        x: -12px + mod(i, root.cols) * (root.card-w + root.gap);
+        y: floor(i / root.cols) * (root.card-h + root.gap);
+        width: root.card-w;
+        height: root.card-h;
+        card: card;
+        round: root.round;
+        playing-now: root.is-playing && root.context-key == card.key;
+        open => { root.open(i); }
+        play => { root.play(i); }
+    }
+}
+
+export component CardSkeletons inherits Rectangle {
+    property <int> cols: max(1, floor((self.width + 32px) / (Theme.card-min + 8px)));
+    property <length> card-w: (self.width + 24px - (cols - 1) * 8px) / cols;
+    height: card-w + 50px;
+    for i in min(6, cols): VerticalLayout {
+        x: -12px + i * (root.card-w + 8px);
+        width: root.card-w;
+        padding: 12px;
+        spacing: 6px;
+        Skel {
+            height: self.width;
+            border-radius: 6px;
+        }
+        Skel { height: 12px; }
+        Skel {
+            height: 12px;
+            width: parent.width * 0.55;
+        }
+    }
+}
+
+component SectionHead inherits HorizontalLayout {
+    in property <string> text;
+    in property <bool> show-all;
+    callback all();
+    height: 44px;
+    Text {
+        text: root.text;
+        font-size: 22px;
+        font-weight: 700;
+        letter-spacing: -0.22px;
+        color: Theme.text;
+        vertical-alignment: center;
+    }
+    Rectangle { }
+    if root.show-all: all-btn := Pressable {
+        width: t.preferred-width + 8px;
+        label: L.show-all;
+        clicked => { root.all(); }
+        t := Text {
+            text: L.show-all;
+            font-size: 14px;
+            font-weight: 700;
+            color: all-btn.hovered ? Theme.text : Theme.muted;
+        }
+        if all-btn.hovered: Rectangle {
+            y: parent.height / 2 + 10px;
+            width: t.preferred-width;
+            height: 1px;
+            background: Theme.text;
+        }
+    }
+}
+
+export component ErrorBox inherits VerticalLayout {
+    in property <string> title;
+    in property <string> message;
+    in property <bool> retry: true;
+    callback try-again();
+    padding-top: 48px;
+    padding-bottom: 48px;
+    spacing: 8px;
+    alignment: start;
+    Text {
+        text: root.title;
+        font-size: 20px;
+        font-weight: 700;
+        color: Theme.text;
+    }
+    Text {
+        text: root.message;
+        color: Theme.muted;
+        wrap: word-wrap;
+    }
+    if root.retry: HorizontalLayout {
+        alignment: start;
+        padding-top: 8px;
+        TextBtn {
+            text: L.try-again;
+            clicked => { root.try-again(); }
+        }
+    }
+}
+
+// Recently played tiles; sits inside the greeting's gradient when it is the first section.
+component RecentBlock inherits VerticalLayout {
+    in property <[TileData]> tiles;
+    in property <string> playing-id;
+    in property <bool> is-playing;
+    in property <int> tile-cols;
+    callback play-tile(int);
+    callback show-all();
+    SectionHead {
+        text: L.recently-played;
+        show-all: true;
+        all => { root.show-all(); }
+    }
+    Rectangle { height: 8px; }
+    if root.tiles.length == 0: Text {
+        text: L.nothing-played;
+        color: Theme.muted;
+        wrap: word-wrap;
+    }
+    if root.tiles.length > 0: Rectangle {
+        property <length> tw: (self.width - (root.tile-cols - 1) * 8px) / root.tile-cols;
+        height: ceil(root.tiles.length / root.tile-cols) * 64px - 8px;
+        for t[i] in root.tiles: Tile {
+            x: mod(i, root.tile-cols) * (parent.tw + 8px);
+            y: floor(i / root.tile-cols) * 64px;
+            width: parent.tw;
+            tile: t;
+            current: root.playing-id == t.id;
+            playing-now: root.is-playing && root.playing-id == t.id;
+            clicked => { root.play-tile(i); }
+        }
+    }
+}
+
+export component HomeView inherits Rectangle {
+    in property <string> greeting;
+    in property <bool> loading;
+    in property <string> error;
+    in property <[TileData]> tiles;
+    in property <[CardData]> daily;
+    in property <[CardData]> mixes;
+    in property <[CardData]> playlists;
+    in property <string> playing-id;
+    in property <string> context-key;
+    in property <bool> is-playing;
+    in property <float> window-width;
+    // Visible sections in the user's order (Settings > Layout): 0 recent, 1 daily, 2 mixes, 3 playlists.
+    in property <[int]> order: [0, 1, 2, 3];
+    callback play-tile(int);
+    callback open-card(int, int);
+    callback play-card(int, int);
+    callback show-all();
+    callback retry();
+    // Home takes its header colour from the accent so the two always match.
+    property <color> head: Theme.accent-dark.mix(#000000, 0.4).mix(Theme.panel, Theme.tint-mix);
+    property <int> tile-cols: root.width < 700px ? 2 : 4;
+    property <bool> recent-first: root.order.length > 0 && root.order[0] == 0;
+    background: Theme.surface;
+    animate background { duration: Theme.medium; }
+    border-radius: Theme.radius;
+    clip: true;
+    Flickable {
+        VerticalLayout {
+            alignment: start;
+            Rectangle {
+                background: @linear-gradient(180deg, root.head 0%, Theme.surface 100%);
+                VerticalLayout {
+                    padding-left: Theme.view-pad;
+                    padding-right: Theme.view-pad;
+                    padding-top: 40px;
+                    padding-bottom: 24px;
+                    Text {
+                        text: root.greeting;
+                        font-size: 32px;
+                        font-weight: 700;
+                        letter-spacing: -0.64px;
+                        color: Theme.text;
+                    }
+                    Rectangle { height: 20px; }
+                    if !root.loading && root.error == "" && root.recent-first: RecentBlock {
+                        tiles: root.tiles;
+                        playing-id: root.playing-id;
+                        is-playing: root.is-playing;
+                        tile-cols: root.tile-cols;
+                        play-tile(i) => { root.play-tile(i); }
+                        show-all => { root.show-all(); }
+                    }
+                    if root.loading: Rectangle {
+                        property <length> tw: (self.width - (root.tile-cols - 1) * 8px) / root.tile-cols;
+                        height: 120px;
+                        for i in 8: Skel {
+                            x: mod(i, root.tile-cols) * (parent.tw + 8px);
+                            y: floor(i / root.tile-cols) * 64px;
+                            width: parent.tw;
+                            height: 56px;
+                            visible: i < 2 * root.tile-cols;
+                        }
+                    }
+                }
+            }
+            VerticalLayout {
+                padding-left: Theme.view-pad;
+                padding-right: Theme.view-pad;
+                padding-bottom: 32px;
+                if root.error != "": ErrorBox {
+                    title: L.home-error;
+                    message: root.error;
+                    try-again => { root.retry(); }
+                }
+                if root.loading: VerticalLayout {
+                    padding-top: 32px;
+                    SectionHead { text: L.made-for-you; }
+                    CardSkeletons { }
+                    Rectangle { height: 32px; }
+                    SectionHead { text: L.recommended-playlists; }
+                    CardSkeletons { }
+                }
+                for sid[i] in root.order: VerticalLayout {
+                    visible: !root.loading && root.error == "";
+                    if sid == 0 && i > 0: VerticalLayout {
+                        padding-top: 32px;
+                        RecentBlock {
+                            tiles: root.tiles;
+                            playing-id: root.playing-id;
+                            is-playing: root.is-playing;
+                            tile-cols: root.tile-cols;
+                            play-tile(i) => { root.play-tile(i); }
+                            show-all => { root.show-all(); }
+                        }
+                    }
+                    if sid == 1 && root.daily.length > 0: VerticalLayout {
+                        padding-top: 32px;
+                        SectionHead { text: L.daily-mixes; }
+                        Rectangle { height: 6px; }
+                        CardGrid {
+                            cards: root.daily;
+                            context-key: root.context-key;
+                            is-playing: root.is-playing;
+                            open(i) => { root.open-card(0, i); }
+                            play(i) => { root.play-card(0, i); }
+                        }
+                    }
+                    if sid == 2: VerticalLayout {
+                        padding-top: 32px;
+                        SectionHead { text: L.made-for-you; }
+                        Rectangle { height: 6px; }
+                        if root.mixes.length == 0: Text {
+                            text: L.mixes-empty;
+                            color: Theme.muted;
+                        }
+                        CardGrid {
+                            cards: root.mixes;
+                            context-key: root.context-key;
+                            is-playing: root.is-playing;
+                            open(i) => { root.open-card(1, i); }
+                            play(i) => { root.play-card(1, i); }
+                        }
+                    }
+                    if sid == 3: VerticalLayout {
+                        padding-top: 32px;
+                        SectionHead { text: L.recommended-playlists; }
+                        Rectangle { height: 6px; }
+                        if root.playlists.length == 0: Text {
+                            text: L.playlists-empty;
+                            color: Theme.muted;
+                        }
+                        CardGrid {
+                            cards: root.playlists;
+                            context-key: root.context-key;
+                            is-playing: root.is-playing;
+                            open(i) => { root.open-card(2, i); }
+                            play(i) => { root.play-card(2, i); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

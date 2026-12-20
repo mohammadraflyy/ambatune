@@ -1,0 +1,427 @@
+import { Theme } from "theme.slint";
+import { IconData, Icons } from "icons.slint";
+
+// One SVG icon from icons.slint. The Paths are oversized by the stroke width because Slint fits the
+// viewbox into (size - stroke); this keeps filled and stroked parts of one icon aligned.
+export component Icon {
+    in property <IconData> icon;
+    in property <length> size: 24px;
+    in property <brush> color: Theme.text;
+    property <length> sw: icon.stroke-width * size / 24;
+    width: size;
+    height: size;
+    accessible-role: none;
+    if icon.fill != "": Path {
+        x: -sw / 2;
+        y: -sw / 2;
+        width: root.size + sw;
+        height: root.size + sw;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.icon.fill;
+        fill: root.color;
+        stroke: transparent;
+        stroke-width: sw;
+    }
+    if icon.stroke != "": Path {
+        x: -sw / 2;
+        y: -sw / 2;
+        width: root.size + sw;
+        height: root.size + sw;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.icon.stroke;
+        fill: transparent;
+        stroke: root.color;
+        stroke-width: sw;
+        stroke-line-cap: root.icon.round ? LineCap.round : LineCap.butt;
+        stroke-line-join: root.icon.round ? LineJoin.round : LineJoin.miter;
+    }
+}
+
+// Base for every custom control: pointer + keyboard (Enter/Space), accessible name, and a focus ring that
+// shows only after Tab navigation, like :focus-visible.
+export component Pressable inherits Rectangle {
+    in property <bool> enabled: true;
+    in property <string> label;
+    in property <bool> tab-stop: true;
+    in property <length> ring-inset: 0px;
+    callback clicked();
+    callback double-clicked();
+    callback right-clicked(length, length);
+    out property <bool> hovered: ta.has-hover && enabled;
+    out property <bool> pressed: ta.pressed && enabled;
+    out property <bool> focused: fs.has-focus && kb;
+    // Vertical drag distance while pressed, for drag-to-reorder rows.
+    out property <length> drag-dy: ta.pressed ? ta.mouse-y - ta.pressed-y : 0;
+    callback drag-released(length);
+    property <bool> kb;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-enabled: enabled;
+    accessible-action-default => { root.clicked(); }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+        double-clicked => { root.double-clicked(); }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.up && e.button == PointerEventButton.right {
+                root.right-clicked(self.mouse-x, self.mouse-y);
+            }
+            if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
+                root.drag-released(self.mouse-y - self.pressed-y);
+            }
+        }
+    }
+    fs := FocusScope {
+        enabled: root.enabled && root.tab-stop;
+        focus-on-click: false;
+        focus-gained(e) => { root.kb = e == FocusReason.tab-navigation; }
+        key-pressed(e) => {
+            if e.text == " " || e.text == Key.Return {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    @children
+    if root.focused: Rectangle {
+        x: root.ring-inset - 3px;
+        y: root.ring-inset - 3px;
+        width: root.width - 2 * root.ring-inset + 6px;
+        height: root.height - 2 * root.ring-inset + 6px;
+        border-width: 2px;
+        border-color: Theme.accent;
+        border-radius: max(4px, root.border-radius + 3px);
+    }
+}
+
+// .icon-btn: 36px circle, muted until hover.
+export component IconBtn inherits Pressable {
+    in property <IconData> icon;
+    in property <length> icon-size: 20px;
+    in property <bool> on;
+    width: 36px;
+    height: 36px;
+    border-radius: self.width / 2;
+    background: self.pressed ? Theme.raise-2 : self.hovered ? Theme.raise : transparent;
+    animate background { duration: Theme.fast; }
+    Icon {
+        icon: root.icon;
+        size: root.icon-size;
+        color: root.on ? Theme.accent : root.hovered ? Theme.text : Theme.muted;
+    }
+}
+
+// .ctl: player-bar button; an "on" state gets the accent colour and a dot underneath.
+export component Ctl inherits Pressable {
+    in property <IconData> icon;
+    in property <bool> on;
+    in property <string> badge;
+    width: 36px;
+    height: 36px;
+    border-radius: 18px;
+    opacity: self.enabled ? 1 : 0.4;
+    transform-scale: self.pressed ? 0.94 : 1;
+    animate transform-scale { duration: Theme.fast; }
+    Icon {
+        icon: root.icon;
+        size: 18px;
+        color: root.on ? Theme.accent : root.hovered ? Theme.text : Theme.muted;
+    }
+    if root.on: Rectangle {
+        y: parent.height - 6px;
+        width: 4px;
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.accent;
+    }
+    if root.badge != "": Text {
+        x: parent.width - 14px;
+        y: 4px;
+        text: root.badge;
+        font-size: 9px;
+        font-weight: 700;
+        color: Theme.accent;
+    }
+}
+
+export struct Cover {
+    mosaic: bool,
+    a: image,
+    b: image,
+    c: image,
+    d: image,
+    initial: string,
+    liked: bool,
+    round: bool,
+}
+
+// .cover: one thumbnail, a 2x2 mosaic of the first four, an initial, a note icon, or the Liked Songs heart.
+export component CoverView inherits Rectangle {
+    in property <Cover> cover;
+    in property <length> radius: 4px;
+    border-radius: cover.round ? self.width / 2 : radius;
+    clip: true;
+    background: cover.liked ? @linear-gradient(135deg, Theme.accent-dark 0%, Theme.accent-dark.mix(#1a1a40, 0.25) 100%) : Theme.raise-2;
+    if cover.liked: Icon {
+        icon: Icons.heart-filled;
+        size: parent.width * 0.45;
+        color: #ffffff;
+    }
+    if !cover.liked && !cover.mosaic: Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.cover.a;
+        image-fit: ImageFit.cover;
+    }
+    if cover.mosaic: Image {
+        x: 0;
+        y: 0;
+        width: parent.width / 2;
+        height: parent.height / 2;
+        source: root.cover.a;
+        image-fit: ImageFit.cover;
+    }
+    if cover.mosaic: Image {
+        x: parent.width / 2;
+        y: 0;
+        width: parent.width / 2;
+        height: parent.height / 2;
+        source: root.cover.b;
+        image-fit: ImageFit.cover;
+    }
+    if cover.mosaic: Image {
+        x: 0;
+        y: parent.height / 2;
+        width: parent.width / 2;
+        height: parent.height / 2;
+        source: root.cover.c;
+        image-fit: ImageFit.cover;
+    }
+    if cover.mosaic: Image {
+        x: parent.width / 2;
+        y: parent.height / 2;
+        width: parent.width / 2;
+        height: parent.height / 2;
+        source: root.cover.d;
+        image-fit: ImageFit.cover;
+    }
+    if !cover.liked && !cover.mosaic && cover.a.width == 0 && cover.initial != "": Text {
+        text: root.cover.initial;
+        font-size: root.cover.round ? root.width * 0.27 : root.width * 0.3;
+        font-weight: 700;
+        color: Theme.muted;
+    }
+    if !cover.liked && !cover.mosaic && cover.a.width == 0 && cover.initial == "": Icon {
+        icon: Icons.note;
+        size: parent.width * 0.45;
+        color: Theme.muted;
+    }
+}
+
+// Play/pause glyph pair: pause shows while that song or list is the one playing; they crossfade.
+export component PlayGlyph {
+    in property <bool> playing;
+    in property <length> size: 24px;
+    in property <brush> color: Theme.text;
+    width: size;
+    height: size;
+    Icon {
+        icon: Icons.play;
+        size: root.size;
+        color: root.color;
+        opacity: root.playing ? 0 : 1;
+        animate opacity { duration: Theme.fast; }
+    }
+    Icon {
+        icon: Icons.pause;
+        size: root.size;
+        color: root.color;
+        opacity: root.playing ? 1 : 0;
+        animate opacity { duration: Theme.fast; }
+    }
+}
+
+// .round-play: accent circle that rises into place while its card or tile is hovered.
+export component RoundPlay inherits Pressable {
+    in property <bool> show;
+    in property <bool> playing;
+    width: 48px;
+    height: 48px;
+    border-radius: self.width / 2;
+    background: self.pressed ? Theme.accent-press : self.hovered ? Theme.accent-hover : Theme.accent;
+    animate background { duration: Theme.fast; }
+    transform-scale: self.pressed ? 0.96 : self.hovered ? 1.04 : 1;
+    animate transform-scale { duration: Theme.fast; }
+    drop-shadow-blur: 16px;
+    drop-shadow-offset-y: 8px;
+    drop-shadow-color: Theme.shadow;
+    opacity: show || self.focused ? 1 : 0;
+    animate opacity { duration: Theme.medium; }
+    PlayGlyph {
+        playing: root.playing;
+        size: root.width * 0.5;
+        color: Theme.on-accent;
+    }
+}
+
+// .sk: flat placeholder block while data loads.
+export component Skel inherits Rectangle {
+    background: Theme.raise;
+    border-radius: 4px;
+}
+
+// .tab / .chip: pill toggles; the selected one is inverted.
+export component Pill inherits Pressable {
+    in property <string> text;
+    in property <bool> selected;
+    in property <bool> chip;
+    height: chip ? 32px : 36px;
+    border-radius: self.height / 2;
+    accessible-role: tab;
+    accessible-label: text;
+    background: selected ? Theme.strong : chip ? (self.hovered ? Theme.tile-hover : Theme.tile) : (self.hovered ? Theme.raise-2 : Theme.raise);
+    animate background { duration: Theme.fast; }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        Text {
+            text: root.text;
+            vertical-alignment: center;
+            font-size: 14px;
+            font-weight: root.chip ? 600 : 700;
+            color: root.selected ? Theme.on-strong : Theme.text;
+        }
+    }
+}
+
+// .slider: 4px track, filled part in strong (accent while hovered), thumb only on hover or focus.
+export component ThinSlider inherits Rectangle {
+    in property <float> maximum: 1;
+    in property <float> value;
+    in property <bool> enabled: true;
+    in property <string> label;
+    in property <float> step: maximum / 20;
+    out property <bool> dragging: ta.pressed;
+    out property <float> drag-value: clamp(ta.mouse-x / max(1px, self.width), 0, 1) * maximum;
+    callback changed(float);
+    callback released(float);
+    property <float> shown: ta.pressed ? drag-value : value;
+    property <float> frac: maximum > 0 ? clamp(shown / maximum, 0, 1) : 0;
+    property <bool> live: (ta.has-hover || fs.has-focus || ta.pressed) && enabled;
+    height: 16px;
+    accessible-role: slider;
+    accessible-label: label;
+    accessible-value: round(value);
+    accessible-value-maximum: maximum;
+    accessible-value-minimum: 0;
+    accessible-enabled: enabled;
+    Rectangle {
+        y: (parent.height - 4px) / 2;
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.track;
+        Rectangle {
+            x: 0;
+            width: parent.width * root.frac;
+            border-radius: 2px;
+            background: root.live ? Theme.accent : Theme.strong;
+            animate background { duration: Theme.fast; }
+        }
+    }
+    Rectangle {
+        x: parent.width * root.frac - 6px;
+        y: (parent.height - 12px) / 2;
+        width: 12px;
+        height: 12px;
+        border-radius: 6px;
+        background: Theme.strong;
+        opacity: root.live ? 1 : 0;
+        animate opacity { duration: Theme.fast; }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.not-allowed;
+        moved => {
+            if self.pressed {
+                root.changed(root.drag-value);
+            }
+        }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.changed(root.drag-value);
+            } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
+                root.released(root.drag-value);
+            }
+        }
+    }
+    fs := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(e) => {
+            if e.text == Key.LeftArrow || e.text == Key.DownArrow {
+                root.released(max(0, root.value - root.step));
+                return accept;
+            }
+            if e.text == Key.RightArrow || e.text == Key.UpArrow {
+                root.released(min(root.maximum, root.value + root.step));
+                return accept;
+            }
+            reject
+        }
+    }
+    if fs.has-focus: Rectangle {
+        x: -4px;
+        y: -2px;
+        width: parent.width + 8px;
+        height: parent.height + 4px;
+        border-width: 2px;
+        border-color: Theme.accent;
+        border-radius: 4px;
+    }
+}
+
+// .btn-primary / .btn-ghost
+export component TextBtn inherits Pressable {
+    in property <string> text;
+    in property <bool> primary;
+    in property <bool> danger;
+    height: 44px;
+    border-radius: 22px;
+    accessible-label: text;
+    background: danger ? (self.hovered ? #f47c88 : Theme.danger) : primary ? (self.hovered ? Theme.accent-hover : Theme.accent) : transparent;
+    border-width: primary || danger ? 0 : 1px;
+    border-color: self.hovered ? Theme.strong : Theme.border;
+    animate background { duration: Theme.fast; }
+    transform-scale: self.pressed ? 0.97 : 1;
+    animate transform-scale { duration: Theme.fast; }
+    HorizontalLayout {
+        padding-left: 24px;
+        padding-right: 24px;
+        Text {
+            text: root.text;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+            font-weight: 700;
+            color: root.danger ? #000000 : root.primary ? Theme.on-accent : Theme.text;
+        }
+    }
+}
+
+// Spinning arc for loading states.
+export component Spinner {
+    in property <length> size: 18px;
+    in property <brush> color: Theme.text;
+    property <float> turns: Theme.reduce-motion ? 0 : mod(animation-tick() / 800ms, 1);
+    width: size;
+    height: size;
+    Icon {
+        icon: Icons.loading;
+        size: root.size;
+        color: root.color;
+        transform-rotation: root.turns * 360deg;
+    }
+}

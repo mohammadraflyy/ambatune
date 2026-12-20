@@ -1,0 +1,179 @@
+import { Theme } from "theme.slint";
+import { L } from "strings.slint";
+import { Pressable, Skel } from "widgets.slint";
+import { ErrorBox } from "home.slint";
+
+export struct LyricLine {
+    text: string,
+    // Seconds until the next line; set only for instrumental breaks (empty text).
+    gap: float,
+}
+
+// Synced lyrics: the viewport is fixed and only the track's y moves. Rust owns that offset and eases it
+// (main.rs, lyrics.rs) because Slint's own `animate` did not render between frames without input.
+export component LyricsView inherits Rectangle {
+    in property <[LyricLine]> lines;
+    in property <int> active: -1;
+    in property <length> offset;
+    in property <float> break-elapsed;
+    in property <bool> is-playing;
+    in property <color> tint;
+    in property <float> window-width;
+    in property <int> state; // 0 no track, 1 loading, 2 synced, 3 plain, 4 none, 5 error
+    in property <string> plain;
+    in property <string> error;
+    callback seek(int);
+    callback wheel(length);
+    callback retry();
+    // Reports where the active line's centre sits so Rust can glide the track there.
+    callback target(length, length, length);
+    property <length> font: clamp(28px, root.window-width * 0.032 * 1px, 40px);
+    property <length> track-h: track.preferred-height;
+    background: root.tint.mix(Theme.panel, Theme.lyrics-mix);
+    border-radius: Theme.radius;
+    clip: true;
+    changed height => { root.target(-1px, self.height, root.track-h); }
+    changed track-h => { root.target(-1px, self.height, root.track-h); }
+    TouchArea {
+        scroll-event(e) => {
+            if root.state == 2 {
+                root.wheel(e.delta-y);
+                return accept;
+            }
+            reject
+        }
+    }
+    Rectangle {
+        visible: root.state == 2;
+        x: Theme.view-pad;
+        y: root.offset;
+        width: min(900px, root.width - 2 * Theme.view-pad);
+        height: root.track-h;
+        track := VerticalLayout {
+            for line[i] in root.lines: line-btn := Pressable {
+                property <bool> is-active: i == root.active;
+                property <bool> past: i < root.active;
+                label: line.text != "" ? line.text : L.instrumental;
+                height: line.text != "" ? txt.preferred-height + 20px : root.font * 1.25 + 32px;
+                border-radius: 4px;
+                // StyledText accepts pointer moves, so hovering it would steal the hover from the line's
+                // TouchArea and flip the underline every frame; this top-most TouchArea owns the hover.
+                property <bool> hot: hover-ta.has-hover;
+                opacity: self.is-active || self.hot || self.focused ? 1 : self.past ? Theme.lyric-past : Theme.lyric-next;
+                animate opacity { duration: Theme.reduce-motion ? 0ms : 350ms; easing: ease; }
+                changed is-active => {
+                    if self.is-active {
+                        root.target(self.y + self.height / 2, root.height, root.track-h);
+                    }
+                }
+                changed y => {
+                    if self.is-active {
+                        root.target(self.y + self.height / 2, root.height, root.track-h);
+                    }
+                }
+                clicked => { root.seek(i); }
+                Rectangle {
+                    x: 0;
+                    width: parent.width;
+                    transform-scale: line-btn.is-active && !Theme.reduce-motion ? 1.03 : 1;
+                    transform-origin: { x: 0, y: self.height / 2 };
+                    animate transform-scale { duration: Theme.reduce-motion ? 0ms : 350ms; easing: ease; }
+                    txt := Text {
+                        y: 10px;
+                        width: parent.width;
+                        visible: line.text != "" && !line-btn.hot;
+                        text: line.text;
+                        font-size: root.font;
+                        font-weight: 700;
+                        letter-spacing: -0.01 * root.font;
+                        // CSS line-height 1.25 is absolute; Slint scales the font's own ~1.21 em line.
+                        line-height-factor: 1.03;
+                        wrap: word-wrap;
+                        color: Theme.text;
+                    }
+                    // Hovered lines swap to StyledText, which underlines each wrapped line under its own text.
+                    if line-btn.hot && line.text != "": StyledText {
+                        x: 0;
+                        y: 10px;
+                        width: parent.width;
+                        text: @markdown("**<u>\{line.text}</u>**");
+                        default-font-size: root.font;
+                        default-color: Theme.text;
+                    }
+                    // Instrumental break: each dot lights a third of the way through, then breathes.
+                    if line.text == "": HorizontalLayout {
+                        y: 16px;
+                        height: root.font * 1.25;
+                        spacing: root.font * 0.3;
+                        alignment: start;
+                        for k in 3: VerticalLayout {
+                            alignment: center;
+                            property <bool> live: line-btn.is-active && root.is-playing && !Theme.reduce-motion;
+                            property <float> t: root.break-elapsed - k * line.gap / 3;
+                            property <float> phase: mod(max(0, root.break-elapsed - k * 0.2) / 1.2, 2);
+                            property <float> wave: phase < 1 ? phase : 2 - phase;
+                            Rectangle {
+                                width: root.font * 0.36;
+                                height: root.font * 0.36;
+                                border-radius: self.width / 2;
+                                background: Theme.text;
+                                opacity: !parent.live ? (line-btn.is-active ? 1 : 0.6) : parent.t < 0 ? 0.3 : min(1, 0.3 + 0.7 * parent.t / 0.4);
+                                transform-scale: parent.live ? 0.75 + 0.35 * parent.wave : 1;
+                            }
+                        }
+                    }
+                    hover-ta := TouchArea {
+                        mouse-cursor: MouseCursor.pointer;
+                        clicked => { root.seek(i); }
+                    }
+                }
+            }
+        }
+    }
+    if root.state != 2: VerticalLayout {
+        padding: Theme.view-pad;
+        alignment: start;
+        spacing: 16px;
+        if root.state == 0: VerticalLayout {
+            padding-top: 48px;
+            spacing: 8px;
+            Text {
+                text: L.lyrics;
+                font-size: 28px;
+                font-weight: 700;
+                color: Theme.text;
+            }
+            Text {
+                text: L.lyrics-no-track;
+                color: Theme.muted;
+            }
+        }
+        if root.state == 1: VerticalLayout {
+            spacing: 28px;
+            for i in 7: Skel {
+                height: 28px;
+                width: min(520px, parent.width);
+            }
+        }
+        if root.state == 3 || root.state == 4: Text {
+            text: root.state == 3 ? L.lyrics-unsynced : L.lyrics-none;
+            color: Theme.muted;
+        }
+        if root.state == 3: Flickable {
+            Text {
+                width: min(900px, parent.width);
+                text: root.plain;
+                font-size: clamp(20px, root.window-width * 0.02 * 1px, 26px);
+                font-weight: 700;
+                line-height-factor: 1.5;
+                wrap: word-wrap;
+                color: Theme.text;
+            }
+        }
+        if root.state == 5: ErrorBox {
+            title: L.lyrics-error;
+            message: root.error;
+            try-again => { root.retry(); }
+        }
+    }
+}

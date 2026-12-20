@@ -1,0 +1,490 @@
+import { Theme } from "theme.slint";
+import { Icons, IconData } from "icons.slint";
+import { L } from "strings.slint";
+import { Icon, Pressable, IconBtn, Cover, CoverView, PlayGlyph, Skel } from "widgets.slint";
+
+export struct PlRow {
+    id: int,
+    key: string,
+    name: string,
+    meta: string,
+    cover: Cover,
+    count: int,
+    active: bool,
+}
+
+// .nav-item: muted bold label that turns to text colour on hover or when current.
+component NavItem inherits Pressable {
+    in property <IconData> icon;
+    in property <string> text;
+    in property <bool> current;
+    in property <string> note;
+    height: Theme.nav-h;
+    border-radius: 6px;
+    label: text;
+    property <color> fg: !self.enabled ? Theme.muted : (self.hovered || current) && !self.pressed ? Theme.text : Theme.muted;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 16px;
+        alignment: start;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                icon: root.icon;
+                size: 24px;
+                color: root.fg;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Text {
+                text: root.text;
+                font-size: 15px;
+                font-weight: 700;
+                color: root.fg;
+            }
+            if root.note != "": Text {
+                text: root.note;
+                font-size: 12px;
+                color: Theme.muted;
+            }
+        }
+    }
+}
+
+component PlItem inherits Rectangle {
+    in property <PlRow> pl;
+    in property <bool> playing-now;
+    in property <bool> has-menu;
+    callback open();
+    callback play();
+    callback menu(length, length);
+    height: 64px;
+    border-radius: 6px;
+    property <bool> hot: open-btn.hovered || play-btn.hovered || more.hovered;
+    background: pl.active || hot ? Theme.raise : transparent;
+    animate background { duration: Theme.fast; }
+    open-btn := Pressable {
+        label: root.pl.name;
+        border-radius: 6px;
+        background: self.pressed ? Theme.raise-2 : transparent;
+        clicked => { root.open(); }
+        right-clicked(x, y) => {
+            if root.has-menu {
+                root.menu(self.absolute-position.x + x, self.absolute-position.y + y);
+            }
+        }
+        HorizontalLayout {
+            padding: 8px;
+            spacing: 12px;
+            alignment: start;
+            CoverView {
+                width: 48px;
+                height: 48px;
+                cover: root.pl.cover;
+            }
+            VerticalLayout {
+                alignment: center;
+                Text {
+                    text: root.pl.name;
+                    font-size: 15px;
+                    font-weight: 500;
+                    color: root.pl.active ? Theme.accent : Theme.text;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.pl.meta;
+                    font-size: 13px;
+                    color: Theme.muted;
+                    overflow: elide;
+                }
+            }
+        }
+    }
+    // .pl-play: dark veil with a play button over the cover.
+    play-btn := Pressable {
+        x: 8px;
+        y: 8px;
+        width: 48px;
+        height: 48px;
+        border-radius: 4px;
+        enabled: root.pl.count > 0;
+        label: L.play + " " + root.pl.name;
+        tab-stop: false;
+        opacity: (open-btn.hovered || self.hovered || root.playing-now) && self.enabled ? 1 : 0;
+        animate opacity { duration: Theme.fast; }
+        background: #0000008c;
+        clicked => { root.play(); }
+        PlayGlyph {
+            playing: root.playing-now;
+            size: 20px;
+            color: #ffffff;
+        }
+    }
+    // .pl-more: playlist options, shown on hover.
+    more := IconBtn {
+        x: parent.width - 40px;
+        y: 14px;
+        visible: root.has-menu;
+        opacity: root.hot ? 1 : 0;
+        icon: Icons.more;
+        tab-stop: false;
+        label: L.playlist-options.replace-all("{name}", root.pl.name);
+        clicked => { root.menu(self.absolute-position.x + self.width, self.absolute-position.y + self.height); }
+    }
+}
+
+// Icon rail cell: every item is the same 48x48 square on one centre line.
+component RailBtn inherits Pressable {
+    in property <IconData> icon;
+    in property <bool> current;
+    width: 48px;
+    height: 48px;
+    border-radius: 6px;
+    background: self.pressed ? Theme.raise-2 : self.hovered ? Theme.raise : transparent;
+    opacity: self.enabled ? 1 : 0.5;
+    Icon {
+        icon: root.icon;
+        size: 24px;
+        color: (root.hovered || root.current) && root.enabled ? Theme.text : Theme.muted;
+    }
+}
+
+component RailCover inherits Pressable {
+    in property <PlRow> pl;
+    in property <bool> playing-now;
+    callback play();
+    width: 48px;
+    height: 48px;
+    border-radius: 4px;
+    label: pl.name;
+    CoverView {
+        width: 48px;
+        height: 48px;
+        cover: root.pl.cover;
+    }
+    if root.pl.active: Rectangle {
+        border-radius: 4px;
+        border-width: 2px;
+        border-color: Theme.accent;
+    }
+    if (root.hovered || root.playing-now) && root.pl.count > 0: Pressable {
+        tab-stop: false;
+        border-radius: 4px;
+        background: #0000008c;
+        label: L.play + " " + root.pl.name;
+        clicked => { root.play(); }
+        PlayGlyph {
+            playing: root.playing-now;
+            size: 20px;
+            color: #ffffff;
+        }
+    }
+}
+
+export component Sidebar inherits Rectangle {
+    in property <bool> rail;
+    in property <[PlRow]> playlists;
+    in property <bool> playlists-loading;
+    in property <string> playlists-error;
+    in property <PlRow> liked;
+    in property <bool> recent-current;
+    in property <bool> downloads-current;
+    in property <bool> settings-current;
+    in property <string> context-key;
+    in property <bool> is-playing;
+    in-out property <bool> creating;
+    callback toggle-rail();
+    callback create(string);
+    callback open-recent();
+    callback open-downloads();
+    callback open-settings();
+    callback open-liked();
+    callback open-playlist(int);
+    callback play-playlist(int);
+    callback playlist-menu(int, length, length);
+    callback new-menu(length, length);
+    callback open-stats();
+    callback resize-by(length);
+    in property <bool> stats-current;
+    in property <bool> side-right;
+    callback retry();
+    background: Theme.surface;
+    animate background { duration: Theme.medium; }
+    border-radius: Theme.radius;
+
+    if root.rail: VerticalLayout {
+        padding-top: 12px;
+        padding-bottom: 12px;
+        spacing: 8px;
+        alignment: start;
+        for item in [
+            { kind: 0 }, { kind: 1 }, { kind: 2 }, { kind: 3 }, { kind: 4 },
+        ]: HorizontalLayout {
+            alignment: center;
+            RailBtn {
+                icon: item.kind == 0 ? Icons.library : item.kind == 1 ? Icons.plus : item.kind == 2 ? Icons.clock : item.kind == 3 ? Icons.chart : Icons.download;
+                label: item.kind == 0 ? L.expand-library : item.kind == 1 ? L.create-playlist : item.kind == 2 ? L.recently-played : item.kind == 3 ? L.stats : L.downloads;
+                current: (item.kind == 2 && root.recent-current) || (item.kind == 3 && root.stats-current) || (item.kind == 4 && root.downloads-current);
+                clicked => {
+                    if item.kind == 0 {
+                        root.toggle-rail();
+                    } else if item.kind == 1 {
+                        root.toggle-rail();
+                        root.creating = true;
+                    } else if item.kind == 2 {
+                        root.open-recent();
+                    } else if item.kind == 3 {
+                        root.open-stats();
+                    } else if item.kind == 4 {
+                        root.open-downloads();
+                    }
+                }
+            }
+        }
+        Flickable {
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: start;
+                spacing: 8px;
+                HorizontalLayout {
+                    alignment: center;
+                    RailCover {
+                        pl: root.liked;
+                        playing-now: root.is-playing && root.context-key == root.liked.key;
+                        clicked => { root.open-liked(); }
+                        play => { root.play-playlist(-1); }
+                    }
+                }
+                for row in root.playlists: HorizontalLayout {
+                    alignment: center;
+                    RailCover {
+                        pl: row;
+                        playing-now: root.is-playing && root.context-key == row.key;
+                        clicked => { root.open-playlist(row.id); }
+                        play => { root.play-playlist(row.id); }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            alignment: center;
+            RailBtn {
+                icon: Icons.settings;
+                label: L.settings;
+                current: root.settings-current;
+                clicked => { root.open-settings(); }
+            }
+        }
+    }
+
+    if !root.rail: VerticalLayout {
+        padding: 8px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        // .library-head
+        HorizontalLayout {
+            padding: 8px;
+            padding-left: 12px;
+            HorizontalLayout {
+                toggle := Pressable {
+                    height: 40px;
+                    border-radius: 6px;
+                    label: L.collapse-library;
+                    clicked => { root.toggle-rail(); }
+                    HorizontalLayout {
+                        padding-left: 4px;
+                        padding-right: 4px;
+                        spacing: 16px;
+                        VerticalLayout {
+                            alignment: center;
+                            Icon {
+                                icon: Icons.library;
+                                color: toggle.hovered ? Theme.text : Theme.muted;
+                            }
+                        }
+                        Text {
+                            text: L.library;
+                            vertical-alignment: center;
+                            font-size: 15px;
+                            font-weight: 700;
+                            color: toggle.hovered ? Theme.text : Theme.muted;
+                        }
+                    }
+                }
+                Rectangle { }
+            }
+            IconBtn {
+                icon: Icons.plus;
+                label: L.create-playlist;
+                clicked => { root.new-menu(self.absolute-position.x + self.width, self.absolute-position.y + self.height); }
+            }
+        }
+        if root.creating: VerticalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            padding-top: 4px;
+            padding-bottom: 8px;
+            Rectangle {
+                height: 40px;
+                border-radius: 4px;
+                background: Theme.raise;
+                border-width: 1px;
+                border-color: name.has-focus ? Theme.strong : Theme.border;
+                if name.text == "": Text {
+                    x: 12px;
+                    text: L.playlist-name;
+                    color: Theme.muted;
+                    vertical-alignment: center;
+                    height: parent.height;
+                }
+                name := TextInput {
+                    x: 12px;
+                    width: parent.width - 24px;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                    single-line: true;
+                    accessible-label: L.playlist-name;
+                    init => { self.focus(); }
+                    accepted => {
+                        if self.text != "" {
+                            root.create(self.text);
+                        }
+                        root.creating = false;
+                    }
+                    key-pressed(e) => {
+                        if e.text == Key.Escape {
+                            root.creating = false;
+                            return accept;
+                        }
+                        reject
+                    }
+                }
+            }
+            Text {
+                text: L.create-hint;
+                font-size: 12px;
+                color: Theme.muted;
+                height: 22px;
+                vertical-alignment: bottom;
+            }
+        }
+        NavItem {
+            icon: Icons.clock;
+            text: L.recently-played;
+            current: root.recent-current;
+            clicked => { root.open-recent(); }
+        }
+        NavItem {
+            icon: Icons.chart;
+            text: L.stats;
+            current: root.stats-current;
+            clicked => { root.open-stats(); }
+        }
+        NavItem {
+            icon: Icons.download;
+            text: L.downloads;
+            current: root.downloads-current;
+            clicked => { root.open-downloads(); }
+        }
+        Flickable {
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: start;
+                padding-top: 4px;
+                padding-bottom: 4px;
+                PlItem {
+                    pl: root.liked;
+                            playing-now: root.is-playing && root.context-key == root.liked.key;
+                    open => { root.open-liked(); }
+                    play => { root.play-playlist(-1); }
+                }
+                for row in root.playlists: PlItem {
+                    pl: row;
+                    has-menu: true;
+                    menu(x, y) => { root.playlist-menu(row.id, x, y); }
+                            playing-now: root.is-playing && root.context-key == row.key;
+                    open => { root.open-playlist(row.id); }
+                    play => { root.play-playlist(row.id); }
+                }
+                if root.playlists-loading: VerticalLayout {
+                    for i in 3: HorizontalLayout {
+                        padding: 8px;
+                        spacing: 12px;
+                        Skel {
+                            width: 48px;
+                            height: 48px;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Skel { height: 12px; }
+                        }
+                    }
+                }
+                if !root.playlists-loading && root.playlists-error != "": VerticalLayout {
+                    padding: 12px;
+                    spacing: 4px;
+                    Text {
+                        text: L.playlists-error;
+                        font-weight: 700;
+                        color: Theme.text;
+                    }
+                    Text {
+                        text: root.playlists-error;
+                        color: Theme.muted;
+                        wrap: word-wrap;
+                    }
+                    Pressable {
+                        height: 36px;
+                        border-radius: 18px;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        label: L.try-again;
+                        clicked => { root.retry(); }
+                        Text {
+                            text: L.try-again;
+                            font-weight: 700;
+                            color: Theme.text;
+                        }
+                    }
+                }
+                if !root.playlists-loading && root.playlists-error == "" && root.playlists.length == 0: VerticalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    padding-top: 16px;
+                    spacing: 4px;
+                    Text {
+                        text: L.first-playlist-title;
+                        font-size: 14px;
+                        font-weight: 700;
+                        color: Theme.text;
+                    }
+                    Text {
+                        text: L.first-playlist-text;
+                        color: Theme.muted;
+                        font-size: 14px;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+        NavItem {
+            icon: Icons.settings;
+            text: L.settings;
+            current: root.settings-current;
+            clicked => { root.open-settings(); }
+        }
+    }
+    // .sidebar-resizer: drag the edge to change the width (not in the icon rail).
+    if !root.rail: TouchArea {
+        x: root.side-right ? -6px : parent.width - 2px;
+        width: 8px;
+        mouse-cursor: MouseCursor.col-resize;
+        moved => {
+            if self.pressed {
+                root.resize-by((root.side-right ? -1 : 1) * (self.mouse-x - self.pressed-x));
+            }
+        }
+    }
+}

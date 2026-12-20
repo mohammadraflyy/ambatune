@@ -1,0 +1,385 @@
+import { Theme } from "theme.slint";
+import { L } from "strings.slint";
+import { Pressable, Pill, TextBtn, Cover, CoverView } from "widgets.slint";
+import { Field } from "controls.slint";
+
+// dialog: centred card over the backdrop; Esc closes.
+export component DialogFrame inherits Rectangle {
+    in property <length> card-w: 440px;
+    callback dismiss();
+    in property <float> pop: 1;
+    background: Theme.backdrop.with-alpha(Theme.backdrop.alpha / 255 * pop);
+    TouchArea { }
+    Rectangle {
+        opacity: root.pop;
+        transform-scale: 0.96 + 0.04 * root.pop;
+        x: (parent.width - self.width) / 2;
+        y: max(16px, (parent.height - self.height) / 2);
+        width: min(root.card-w, root.width - 32px);
+        height: min(body.preferred-height, root.height - 32px);
+        border-radius: Theme.radius;
+        background: Theme.float;
+        drop-shadow-blur: 48px;
+        drop-shadow-offset-y: 16px;
+        drop-shadow-color: Theme.shadow;
+        clip: true;
+        body := VerticalLayout {
+            padding: 24px;
+            spacing: 16px;
+            @children
+        }
+    }
+    FocusScope {
+        init => { self.focus(); }
+        key-pressed(e) => {
+            if e.text == Key.Escape {
+                root.dismiss();
+                return accept;
+            }
+            reject
+        }
+    }
+}
+
+component Actions inherits HorizontalLayout {
+    alignment: end;
+    spacing: 8px;
+    padding-top: 8px;
+}
+
+export component EditDialog inherits DialogFrame {
+    in property <Cover> cover;
+    in-out property <string> name;
+    in-out property <string> desc;
+    in property <string> error;
+    in property <bool> busy;
+    callback choose-cover();
+    callback remove-cover();
+    callback save(string, string);
+    card-w: 560px;
+    Text {
+        text: L.edit-details;
+        font-size: 22px;
+        font-weight: 700;
+        color: Theme.text;
+    }
+    HorizontalLayout {
+        spacing: 20px;
+        VerticalLayout {
+            spacing: 8px;
+            alignment: LayoutAlignment.start;
+            CoverView {
+                width: 180px;
+                height: 180px;
+                cover: root.cover;
+                radius: 6px;
+            }
+            TextBtn {
+                height: 36px;
+                text: L.choose-cover;
+                clicked => { root.choose-cover(); }
+            }
+            if root.cover.a.width > 0: TextBtn {
+                height: 36px;
+                text: L.remove-cover;
+                clicked => { root.remove-cover(); }
+            }
+        }
+        VerticalLayout {
+            spacing: 12px;
+            alignment: LayoutAlignment.start;
+            Field {
+                label: L.playlist-name;
+                text <=> root.name;
+            }
+            Field {
+                label: L.description;
+                text <=> root.desc;
+                multiline: true;
+            }
+        }
+    }
+    if root.error != "": Text {
+        text: root.error;
+        color: Theme.danger-text;
+        font-size: 13px;
+        wrap: word-wrap;
+    }
+    Actions {
+        TextBtn {
+            text: L.cancel;
+            clicked => { root.dismiss(); }
+        }
+        TextBtn {
+            primary: true;
+            text: L.save;
+            enabled: !root.busy && root.name != "";
+            clicked => { root.save(root.name, root.desc); }
+        }
+    }
+}
+
+// Update available: release notes, download progress, Later / Download & update (updater.js in v0.4).
+export component UpdateDialog inherits DialogFrame {
+    in property <string> title;
+    in property <string> notes;
+    in property <float> progress: -1;
+    in property <string> status;
+    in property <bool> busy;
+    callback install();
+    card-w: 480px;
+    Text {
+        text: root.title;
+        font-size: 22px;
+        font-weight: 700;
+        color: Theme.text;
+        wrap: word-wrap;
+    }
+    Rectangle {
+        height: min(240px, notes-t.preferred-height + 8px);
+        Flickable {
+            notes-t := Text {
+                width: parent.width;
+                text: root.notes == "" ? L.no-notes : root.notes;
+                color: Theme.muted;
+                wrap: word-wrap;
+            }
+        }
+    }
+    if root.progress >= 0: Rectangle {
+        height: 6px;
+        border-radius: 3px;
+        background: Theme.track;
+        Rectangle {
+            x: 0;
+            width: parent.width * clamp(root.progress, 0, 1);
+            border-radius: 3px;
+            background: Theme.accent;
+        }
+    }
+    if root.status != "": Text {
+        text: root.status;
+        color: Theme.text;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        alignment: end;
+        spacing: 8px;
+        padding-top: 8px;
+        TextBtn {
+            text: L.later;
+            enabled: !root.busy;
+            clicked => { root.dismiss(); }
+        }
+        TextBtn {
+            primary: true;
+            text: L.updates-install;
+            enabled: !root.busy;
+            clicked => { root.install(); }
+        }
+    }
+}
+
+export component RenameDialog inherits DialogFrame {
+    in property <string> title;
+    in-out property <string> name;
+    callback save(string);
+    Text {
+        text: root.title;
+        font-size: 22px;
+        font-weight: 700;
+        color: Theme.text;
+    }
+    f := Field {
+        label: L.playlist-name;
+        text <=> root.name;
+        accepted(t) => { root.save(t); }
+    }
+    Actions {
+        TextBtn {
+            text: L.cancel;
+            clicked => { root.dismiss(); }
+        }
+        TextBtn {
+            primary: true;
+            text: L.save;
+            enabled: root.name != "";
+            clicked => { root.save(root.name); }
+        }
+    }
+}
+
+// "Import playlist": a link (Spotify, Apple Music, Deezer, YouTube) or pasted text / a CSV file.
+export component ImportDialog inherits DialogFrame {
+    in-out property <int> tab; // 0 link, 1 text
+    in-out property <string> url;
+    in-out property <string> lines;
+    in-out property <string> name;
+    in property <string> detected;
+    in property <string> file-name;
+    in property <string> error;
+    in property <bool> running;
+    in property <string> status;
+    in property <float> progress: -1; // -1 indeterminate
+    in property <string> unmatched;
+    in property <string> unmatched-title;
+    in property <string> note;
+    in property <bool> finished;
+    callback url-edited(string);
+    callback choose-file();
+    callback start();
+    callback cancel-job();
+    callback copy-unmatched();
+    card-w: 520px;
+    Text {
+        text: L.import-playlist;
+        font-size: 22px;
+        font-weight: 700;
+        color: Theme.text;
+    }
+    if !root.running && !root.finished: HorizontalLayout {
+        spacing: 4px;
+        alignment: LayoutAlignment.start;
+        Pill {
+            text: L.import-from-link;
+            selected: root.tab == 0;
+            clicked => { root.tab = 0; }
+        }
+        Pill {
+            text: L.import-from-text;
+            selected: root.tab == 1;
+            clicked => { root.tab = 1; }
+        }
+    }
+    if !root.running && !root.finished && root.tab == 0: VerticalLayout {
+        spacing: 6px;
+        Field {
+            label: L.playlist-link;
+            text <=> root.url;
+            placeholder: "https://open.spotify.com/playlist/…";
+            accepted => { root.start(); }
+            changed text => { root.url-edited(self.text); }
+        }
+        Text {
+            text: root.detected;
+            color: Theme.text;
+            font-size: 12px;
+        }
+        Text {
+            text: L.import-link-hint;
+            color: Theme.muted;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+    }
+    if !root.running && !root.finished && root.tab == 1: VerticalLayout {
+        spacing: 12px;
+        Field {
+            label: L.import-lines-label;
+            text <=> root.lines;
+            placeholder: L.import-lines-placeholder;
+            multiline: true;
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            TextBtn {
+                height: 36px;
+                text: L.import-choose-file;
+                clicked => { root.choose-file(); }
+            }
+            Text {
+                text: root.file-name;
+                color: Theme.muted;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+        Field {
+            label: L.import-name-label;
+            text <=> root.name;
+        }
+    }
+    if root.running || root.finished: VerticalLayout {
+        spacing: 12px;
+        Text {
+            text: root.status;
+            font-weight: 600;
+            color: Theme.text;
+            wrap: word-wrap;
+        }
+        // Progress bar; an unknown total shows a moving segment.
+        Rectangle {
+            height: 6px;
+            border-radius: 3px;
+            background: Theme.track;
+            clip: true;
+            Rectangle {
+                property <float> t: mod(animation-tick() / 1200ms, 1);
+                x: root.progress < 0 ? (parent.width * 1.3) * t - parent.width * 0.3 : 0;
+                width: root.progress < 0 ? parent.width * 0.3 : parent.width * clamp(root.progress, 0, 1);
+                border-radius: 3px;
+                background: Theme.accent;
+            }
+        }
+        if root.note != "": Text {
+            text: root.note;
+            color: Theme.muted;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+        if root.unmatched != "": VerticalLayout {
+            spacing: 8px;
+            Text {
+                text: root.unmatched-title;
+                font-weight: 600;
+                color: Theme.text;
+            }
+            Rectangle {
+                height: min(160px, um.preferred-height + 16px);
+                border-radius: 4px;
+                background: Theme.raise;
+                Flickable {
+                    um := Text {
+                        x: 8px;
+                        y: 8px;
+                        width: parent.width - 16px;
+                        text: root.unmatched;
+                        font-size: 13px;
+                        color: Theme.text;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+            HorizontalLayout {
+                alignment: LayoutAlignment.start;
+                TextBtn {
+                    height: 36px;
+                    text: L.copy-list;
+                    clicked => { root.copy-unmatched(); }
+                }
+            }
+        }
+    }
+    if root.error != "": Text {
+        text: root.error;
+        color: Theme.danger-text;
+        font-size: 13px;
+        wrap: word-wrap;
+    }
+    Actions {
+        TextBtn {
+            text: root.finished ? L.close : L.cancel;
+            clicked => {
+                if root.running {
+                    root.cancel-job();
+                }
+                root.dismiss();
+            }
+        }
+        if !root.running && !root.finished: TextBtn {
+            primary: true;
+            text: L.import-btn;
+            clicked => { root.start(); }
+        }
+    }
+}

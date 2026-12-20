@@ -1,0 +1,1260 @@
+import { Palette } from "std-widgets.slint";
+import { Theme, ThemeMode } from "theme.slint";
+import { Icons, IconData } from "icons.slint";
+import { L } from "strings.slint";
+import { Icon, Pressable, IconBtn, Cover, TextBtn } from "widgets.slint";
+import { TitleBar } from "titlebar.slint";
+import { Sidebar, PlRow } from "sidebar.slint";
+import { HomeView, CardData, TileData } from "home.slint";
+import { ListPage, TrackRow, ListHead } from "list.slint";
+import { SearchGrid } from "pages.slint";
+import { SettingsPage, Prefs, HomeSec, HiddenRow } from "settings.slint";
+import { StatsPage, StatCard, Bar, StatRow } from "stats.slint";
+import { DialogFrame, EditDialog, RenameDialog, ImportDialog, UpdateDialog } from "dialogs.slint";
+import { LyricsView, LyricLine } from "lyrics.slint";
+import { PlayerBar, SidePanel, NowPlaying, QItem } from "player.slint";
+
+export { Theme, ThemeMode, Icons, IconData, L, Cover, PlRow, CardData, TileData, TrackRow, ListHead, LyricLine, NowPlaying, QItem, Prefs, HomeSec, HiddenRow, StatCard, Bar, StatRow }
+
+export struct MenuEntry {
+    kind: int, // 0 item, 1 separator, 2 submenu
+    label: string,
+    icon: IconData,
+    danger: bool,
+}
+
+export struct ToastData {
+    id: int,
+    text: string,
+    error: bool,
+    action: string,
+}
+
+component MenuList inherits VerticalLayout {
+    in property <[MenuEntry]> items;
+    in-out property <int> sel: -1;
+    in property <bool> sub-open;
+    callback pick(int);
+    callback hover(int);
+    padding: 4px;
+    for it[i] in root.items: Rectangle {
+        height: it.kind == 1 ? 9px : 40px;
+        if it.kind == 1: Rectangle {
+            height: 1px;
+            background: Theme.line;
+        }
+        if it.kind != 1: Pressable {
+            label: it.label;
+            tab-stop: false;
+            border-radius: 2px;
+            background: root.sel == i || self.hovered || (it.kind == 2 && root.sub-open) ? Theme.float-hover : transparent;
+            animate background { duration: Theme.fast; }
+            clicked => { root.pick(i); }
+            changed hovered => {
+                if self.hovered {
+                    root.hover(i);
+                }
+            }
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 12px;
+                VerticalLayout {
+                    alignment: center;
+                    Icon {
+                        icon: it.icon;
+                        size: 16px;
+                        color: Theme.muted;
+                    }
+                }
+                Text {
+                    text: it.label;
+                    font-size: 14px;
+                    color: it.danger ? Theme.danger-text : Theme.text;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+                if it.kind == 2: VerticalLayout {
+                    alignment: center;
+                    Icon {
+                        icon: Icons.forward;
+                        size: 14px;
+                        color: Theme.muted;
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    // Shell state
+    in property <int> view; // 0 home, 1 list, 2 search grid, 3 lyrics, 4 settings
+    in property <bool> rail;
+    in property <bool> is-max;
+    in property <bool> can-back;
+    in property <bool> can-forward;
+    in property <int> panel: -1; // -1 closed, 0 queue, 1 recently played
+    in property <int> last-panel;
+    in property <string> playing-id;
+    in property <string> context-key;
+    in property <bool> is-playing;
+    in-out property <string> query;
+    in property <[string]> history;
+    // Sidebar
+    in property <[PlRow]> playlists;
+    in property <PlRow> liked;
+    in property <bool> playlists-loading;
+    in property <string> playlists-error;
+    in property <bool> recent-current;
+    in property <bool> downloads-current;
+    // Home
+    in property <string> greeting;
+    in property <bool> home-loading: true;
+    in property <string> home-error;
+    in property <[TileData]> tiles;
+    in property <[CardData]> daily;
+    in property <[CardData]> mixes;
+    in property <[CardData]> recommended;
+    in property <[int]> home-order: [0, 1, 2, 3];
+    // List and search
+    in property <ListHead> head;
+    in property <[TrackRow]> rows;
+    in property <string> grid-query;
+    in property <int> grid-kind;
+    in property <bool> grid-loading;
+    in property <string> grid-error;
+    in property <string> grid-empty;
+    in property <[CardData]> grid-cards;
+    // Lyrics
+    in property <[LyricLine]> lyric-lines;
+    in property <int> lyric-active: -1;
+    in property <length> lyric-offset;
+    in property <float> lyric-break-elapsed;
+    in property <int> lyric-state;
+    in property <string> lyric-plain;
+    in property <string> lyric-error;
+    in property <color> lyric-tint: #2d4a3a;
+    // Settings
+    // Player and side panel
+    in property <NowPlaying> now;
+    in property <bool> has-track;
+    in property <bool> loading;
+    in property <float> position;
+    in property <float> duration;
+    in property <bool> shuffle;
+    in property <int> repeat;
+    in property <float> volume: 1;
+    in property <[QItem]> queue-items;
+    in property <[QItem]> recent-items;
+    // Overlays
+    in property <[MenuEntry]> menu-items;
+    in property <[MenuEntry]> sub-items;
+    in property <[ToastData]> toasts;
+    in property <float> pop: 1;
+    in property <float> toast-pop: 1;
+    in property <float> view-fade: 1;
+    in property <bool> like-pop;
+    // Eased from Rust (main.rs tween): Slint's own `animate` did not repaint here without input.
+    in property <float> side-w: 300;
+    in property <float> panel-open;
+    in property <string> confirm-title;
+    in property <string> confirm-text;
+    in property <string> confirm-ok;
+    in property <bool> confirm-danger;
+    // Settings
+    in property <Prefs> prefs;
+    in property <[HomeSec]> home-sections;
+    in property <[HiddenRow]> hidden-rows;
+    in-out property <string> settings-query;
+    in property <int> settings-page;
+    in property <float> settings-fade: 1;
+    in-out property <bool> creating;
+    in property <bool> side-right;
+    // Stats
+    in property <int> stats-range: 1;
+    in property <bool> stats-loading;
+    in property <string> stats-error;
+    in property <bool> stats-empty;
+    in property <string> stats-headline;
+    in property <string> stats-sub;
+    in property <[StatCard]> stats-cards;
+    in property <string> stats-day-title;
+    in property <[Bar]> stats-days;
+    in property <[Bar]> stats-hours;
+    in property <[StatRow]> stats-tracks;
+    in property <[StatRow]> stats-artists;
+    // Player extras
+    in property <bool> fx-on;
+    in property <string> sleep-label;
+    in property <bool> mini-mode;
+    // Background layer
+    in property <int> bg-type;
+    in property <image> bg-image;
+    in property <float> bg-angle;
+    in property <float> bg-dim;
+    // Dialogs
+    in property <Cover> edit-cover;
+    in-out property <string> edit-name;
+    in-out property <string> edit-desc;
+    in property <string> edit-error;
+    in property <bool> edit-busy;
+    in property <string> rename-title;
+    in-out property <string> rename-name;
+    in-out property <int> import-tab;
+    in-out property <string> import-url;
+    in-out property <string> import-lines;
+    in-out property <string> import-name;
+    in property <string> import-detected;
+    in property <string> import-file;
+    in property <string> import-error;
+    in property <bool> import-running;
+    in property <bool> import-finished;
+    in property <string> import-status;
+    in property <float> import-progress: -1;
+    in property <string> import-unmatched;
+    in property <string> import-unmatched-title;
+    in property <string> import-note;
+    in property <string> update-title;
+    in property <string> update-notes;
+    in property <float> update-progress: -1;
+    in property <string> update-status;
+    in property <bool> update-busy;
+    callback update-install();
+
+    callback drag();
+    callback minimize();
+    callback toggle-maximize();
+    callback close-window();
+    callback back();
+    callback forward();
+    callback home();
+    callback search(string);
+    callback history-remove(string);
+    callback history-clear();
+    callback open-settings();
+    callback toggle-rail();
+    callback create-playlist(string);
+    callback open-recent();
+    callback open-downloads();
+    callback open-liked();
+    callback open-playlist(int);
+    callback play-playlist(int);
+    callback retry-playlists();
+    callback play-tile(int);
+    callback open-card(int, int);
+    callback play-card(int, int);
+    callback retry-home();
+    callback play-row(int);
+    callback toggle-row(int);
+    callback open-channel(int);
+    callback row-menu(int, length, length);
+    callback row-art(int);
+    callback play-all();
+    callback save-yt();
+    callback search-kind(int);
+    callback retry-list();
+    callback open-grid(int);
+    callback lyric-seek(int);
+    callback lyric-wheel(length);
+    callback lyric-target(length, length, length);
+    callback play-pause();
+    callback next();
+    callback prev();
+    callback toggle-shuffle();
+    callback cycle-repeat();
+    callback seek(float);
+    callback seek-by(float);
+    callback set-volume(float);
+    callback volume-by(float);
+    callback toggle-mute();
+    callback toggle-like();
+    callback open-now-channel();
+    callback toggle-lyrics();
+    callback set-panel(int);
+    callback mini();
+    callback queue-play(int);
+    callback queue-remove(int);
+    callback queue-menu(int, length, length);
+    callback recent-play(int);
+    callback recent-menu(int, length, length);
+    callback menu-pick(int);
+    callback sub-pick(int);
+    callback toast-action(int);
+    callback toast-dismiss(int);
+    callback confirm-done(bool);
+    callback pref(string, string);
+    callback settings-page-pick(int);
+    callback reset-section(string);
+    callback reset-all();
+    callback move-home(int, int);
+    callback unhide(int);
+    callback pick-bg-image();
+    callback check-updates();
+    callback install-update();
+    callback feedback();
+    callback open-stats();
+    callback stats-range-pick(int);
+    callback stats-retry();
+    callback stats-play(int);
+    callback stats-artist(int);
+    callback playlist-menu(int, length, length);
+    callback new-menu(length, length);
+    callback resize-sidebar(length);
+    callback reorder(int, int);
+    callback queue-reorder(int, int);
+    callback fx();
+    callback sleep(length, length);
+    callback edit-choose-cover();
+    callback edit-remove-cover();
+    callback edit-save(string, string);
+    callback rename-save(string);
+    callback import-url-edited(string);
+    callback import-choose-file();
+    callback import-start();
+    callback import-cancel();
+    callback import-copy();
+    callback dialog-closed();
+    public function start-create() {
+        creating = true;
+    }
+    public function show-edit() {
+        edit-dlg.show();
+    }
+    public function show-rename() {
+        rename-dlg.show();
+    }
+    public function show-import() {
+        import-dlg.show();
+    }
+    public function show-update() {
+        update-dlg.show();
+    }
+    public function close-dialogs() {
+        edit-dlg.close();
+        rename-dlg.close();
+        import-dlg.close();
+    }
+
+    public function open-menu(x: length, y: length) {
+        menu-sub-open = false;
+        menu-x = x;
+        menu-y = y;
+        menu.show();
+    }
+    public function show-confirm() {
+        confirm.show();
+    }
+    public function list-top() {
+        list.scroll-top();
+    }
+
+    property <length> menu-x;
+    property <length> menu-y;
+    property <bool> menu-sub-open;
+    property <length> menu-w: 240px;
+    // Item rows are 40px, separators 9px, plus 8px padding; Rust sums them when it fills the menu.
+    in property <length> menu-h: 200px;
+    property <length> sub-h: min(root.height * 0.6, root.sub-items.length * 40px + 8px);
+    property <float> window-width: self.width / 1px;
+    property <bool> light: Theme.light;
+    changed light => { Palette.color-scheme = Theme.light ? ColorScheme.light : ColorScheme.dark; }
+    property <bool> show-history: titlebar.search-focused && root.query == "" && root.history.length > 0;
+
+    title: "Ambatune";
+    icon: @image-url("../icons/icon.png");
+    no-frame: true;
+    min-width: root.mini-mode ? 300px : 800px;
+    min-height: root.mini-mode ? 130px : 560px;
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    background: Theme.has-backdrop ? #000000 : Theme.bg;
+    default-font-family: Theme.font-family;
+    default-font-size: 14px;
+    accessible-role: none;
+    init => {
+        Palette.color-scheme = Theme.light ? ColorScheme.light : ColorScheme.dark;
+        keys.focus();
+    }
+
+    // .backdrop: one layer behind everything; panels turn semi-opaque over it.
+    if Theme.has-backdrop: Rectangle {
+        background: root.bg-type == 2 ? @linear-gradient(root.bg-angle * 1deg, Theme.bg-c1 0%, Theme.bg-c2 100%) : root.bg-type == 1 ? Theme.bg-c1 : #000000;
+        if root.bg-type >= 3: Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.bg-image;
+            image-fit: ImageFit.cover;
+        }
+        Rectangle { background: Theme.bg.with-alpha(root.bg-dim); }
+    }
+    keys := FocusScope {
+        // Global shortcuts (shortcuts.js); text fields and focused controls get the keys first.
+        key-pressed(e) => {
+            if e.modifiers.alt && e.modifiers.shift && (e.text == "b" || e.text == "B") {
+                root.toggle-like();
+                return accept;
+            }
+            if e.modifiers.alt {
+                return reject;
+            }
+            if e.modifiers.control && e.text == Key.LeftArrow {
+                root.prev();
+                return accept;
+            }
+            if e.modifiers.control && e.text == Key.RightArrow {
+                root.next();
+                return accept;
+            }
+            if (e.modifiers.control && (e.text == "k" || e.text == "K")) || (!e.modifiers.control && e.text == "/") {
+                titlebar.focus-search();
+                return accept;
+            }
+            if e.modifiers.control && (e.text == "b" || e.text == "B") {
+                root.toggle-rail();
+                return accept;
+            }
+            if e.modifiers.control && e.text == "," {
+                root.open-settings();
+                return accept;
+            }
+            if e.modifiers.control {
+                return reject;
+            }
+            if e.text == " " {
+                root.play-pause();
+                return accept;
+            }
+            if e.text == Key.LeftArrow {
+                root.seek-by(-5);
+                return accept;
+            }
+            if e.text == Key.RightArrow {
+                root.seek-by(5);
+                return accept;
+            }
+            if e.text == Key.UpArrow {
+                root.volume-by(0.05);
+                return accept;
+            }
+            if e.text == Key.DownArrow {
+                root.volume-by(-0.05);
+                return accept;
+            }
+            if e.text == "m" || e.text == "M" {
+                root.toggle-mute();
+                return accept;
+            }
+            if e.text == "l" || e.text == "L" {
+                root.toggle-lyrics();
+                return accept;
+            }
+            if e.text == "q" || e.text == "Q" {
+                root.set-panel(root.panel == 0 ? -1 : 0);
+                return accept;
+            }
+            if e.text == Key.Escape && (root.view == 4 || root.view == 5) {
+                root.back();
+                return accept;
+            }
+            reject
+        }
+
+        VerticalLayout {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            visible: !root.mini-mode;
+            titlebar := TitleBar {
+                can-back: root.can-back;
+                can-forward: root.can-forward;
+                on-home: root.view == 0;
+                maximized: root.is-max;
+                query <=> root.query;
+                back => { root.back(); }
+                forward => { root.forward(); }
+                home => { root.home(); }
+                search(q) => {
+                    if q != "" {
+                        root.search(q);
+                    }
+                }
+                drag => { root.drag(); }
+                minimize => { root.minimize(); }
+                toggle-maximize => { root.toggle-maximize(); }
+                close-window => { root.close-window(); }
+                search-key(e) => {
+                    if e.text == Key.Escape {
+                        titlebar.blur-search();
+                        keys.focus();
+                        return accept;
+                    }
+                    reject
+                }
+            }
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                padding-bottom: 8px;
+                spacing: 0;
+                if !root.side-right: Sidebar {
+                    width: root.width < 900px ? Theme.rail : root.side-w * 1px;
+                    rail: root.rail || root.width < 900px;
+                    creating <=> root.creating;
+                    playlists: root.playlists;
+                    liked: root.liked;
+                    playlists-loading: root.playlists-loading;
+                    playlists-error: root.playlists-error;
+                    recent-current: root.recent-current;
+                    downloads-current: root.downloads-current;
+                    settings-current: root.view == 4;
+                    context-key: root.context-key;
+                    is-playing: root.is-playing;
+                    toggle-rail => { root.toggle-rail(); }
+                    create(name) => { root.create-playlist(name); keys.focus(); }
+                    open-recent => { root.open-recent(); }
+                    open-downloads => { root.open-downloads(); }
+                    open-settings => { root.open-settings(); }
+                    open-liked => { root.open-liked(); }
+                    open-playlist(id) => { root.open-playlist(id); }
+                    play-playlist(id) => { root.play-playlist(id); }
+                    retry => { root.retry-playlists(); }
+                    stats-current: root.view == 5;
+                    side-right: root.side-right;
+                    playlist-menu(id, x, y) => { root.playlist-menu(id, x, y); }
+                    new-menu(x, y) => { root.new-menu(x, y); }
+                    open-stats => { root.open-stats(); }
+                    resize-by(d) => { root.resize-sidebar(d); }
+                }
+                Rectangle { width: root.side-right ? 0 : 8px; }
+                if root.side-right && root.width >= 900px: Rectangle {
+                    // The side panel slides open and closed (width eases, content clipped).
+                    width: ((root.width < 1100px ? 280px : Theme.queue-w) + 8px) * root.panel-open;
+                    clip: true;
+                    SidePanel {
+                        x: 0;
+                            width: root.width < 1100px ? 280px : Theme.queue-w;
+                            height: parent.height;
+                        tab: root.panel >= 0 ? root.panel : root.last-panel;
+                        queue-items: root.queue-items;
+                        recent-items: root.recent-items;
+                        playing-id: root.playing-id;
+                        is-playing: root.is-playing;
+                        set-tab(t) => { root.set-panel(t); }
+                        close => { root.set-panel(-1); }
+                        queue-play(p) => { root.queue-play(p); }
+                        queue-remove(p) => { root.queue-remove(p); }
+                        queue-menu(p, x, y) => { root.queue-menu(p, x, y); }
+                        recent-play(i) => { root.recent-play(i); }
+                        recent-menu(i, x, y) => { root.recent-menu(i, x, y); }
+                        queue-reorder(p, d) => { root.queue-reorder(p, d); }
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    opacity: root.view-fade;
+                    if root.view == 0: HomeView {
+                        greeting: root.greeting;
+                        loading: root.home-loading;
+                        error: root.home-error;
+                        tiles: root.tiles;
+                        daily: root.daily;
+                        mixes: root.mixes;
+                        playlists: root.recommended;
+                        order: root.home-order;
+                        playing-id: root.playing-id;
+                        context-key: root.context-key;
+                        is-playing: root.is-playing;
+                        window-width: root.window-width;
+                        play-tile(i) => { root.play-tile(i); }
+                        open-card(s, i) => { root.open-card(s, i); }
+                        play-card(s, i) => { root.play-card(s, i); }
+                        show-all => { root.open-recent(); }
+                        retry => { root.retry-home(); }
+                    }
+                    list := ListPage {
+                        visible: root.view == 1;
+                        head: root.head;
+                        rows: root.rows;
+                        window-width: root.window-width;
+                        playing-id: root.playing-id;
+                        context-key: root.context-key;
+                        is-playing: root.is-playing;
+                        play-row(i) => { root.play-row(i); }
+                        toggle-row(i) => { root.toggle-row(i); }
+                        open-channel(i) => { root.open-channel(i); }
+                        row-menu(i, x, y) => { root.row-menu(i, x, y); }
+                        row-art(i) => { root.row-art(i); }
+                        reorder(a, b) => { root.reorder(a, b); }
+                        play-all => { root.play-all(); }
+                        save-yt => { root.save-yt(); }
+                        search-kind(k) => { root.search-kind(k); }
+                        retry => { root.retry-list(); }
+                    }
+                    if root.view == 2: SearchGrid {
+                        query: root.grid-query;
+                        kind: root.grid-kind;
+                        loading: root.grid-loading;
+                        error: root.grid-error;
+                        empty: root.grid-empty;
+                        cards: root.grid-cards;
+                        pick-kind(k) => { root.search-kind(k); }
+                        open(i) => { root.open-grid(i); }
+                        retry => { root.retry-list(); }
+                    }
+                    if root.view == 3: LyricsView {
+                        lines: root.lyric-lines;
+                        active: root.lyric-active;
+                        offset: root.lyric-offset;
+                        break-elapsed: root.lyric-break-elapsed;
+                        is-playing: root.is-playing;
+                        tint: root.lyric-tint;
+                        window-width: root.window-width;
+                        state: root.lyric-state;
+                        plain: root.lyric-plain;
+                        error: root.lyric-error;
+                        seek(i) => { root.lyric-seek(i); }
+                        wheel(d) => { root.lyric-wheel(d); }
+                        target(c, v, t) => { root.lyric-target(c, v, t); }
+                    }
+                    if root.view == 4: SettingsPage {
+                        p: root.prefs;
+                        home-sections: root.home-sections;
+                        hidden: root.hidden-rows;
+                        query <=> root.settings-query;
+                        current: root.settings-page;
+                        fade: root.settings-fade;
+                        page(i) => { root.settings-page-pick(i); }
+                        pref(k, v) => { root.pref(k, v); }
+                        reset-section(n) => { root.reset-section(n); }
+                        reset-all => { root.reset-all(); }
+                        move-home(a, b) => { root.move-home(a, b); }
+                        unhide(i) => { root.unhide(i); }
+                        pick-bg-image => { root.pick-bg-image(); }
+                        check-updates => { root.check-updates(); }
+                        install-update => { root.install-update(); }
+                        feedback => { root.feedback(); }
+                    }
+                    if root.view == 5: StatsPage {
+                        range: root.stats-range;
+                        loading: root.stats-loading;
+                        error: root.stats-error;
+                        empty: root.stats-empty;
+                        headline: root.stats-headline;
+                        sub: root.stats-sub;
+                        cards: root.stats-cards;
+                        day-title: root.stats-day-title;
+                        days: root.stats-days;
+                        hours: root.stats-hours;
+                        top-tracks: root.stats-tracks;
+                        top-artists: root.stats-artists;
+                        pick-range(r) => { root.stats-range-pick(r); }
+                        retry => { root.stats-retry(); }
+                        play-top(i) => { root.stats-play(i); }
+                        open-artist(i) => { root.stats-artist(i); }
+                    }
+                }
+                if !root.side-right && root.width >= 900px: Rectangle {
+                    // The side panel slides open and closed (width eases, content clipped).
+                    width: ((root.width < 1100px ? 280px : Theme.queue-w) + 8px) * root.panel-open;
+                    clip: true;
+                    SidePanel {
+                        x: 8px;
+                            width: root.width < 1100px ? 280px : Theme.queue-w;
+                            height: parent.height;
+                        tab: root.panel >= 0 ? root.panel : root.last-panel;
+                        queue-items: root.queue-items;
+                        recent-items: root.recent-items;
+                        playing-id: root.playing-id;
+                        is-playing: root.is-playing;
+                        set-tab(t) => { root.set-panel(t); }
+                        close => { root.set-panel(-1); }
+                        queue-play(p) => { root.queue-play(p); }
+                        queue-remove(p) => { root.queue-remove(p); }
+                        queue-menu(p, x, y) => { root.queue-menu(p, x, y); }
+                        recent-play(i) => { root.recent-play(i); }
+                        recent-menu(i, x, y) => { root.recent-menu(i, x, y); }
+                        queue-reorder(p, d) => { root.queue-reorder(p, d); }
+                    }
+                }
+                Rectangle { width: root.side-right ? 8px : 0; }
+                if root.side-right: Sidebar {
+                    width: root.width < 900px ? Theme.rail : root.side-w * 1px;
+                    rail: root.rail || root.width < 900px;
+                    creating <=> root.creating;
+                    playlists: root.playlists;
+                    liked: root.liked;
+                    playlists-loading: root.playlists-loading;
+                    playlists-error: root.playlists-error;
+                    recent-current: root.recent-current;
+                    downloads-current: root.downloads-current;
+                    settings-current: root.view == 4;
+                    context-key: root.context-key;
+                    is-playing: root.is-playing;
+                    toggle-rail => { root.toggle-rail(); }
+                    create(name) => { root.create-playlist(name); keys.focus(); }
+                    open-recent => { root.open-recent(); }
+                    open-downloads => { root.open-downloads(); }
+                    open-settings => { root.open-settings(); }
+                    open-liked => { root.open-liked(); }
+                    open-playlist(id) => { root.open-playlist(id); }
+                    play-playlist(id) => { root.play-playlist(id); }
+                    retry => { root.retry-playlists(); }
+                    stats-current: root.view == 5;
+                    side-right: root.side-right;
+                    playlist-menu(id, x, y) => { root.playlist-menu(id, x, y); }
+                    new-menu(x, y) => { root.new-menu(x, y); }
+                    open-stats => { root.open-stats(); }
+                    resize-by(d) => { root.resize-sidebar(d); }
+                }
+            }
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                padding-bottom: 8px;
+                PlayerBar {
+                    like-pop: root.like-pop;
+                    fx-on: root.fx-on;
+                    sleep-label: root.sleep-label;
+                    fx => { root.fx(); }
+                    sleep(x, y) => { root.sleep(x, y); }
+                    toggle-mini => { root.mini(); }
+                    drag => { root.drag(); }
+                    now: root.now;
+                    has-track: root.has-track;
+                    is-playing: root.is-playing;
+                    loading: root.loading;
+                    position: root.position;
+                    duration: root.duration;
+                    shuffle: root.shuffle;
+                    repeat: root.repeat;
+                    volume: root.volume;
+                    lyrics-on: root.view == 3;
+                    queue-on: root.panel == 0;
+                    recent-on: root.panel == 1;
+                    window-width: root.window-width;
+                    play-pause => { root.play-pause(); }
+                    next => { root.next(); }
+                    prev => { root.prev(); }
+                    toggle-shuffle => { root.toggle-shuffle(); }
+                    cycle-repeat => { root.cycle-repeat(); }
+                    seek(v) => { root.seek(v); }
+                    set-volume(v) => { root.set-volume(v); }
+                    toggle-mute => { root.toggle-mute(); }
+                    toggle-like => { root.toggle-like(); }
+                    open-channel => { root.open-now-channel(); }
+                    lyrics => { root.toggle-lyrics(); }
+                    queue => { root.set-panel(root.panel == 0 ? -1 : 0); }
+                    recent => { root.set-panel(root.panel == 1 ? -1 : 1); }
+                }
+            }
+        }
+    }
+
+    // Mini player: the window shrinks to the bar, which covers it completely.
+    if root.mini-mode: PlayerBar {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        mini: true;
+        like-pop: root.like-pop;
+        fx-on: root.fx-on;
+        sleep-label: root.sleep-label;
+        fx => { root.fx(); }
+        sleep(x, y) => { root.sleep(x, y); }
+        toggle-mini => { root.mini(); }
+        drag => { root.drag(); }
+        now: root.now;
+        has-track: root.has-track;
+        is-playing: root.is-playing;
+        loading: root.loading;
+        position: root.position;
+        duration: root.duration;
+        shuffle: root.shuffle;
+        repeat: root.repeat;
+        volume: root.volume;
+        lyrics-on: root.view == 3;
+        queue-on: root.panel == 0;
+        recent-on: root.panel == 1;
+        window-width: root.window-width;
+        play-pause => { root.play-pause(); }
+        next => { root.next(); }
+        prev => { root.prev(); }
+        toggle-shuffle => { root.toggle-shuffle(); }
+        cycle-repeat => { root.cycle-repeat(); }
+        seek(v) => { root.seek(v); }
+        set-volume(v) => { root.set-volume(v); }
+        toggle-mute => { root.toggle-mute(); }
+        toggle-like => { root.toggle-like(); }
+        open-channel => { root.open-now-channel(); }
+        lyrics => { root.toggle-lyrics(); }
+        queue => { root.set-panel(root.panel == 0 ? -1 : 0); }
+        recent => { root.set-panel(root.panel == 1 ? -1 : 1); }
+    }
+
+    // Narrow windows show the side panel as an overlay above the main view, like v0.4 below 900px.
+    if root.panel >= 0 && root.width < 900px: SidePanel {
+        x: root.width - self.width - 8px;
+        y: Theme.bar;
+        width: min(320px, root.width - 96px);
+        height: root.height - Theme.bar - 104px;
+        tab: root.panel;
+        queue-items: root.queue-items;
+        recent-items: root.recent-items;
+        playing-id: root.playing-id;
+        is-playing: root.is-playing;
+        drop-shadow-blur: 32px;
+        drop-shadow-color: Theme.shadow;
+        set-tab(t) => { root.set-panel(t); }
+        close => { root.set-panel(-1); }
+        queue-play(p) => { root.queue-play(p); }
+        queue-remove(p) => { root.queue-remove(p); }
+        queue-menu(p, x, y) => { root.queue-menu(p, x, y); }
+        recent-play(i) => { root.recent-play(i); }
+        recent-menu(i, x, y) => { root.recent-menu(i, x, y); }
+        queue-reorder(p, d) => { root.queue-reorder(p, d); }
+    }
+
+    // Recent searches under the search pill while it has focus and is empty.
+    if root.show-history: Rectangle {
+        x: titlebar.search-x;
+        y: Theme.bar - 8px + 6px;
+        width: titlebar.search-w;
+        height: hist.preferred-height;
+        border-radius: Theme.radius;
+        background: Theme.float;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 16px;
+        drop-shadow-color: Theme.shadow;
+        hist := VerticalLayout {
+            padding: 4px;
+            Text {
+                height: 32px;
+                text: "   " + L.recent-searches;
+                font-size: 12px;
+                color: Theme.muted;
+                vertical-alignment: bottom;
+            }
+            for q in root.history: Rectangle {
+                height: 40px;
+                border-radius: 4px;
+                background: pick.hovered || rm.hovered ? Theme.float-hover : transparent;
+                pick := Pressable {
+                    label: q;
+                    tab-stop: false;
+                    clicked => {
+                        root.query = q;
+                        root.search(q);
+                    }
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 40px;
+                        spacing: 12px;
+                        VerticalLayout {
+                            alignment: center;
+                            Icon {
+                                icon: Icons.clock;
+                                size: 16px;
+                                color: Theme.muted;
+                            }
+                        }
+                        Text {
+                            text: q;
+                            color: Theme.text;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                }
+                rm := IconBtn {
+                    x: parent.width - 36px;
+                    y: 4px;
+                    width: 32px;
+                    height: 32px;
+                    icon: Icons.close;
+                    icon-size: 16px;
+                    tab-stop: false;
+                    label: L.clear-searches + ": " + q;
+                    clicked => { root.history-remove(q); }
+                }
+            }
+            Rectangle {
+                height: 1px;
+                background: Theme.line;
+            }
+            clear := Pressable {
+                height: 36px;
+                label: L.clear-searches;
+                tab-stop: false;
+                clicked => { root.history-clear(); }
+                Text {
+                    text: L.clear-searches;
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: clear.hovered ? Theme.text : Theme.muted;
+                }
+            }
+        }
+    }
+
+    // Toasts: bottom centre above the player, newest last.
+    VerticalLayout {
+        x: (root.width - self.width) / 2;
+        y: root.height - 112px - self.preferred-height;
+        width: min(560px, root.width - 32px);
+        spacing: 8px;
+        alignment: end;
+        for t[ti] in root.toasts: HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                // The newest toast slides up and fades in.
+                opacity: ti == root.toasts.length - 1 ? root.toast-pop : 1;
+                transform-scale: ti == root.toasts.length - 1 ? 0.96 + 0.04 * root.toast-pop : 1;
+                border-radius: 8px;
+                background: t.error ? Theme.toast-error : Theme.toast;
+                drop-shadow-blur: 24px;
+                drop-shadow-offset-y: 8px;
+                drop-shadow-color: Theme.shadow;
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 8px;
+                    padding-top: 10px;
+                    padding-bottom: 10px;
+                    spacing: 12px;
+                    Text {
+                        text: t.text;
+                        font-weight: 500;
+                        color: t.error ? #000000 : Theme.on-toast;
+                        wrap: word-wrap;
+                        vertical-alignment: center;
+                        max-width: 440px;
+                    }
+                    if t.action != "": act := Pressable {
+                        y: (parent.height - 32px) / 2;
+                        height: 32px;
+                        width: at.preferred-width + 24px;
+                        border-radius: 16px;
+                        border-width: 1px;
+                        border-color: t.error ? #000000 : Theme.on-toast;
+                        background: self.hovered ? #80808040 : transparent;
+                        label: t.action;
+                        clicked => { root.toast-action(t.id); }
+                        at := Text {
+                            text: t.action;
+                            font-weight: 700;
+                            color: t.error ? #000000 : Theme.on-toast;
+                        }
+                    }
+                    x-btn := Pressable {
+                        y: (parent.height - 32px) / 2;
+                        width: 32px;
+                        height: 32px;
+                        border-radius: 16px;
+                        label: L.dismiss;
+                        background: self.hovered ? #80808040 : transparent;
+                        clicked => { root.toast-dismiss(t.id); }
+                        Icon {
+                            icon: Icons.close;
+                            size: 20px;
+                            color: t.error ? #000000 : Theme.on-toast;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    menu := PopupWindow {
+        x: clamp(root.menu-x - root.menu-w, 8px, root.width - root.menu-w - (root.menu-sub-open ? root.menu-w + 4px : 0) - 8px);
+        y: root.menu-y + root.menu-h > root.height - 8px ? max(8px, root.menu-y - root.menu-h - 36px) : root.menu-y + 4px;
+        width: root.menu-w + (root.menu-sub-open ? root.menu-w + 4px : 0);
+        height: max(root.menu-h, root.menu-sub-open ? root.sub-h : 0);
+        close-policy: close-on-click-outside;
+        menu-keys := FocusScope {
+            init => { self.focus(); }
+            key-pressed(e) => {
+                if e.text == Key.Escape {
+                    menu.close();
+                    keys.focus();
+                    return accept;
+                }
+                if e.text == Key.DownArrow {
+                    menu-list.sel = mod(menu-list.sel + 1, root.menu-items.length);
+                    return accept;
+                }
+                if e.text == Key.UpArrow {
+                    menu-list.sel = mod(menu-list.sel - 1 + root.menu-items.length, root.menu-items.length);
+                    return accept;
+                }
+                if e.text == Key.Return || e.text == " " || e.text == Key.RightArrow {
+                    if menu-list.sel >= 0 {
+                        menu-list.pick(menu-list.sel);
+                    }
+                    return accept;
+                }
+                reject
+            }
+        }
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: root.menu-w;
+            height: root.menu-h;
+            opacity: root.pop;
+            transform-scale: 0.96 + 0.04 * root.pop;
+            transform-origin: { x: self.width, y: 0 };
+            border-radius: 6px;
+            background: Theme.float;
+            drop-shadow-blur: 24px;
+            drop-shadow-offset-y: 16px;
+            drop-shadow-color: Theme.shadow;
+            menu-list := MenuList {
+                items: root.menu-items;
+                sub-open: root.menu-sub-open;
+                hover(i) => {
+                    self.sel = i;
+                    root.menu-sub-open = root.menu-items[i].kind == 2;
+                }
+                pick(i) => {
+                    if root.menu-items[i].kind == 2 {
+                        root.menu-sub-open = true;
+                    } else {
+                        menu.close();
+                        keys.focus();
+                        root.menu-pick(i);
+                    }
+                }
+            }
+        }
+        if root.menu-sub-open: Rectangle {
+            x: root.menu-w + 4px;
+            y: 0;
+            width: root.menu-w;
+            height: root.sub-h;
+            border-radius: 6px;
+            background: Theme.float;
+            drop-shadow-blur: 24px;
+            drop-shadow-offset-y: 16px;
+            drop-shadow-color: Theme.shadow;
+            Flickable {
+                sub-list := MenuList {
+                    items: root.sub-items;
+                    pick(i) => {
+                        menu.close();
+                        keys.focus();
+                        root.sub-pick(i);
+                    }
+                }
+            }
+        }
+    }
+
+    edit-dlg := PopupWindow {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        close-policy: no-auto-close;
+        EditDialog {
+            pop: root.pop;
+            cover: root.edit-cover;
+            name <=> root.edit-name;
+            desc <=> root.edit-desc;
+            error: root.edit-error;
+            busy: root.edit-busy;
+            choose-cover => { root.edit-choose-cover(); }
+            remove-cover => { root.edit-remove-cover(); }
+            save(n, d) => { root.edit-save(n, d); }
+            dismiss => {
+                edit-dlg.close();
+                keys.focus();
+                root.dialog-closed();
+            }
+        }
+    }
+    rename-dlg := PopupWindow {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        close-policy: no-auto-close;
+        RenameDialog {
+            pop: root.pop;
+            title: root.rename-title;
+            name <=> root.rename-name;
+            save(n) => { root.rename-save(n); }
+            dismiss => {
+                rename-dlg.close();
+                keys.focus();
+            }
+        }
+    }
+    import-dlg := PopupWindow {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        close-policy: no-auto-close;
+        ImportDialog {
+            pop: root.pop;
+            tab <=> root.import-tab;
+            url <=> root.import-url;
+            lines <=> root.import-lines;
+            name <=> root.import-name;
+            detected: root.import-detected;
+            file-name: root.import-file;
+            error: root.import-error;
+            running: root.import-running;
+            finished: root.import-finished;
+            status: root.import-status;
+            progress: root.import-progress;
+            unmatched: root.import-unmatched;
+            unmatched-title: root.import-unmatched-title;
+            note: root.import-note;
+            url-edited(u) => { root.import-url-edited(u); }
+            choose-file => { root.import-choose-file(); }
+            start => { root.import-start(); }
+            cancel-job => { root.import-cancel(); }
+            copy-unmatched => { root.import-copy(); }
+            dismiss => {
+                import-dlg.close();
+                keys.focus();
+                root.dialog-closed();
+            }
+        }
+    }
+    update-dlg := PopupWindow {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        close-policy: no-auto-close;
+        UpdateDialog {
+            pop: root.pop;
+            title: root.update-title;
+            notes: root.update-notes;
+            progress: root.update-progress;
+            status: root.update-status;
+            busy: root.update-busy;
+            install => { root.update-install(); }
+            dismiss => {
+                update-dlg.close();
+                keys.focus();
+            }
+        }
+    }
+    confirm := PopupWindow {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        close-policy: no-auto-close;
+        Rectangle {
+            background: Theme.backdrop;
+            opacity: root.pop;
+        }
+        Rectangle {
+            opacity: root.pop;
+            transform-scale: 0.96 + 0.04 * root.pop;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(440px, root.width - 32px);
+            height: dlg.preferred-height;
+            border-radius: Theme.radius;
+            background: Theme.float;
+            drop-shadow-blur: 48px;
+            drop-shadow-offset-y: 16px;
+            drop-shadow-color: Theme.shadow;
+            dlg := VerticalLayout {
+                padding: 24px;
+                spacing: 16px;
+                Text {
+                    text: root.confirm-title;
+                    font-size: 22px;
+                    font-weight: 700;
+                    color: Theme.text;
+                }
+                Text {
+                    text: root.confirm-text;
+                    color: Theme.muted;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    padding-top: 8px;
+                    TextBtn {
+                        text: L.cancel;
+                        clicked => {
+                            confirm.close();
+                            keys.focus();
+                            root.confirm-done(false);
+                        }
+                    }
+                    TextBtn {
+                        primary: !root.confirm-danger;
+                        danger: root.confirm-danger;
+                        text: root.confirm-ok;
+                        clicked => {
+                            confirm.close();
+                            keys.focus();
+                            root.confirm-done(true);
+                        }
+                    }
+                }
+            }
+        }
+        FocusScope {
+            init => { self.focus(); }
+            key-pressed(e) => {
+                if e.text == Key.Escape {
+                    confirm.close();
+                    keys.focus();
+                    root.confirm-done(false);
+                    return accept;
+                }
+                reject
+            }
+        }
+    }
+}
+
+export component Tray inherits SystemTrayIcon {
+    in property <string> tip: "Ambatune";
+    callback toggle-window();
+    callback show-window();
+    callback play-pause();
+    callback next();
+    callback prev();
+    callback quit();
+    icon: @image-url("../icons/icon.png");
+    tooltip: tip;
+    clicked => { root.toggle-window(); }
+    Menu {
+        MenuItem {
+            title: "Show Ambatune";
+            activated => { root.show-window(); }
+        }
+        MenuSeparator { }
+        MenuItem {
+            title: "Play/Pause";
+            activated => { root.play-pause(); }
+        }
+        MenuItem {
+            title: "Next";
+            activated => { root.next(); }
+        }
+        MenuItem {
+            title: "Previous";
+            activated => { root.prev(); }
+        }
+        MenuSeparator { }
+        MenuItem {
+            title: "Quit";
+            activated => { root.quit(); }
+        }
+    }
+}

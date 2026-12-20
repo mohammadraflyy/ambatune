@@ -6,7 +6,7 @@ on:
   pull_request:
 
 jobs:
-  server:
+  test:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -14,5 +14,7 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
-      - run: cargo clippy -p server -p shared --all-targets -- -D warnings
-      - run: cargo test -p server -p shared
+      # The audio crate builds libopus from source with CMake (preinstalled on windows-latest).
+      - run: cmake --version
+      - run: cargo clippy -p server -p shared -p audio -p app --all-targets -- -D warnings
+      - run: cargo test -p server -p shared -p audio -p app

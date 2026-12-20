@@ -1,0 +1,1075 @@
+import { Theme, ThemeMode } from "theme.slint";
+import { Icons } from "icons.slint";
+import { L } from "strings.slint";
+import { Icon, Pressable, IconBtn, TextBtn, ThinSlider } from "widgets.slint";
+import { Select, Switch, RangeRow, ColorField, Field } from "controls.slint";
+
+export struct HomeSec {
+    id: string,
+    label: string,
+    shown: bool,
+}
+
+export struct HiddenRow {
+    label: string,
+}
+
+export struct Prefs {
+    theme: int,
+    accent: string,
+    custom-hex: string,
+    accent-adjusted: bool,
+    bg-type: int,
+    bg-c1: string,
+    bg-c2: string,
+    bg-angle: int,
+    bg-blur: int,
+    bg-dim: int,
+    panel-opacity: int,
+    contrast-clamped: bool,
+    radius: int,
+    ui-scale: int,
+    font: int,
+    density: int,
+    motion: int,
+    system-reduced: bool,
+    side: int,
+    side-width: int,
+    bar: int,
+    right-panel: int,
+    card-size: int,
+    show-quality: bool,
+    show-lyrics: bool,
+    quality: int,
+    crossfade: int,
+    autoplay: bool,
+    resume: bool,
+    fx-preset: int,
+    fx-eq: [int],
+    spatial: bool,
+    spatial-amount: int,
+    bass: bool,
+    bass-db: int,
+    normalize: bool,
+    crossfeed: bool,
+    auto-download: bool,
+    close-to-tray: bool,
+    discord: bool,
+    discord-status: string,
+    lang: int,
+    server: string,
+    server-error: string,
+    version: string,
+    update-status: string,
+    update-ready: bool,
+    updates-enabled: bool,
+}
+
+// One setting: hidden while the search doesn't match its words.
+component Setting inherits VerticalLayout {
+    in property <string> words;
+    in property <string> query;
+    property <string> w: words.to-lowercase();
+    visible: query == "" || w.replace-all(query, "") != w;
+    padding-top: 10px;
+    padding-bottom: 10px;
+    @children
+    Rectangle {
+        height: 1px;
+        background: Theme.line;
+    }
+}
+
+component Row inherits HorizontalLayout {
+    in property <string> label;
+    spacing: 16px;
+    min-height: 44px;
+    Text {
+        text: root.label;
+        font-weight: 600;
+        color: Theme.text;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        alignment: end;
+        @children
+    }
+}
+
+component Hint inherits Text {
+    color: Theme.muted;
+    font-size: 12px;
+    wrap: word-wrap;
+}
+
+component SectionBar inherits Rectangle {
+    in property <string> title;
+    in property <bool> resettable: true;
+    callback reset();
+    callback open();
+    height: 52px;
+    HorizontalLayout {
+        Text {
+            text: root.title;
+            font-size: 20px;
+            font-weight: 700;
+            color: Theme.text;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        if root.resettable: VerticalLayout {
+            alignment: center;
+            r := Pressable {
+                height: 36px;
+                width: rt.preferred-width + 28px;
+                border-radius: 18px;
+                border-width: 1px;
+                border-color: self.hovered ? Theme.strong : Theme.border;
+                label: L.reset-section;
+                clicked => { root.reset(); }
+                rt := Text {
+                    text: L.reset-section;
+                    font-size: 13px;
+                    font-weight: 700;
+                    color: Theme.text;
+                }
+            }
+        }
+    }
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.line;
+    }
+}
+
+component Swatch inherits Pressable {
+    in property <color> c;
+    in property <bool> on;
+    in property <bool> custom;
+    width: 30px;
+    height: 30px;
+    border-radius: 15px;
+    accessible-role: radio-button;
+    accessible-checked: on;
+    background: custom ? @linear-gradient(90deg, #ff0000 0%, #ffff00 20%, #00ff00 40%, #00ffff 60%, #0000ff 80%, #ff00ff 100%) : c;
+    border-width: 2px;
+    border-color: Theme.float;
+    if root.on: Rectangle {
+        x: -4px;
+        y: -4px;
+        width: 38px;
+        height: 38px;
+        border-radius: 19px;
+        border-width: 2px;
+        border-color: Theme.strong;
+    }
+}
+
+export component SettingsPage inherits Rectangle {
+    in property <Prefs> p;
+    in property <[HomeSec]> home-sections;
+    in property <[HiddenRow]> hidden;
+    in-out property <string> query;
+    callback pref(string, string);
+    callback reset-section(string);
+    callback reset-all();
+    callback move-home(int, int);
+    callback unhide(int);
+    callback pick-bg-image();
+    callback check-updates();
+    callback install-update();
+    callback feedback();
+    property <string> q: query.to-lowercase();
+    // The open category; Rust remembers it between visits.
+    in-out property <int> current;
+    // 0..1 page-switch animation, flipped by Rust after each switch.
+    in property <float> fade: 1;
+    callback page(int);
+    pure function show(i: int, words: string) -> bool {
+        if root.q == "" {
+            return root.current == i;
+        }
+        let w = words.to-lowercase();
+        return w.replace-all(root.q, "") != w;
+    }
+    background: Theme.surface;
+    animate background { duration: Theme.medium; }
+    border-radius: Theme.radius;
+    clip: true;
+
+    VerticalLayout {
+        padding-left: Theme.view-pad;
+        padding-right: Theme.view-pad;
+        padding-top: 24px;
+        // .settings-top
+        HorizontalLayout {
+            spacing: 16px;
+            padding-bottom: 16px;
+            Text {
+                text: L.settings;
+                font-size: 32px;
+                font-weight: 700;
+                letter-spacing: -0.64px;
+                color: Theme.text;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            VerticalLayout {
+                alignment: center;
+                all := Pressable {
+                    height: 36px;
+                    width: at.preferred-width + 28px;
+                    border-radius: 18px;
+                    border-width: 1px;
+                    border-color: self.hovered ? Theme.strong : Theme.border;
+                    label: L.reset-all;
+                    clicked => { root.reset-all(); }
+                    at := Text {
+                        text: L.reset-all;
+                        font-size: 13px;
+                        font-weight: 700;
+                        color: Theme.text;
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 24px;
+            // .settings-nav
+            VerticalLayout {
+                width: root.width < 900px ? 0 : 200px;
+                visible: root.width >= 900px;
+                alignment: start;
+                spacing: 2px;
+                Rectangle {
+                    height: 40px;
+                    border-radius: 20px;
+                    border-width: 1px;
+                    border-color: search.has-focus ? Theme.strong : Theme.border;
+                    background: Theme.raise;
+                    if search.text == "": Text {
+                        x: 14px;
+                        text: L.settings-search;
+                        color: Theme.muted;
+                        height: parent.height;
+                        vertical-alignment: center;
+                    }
+                    search := TextInput {
+                        x: 14px;
+                        width: parent.width - 28px;
+                        text <=> root.query;
+                        color: Theme.text;
+                        single-line: true;
+                        vertical-alignment: center;
+                        accessible-label: L.settings-search;
+                    }
+                }
+                Rectangle { height: 8px; }
+                nav-keys := FocusScope {
+                    height: 0;
+                    key-pressed(e) => {
+                        if e.text == Key.DownArrow || e.text == Key.UpArrow {
+                            root.page(mod(root.current + (e.text == Key.DownArrow ? 1 : 9), 10));
+                            return accept;
+                        }
+                        reject
+                    }
+                }
+                for name[i] in [
+                    L.appearance, L.layout-section, L.playback, L.sound-enhancer, L.library-section,
+                    L.window-section, "Discord", L.language-section, L.updates-section, L.about,
+                ]: Pressable {
+                    height: 36px;
+                    border-radius: 6px;
+                    label: name;
+                    background: root.current == i ? Theme.selected : self.hovered ? Theme.hover : transparent;
+                    animate background { duration: Theme.fast; }
+                    clicked => {
+                        root.query = "";
+                        root.page(i);
+                        nav-keys.focus();
+                    }
+                    Text {
+                        x: 12px;
+                        text: name;
+                        font-weight: 600;
+                        color: root.current == i || parent.hovered ? Theme.text : Theme.muted;
+                    }
+                }
+            }
+            flick := Flickable {
+                opacity: root.fade;
+                content := VerticalLayout {
+                    x: (1 - root.fade) * 12px;
+                    alignment: start;
+                    max-width: 680px;
+                    padding-bottom: 48px;
+
+                    if root.show(0, L.appearance + " " + L.theme + " " + L.theme-dark + " " + L.theme-black + " " + L.theme-light + " " + L.appearance + " " + L.accent + " " + L.custom-color + " " + L.background + " " + L.bg-none + " " + L.bg-solid + " " + L.bg-gradient + " " + L.bg-image + " " + L.bg-cover + " " + L.bg-blur + " " + L.bg-dim + " " + L.panel-opacity + " " + L.corner-radius + " " + L.radius-sharp + " " + L.radius-normal + " " + L.radius-round + " " + L.text-size + " " + L.font + " Inter " + L.font-system + " " + L.density + " " + L.density-compact + " " + L.density-comfortable + " " + L.density-spacious + " " + L.animations + " " + L.motion-system + " " + L.motion-on + " " + L.motion-off): VerticalLayout {
+                        SectionBar {
+                            title: L.appearance;
+                            reset => { root.reset-section("appearance"); }
+                        }
+                        Setting {
+                            query: root.q;
+                            words: L.theme + " " + L.theme-dark + " " + L.theme-black + " " + L.theme-light + " " + L.appearance;
+                            Row {
+                                label: L.theme;
+                                Select {
+                                    options: [L.theme-dark, L.theme-black, L.theme-light];
+                                    current: root.p.theme;
+                                    label: L.theme;
+                                    picked(i) => { root.pref("theme", ["dark", "black", "light"][i]); }
+                                }
+                            }
+                        }
+                        Setting {
+                            query: root.q;
+                            words: L.accent + " " + L.custom-color;
+                            Row {
+                                label: L.accent;
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    for a in [
+                                        { name: "green", dark: #1ed760, light: #0e7a37 },
+                                        { name: "blue", dark: #5aa9ff, light: #1a5fc4 },
+                                        { name: "purple", dark: #b590ff, light: #6b3fd1 },
+                                        { name: "pink", dark: #ff7ab8, light: #bf2470 },
+                                        { name: "orange", dark: #ffa04d, light: #a84d00 },
+                                        { name: "red", dark: #ff6b6f, light: #c0252c },
+                                        { name: "teal", dark: #2dd4bf, light: #0b7568 },
+                                    ]: VerticalLayout {
+                                        alignment: center;
+                                        Swatch {
+                                            c: Theme.light ? a.light : a.dark;
+                                            on: root.p.accent == a.name;
+                                            label: a.name == "green" ? L.green : a.name == "blue" ? L.blue : a.name == "purple" ? L.purple : a.name == "pink" ? L.pink : a.name == "orange" ? L.orange : a.name == "red" ? L.red : L.teal;
+                                            clicked => { root.pref("accent", a.name); }
+                                        }
+                                    }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Swatch {
+                                            custom: true;
+                                            on: root.p.accent == "custom";
+                                            label: L.custom-color;
+                                            clicked => { root.pref("accent", "custom"); }
+                                        }
+                                    }
+                                }
+                            }
+                            Row {
+                                label: L.custom-color;
+                                ColorField {
+                                    hex: root.p.custom-hex;
+                                    swatch: Theme.accent;
+                                    label: L.custom-color;
+                                    apply(h) => { root.pref("accentCustom", h); }
+                                }
+                            }
+                            Hint { text: root.p.accent-adjusted ? L.accent-adjusted : L.custom-color-hint; }
+                        }
+                        Setting {
+                            query: root.q;
+                            words: L.background + " " + L.bg-none + " " + L.bg-solid + " " + L.bg-gradient + " " + L.bg-image + " " + L.bg-cover + " " + L.bg-blur + " " + L.bg-dim + " " + L.panel-opacity;
+                            Row {
+                                label: L.background;
+                                Select {
+                                    options: [L.bg-none, L.bg-solid, L.bg-gradient, L.bg-image, L.bg-cover];
+                                    current: root.p.bg-type;
+                                    label: L.background;
+                                    picked(i) => { root.pref("bgType", ["none", "solid", "gradient", "image", "cover"][i]); }
+                                }
+                            }
+                            if root.p.bg-type == 1 || root.p.bg-type == 2: Row {
+                                label: L.bg-color1;
+                                ColorField {
+                                    hex: root.p.bg-c1;
+                                    swatch: Theme.bg-c1;
+                                    label: L.bg-color1;
+                                    apply(h) => { root.pref("bgC1", h); }
+                                }
+                            }
+                            if root.p.bg-type == 2: Row {
+                                label: L.bg-color2;
+                                ColorField {
+                                    hex: root.p.bg-c2;
+                                    swatch: Theme.bg-c2;
+                                    label: L.bg-color2;
+                                    apply(h) => { root.pref("bgC2", h); }
+                                }
+                            }
+                            if root.p.bg-type == 2: RangeRow {
+                                label: L.bg-angle;
+                                maximum: 360;
+                                step: 5;
+                                unit: "°";
+                                value: root.p.bg-angle;
+                                changed(v) => { root.pref("bgAngle", round(v)); }
+                            }
+                            if root.p.bg-type == 3: Row {
+                                label: L.bg-image-file;
+                                TextBtn {
+                                    height: 36px;
+                                    text: L.choose-image;
+                                    clicked => { root.pick-bg-image(); }
+                                }
+                            }
+                            if root.p.bg-type >= 3: RangeRow {
+                                label: L.bg-blur;
+                                maximum: 40;
+                                step: 2;
+                                unit: "px";
+                                live: false;
+                                value: root.p.bg-blur;
+                                changed(v) => { root.pref("bgBlur", round(v)); }
+                            }
+                            if root.p.bg-type >= 1: RangeRow {
+                                label: L.bg-dim;
+                                maximum: 90;
+                                step: 5;
+                                unit: "%";
+                                value: root.p.bg-dim;
+                                changed(v) => { root.pref("bgDim", round(v)); }
+                            }
+                            if root.p.bg-type >= 1: RangeRow {
+                                label: L.panel-opacity;
+                                minimum: 20;
+                                maximum: 100;
+                                step: 5;
+                                unit: "%";
+                                value: root.p.panel-opacity;
+                                changed(v) => { root.pref("panelOpacity", round(v)); }
+                            }
+                            if root.p.bg-type >= 1 && root.p.contrast-clamped: Hint { text: L.contrast-clamped; }
+                        }
+                        Setting {
+                            query: root.q;
+                            words: L.corner-radius + " " + L.radius-sharp + " " + L.radius-normal + " " + L.radius-round;
+                            Row {
+                                label: L.corner-radius;
+                                Select {
+                                    options: [L.radius-sharp, L.radius-normal, L.radius-round];
+                                    current: root.p.radius;
+                                    label: L.corner-radius;
+                                    picked(i) => { root.pref("radius", ["sharp", "normal", "round"][i]); }
+                                }
+                            }
+                        }
+                        Setting {
+                            query: root.q;
+                            words: L.text-size;
+                            RangeRow {
+                                label: L.text-size;
+                                minimum: 90;
+                                maximum: 125;
+                                step: 5;
+                                unit: "%";
+                                live: false;
+                                value: root.p.ui-scale;
+                                changed(v) => { root.pref("uiScale", round(v)); }
+                            }
+                        }
+                        Setting {
+                            query: root.q;
+                            words: L.font + " Inter " + L.font-system;
+                            Row {
+                                label: L.font;
+                                Select {
+                                    options: ["Inter", L.font-system];
+                                    current: root.p.font;
+                                    label: L.font;
+                                    picked(i) => { root.pref("font", ["inter", "system"][i]); }
+                                }
+                            }
+                        }
+                        Setting {
+                            query: root.q;
+                            words: L.density + " " + L.density-compact + " " + L.density-comfortable + " " + L.density-spacious;
+                            Row {
+                                label: L.density;
+                                Select {
+                                    options: [L.density-compact, L.density-comfortable, L.density-spacious];
+                                    current: root.p.density;
+                                    label: L.density;
+                                    picked(i) => { root.pref("density", ["compact", "comfortable", "spacious"][i]); }
+                                }
+                            }
+                        }
+                        Setting {
+                            query: root.q;
+                            words: L.animations + " " + L.motion-system + " " + L.motion-on + " " + L.motion-off;
+                            Row {
+                                label: L.animations;
+                                Select {
+                                    options: [L.motion-system, L.motion-on, L.motion-off];
+                                    current: root.p.motion;
+                                    label: L.animations;
+                                    picked(i) => { root.pref("motion", ["system", "on", "off"][i]); }
+                                }
+                            }
+                            if root.p.system-reduced: Hint { text: L.motion-hint; }
+                        }
+                    }
+
+                    if root.show(1, L.layout-section + " " + L.sidebar-side + " " + L.side-left + " " + L.side-right + " " + L.sidebar-width + " " + L.bar-style + " " + L.bar-standard + " " + L.bar-compact + " " + L.right-panel + " " + L.panel-closed + " " + L.queue + " " + L.recently-played + " " + L.home-sections + " " + L.recently-played + " " + L.daily-mixes + " " + L.made-for-you + " " + L.recommended-playlists + " " + L.card-size + " " + L.size-small + " " + L.size-medium + " " + L.size-large + " " + L.show-quality + " " + L.show-lyrics-button): VerticalLayout {
+                        SectionBar {
+                            title: L.layout-section;
+                            reset => { root.reset-section("layout"); }
+                        }
+                        Setting {
+                            query: root.q;
+                            words: L.sidebar-side + " " + L.side-left + " " + L.side-right;
+                            Row {
+                                label: L.sidebar-side;
+                                Select {
+                                    options: [L.side-left, L.side-right];
+                                    current: root.p.side;
+                                    label: L.sidebar-side;
+                                    picked(i) => { root.pref("sidebarSide", ["left", "right"][i]); }
+                                }
+                            }
+                        }
+                        Setting {
+                            query: root.q;
+                            words: L.sidebar-width;
+                            RangeRow {
+                                label: L.sidebar-width;
+                                minimum: 220;
+                                maximum: 480;
+                                step: 10;
+                                unit: "px";
+                                value: root.p.side-width;
+                                changed(v) => { root.pref("sidebarWidth", round(v)); }
+                            }
+                        }
+                        Setting {
+                            query: root.q;
+                            words: L.bar-style + " " + L.bar-standard + " " + L.bar-compact;
+                            Row {
+                                label: L.bar-style;
+                                Select {
+                                    options: [L.bar-standard, L.bar-compact];
+                                    current: root.p.bar;
+                                    label: L.bar-style;
+                                    picked(i) => { root.pref("barStyle", ["standard", "compact"][i]); }
+                                }
+                            }
+                        }
+                        Setting {
+                            query: root.q;
+                            words: L.right-panel + " " + L.panel-closed + " " + L.queue + " " + L.recently-played;
+                            Row {
+                                label: L.right-panel;
+                                Select {
+                                    options: [L.panel-closed, L.queue, L.recently-played];
+                                    current: root.p.right-panel;
+                                    label: L.right-panel;
+                                    picked(i) => { root.pref("rightPanel", ["closed", "queue", "recent"][i]); }
+                                }
+                            }
+                        }
+                        Setting {
+                            query: root.q;
+                            words: L.home-sections + " " + L.recently-played + " " + L.daily-mixes + " " + L.made-for-you + " " + L.recommended-playlists;
+                            Text {
+                                text: L.home-sections;
+                                font-weight: 600;
+                                color: Theme.text;
+                                height: 32px;
+                                vertical-alignment: center;
+                            }
+                            for sec[i] in root.home-sections: HorizontalLayout {
+                                spacing: 8px;
+                                height: 40px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Switch {
+                                        checked: sec.shown;
+                                        label: sec.label;
+                                        toggled(on) => { root.pref("homeSection:" + sec.id, on ? "on" : "off"); }
+                                    }
+                                }
+                                Text {
+                                    text: sec.label;
+                                    color: Theme.text;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                }
+                                IconBtn {
+                                    y: 4px;
+                                    width: 32px;
+                                    height: 32px;
+                                    icon: Icons.back;
+                                    icon-size: 16px;
+                                    enabled: i > 0;
+                                    transform-rotation: 90deg;
+                                    label: L.move-up.replace-all("{name}", sec.label);
+                                    clicked => { root.move-home(i, i - 1); }
+                                }
+                                IconBtn {
+                                    y: 4px;
+                                    width: 32px;
+                                    height: 32px;
+                                    icon: Icons.forward;
+                                    icon-size: 16px;
+                                    enabled: i < root.home-sections.length - 1;
+                                    transform-rotation: 90deg;
+                                    label: L.move-down.replace-all("{name}", sec.label);
+                                    clicked => { root.move-home(i, i + 1); }
+                                }
+                            }
+                        }
+                        Setting {
+                            query: root.q;
+                            words: L.card-size + " " + L.size-small + " " + L.size-medium + " " + L.size-large;
+                            Row {
+                                label: L.card-size;
+                                Select {
+                                    options: [L.size-small, L.size-medium, L.size-large];
+                                    current: root.p.card-size;
+                                    label: L.card-size;
+                                    picked(i) => { root.pref("cardSize", ["small", "medium", "large"][i]); }
+                                }
+                            }
+                        }
+                        Setting {
+                            query: root.q;
+                            words: L.show-quality;
+                            Row {
+                                label: L.show-quality;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Switch {
+                                        checked: root.p.show-quality;
+                                        label: L.show-quality;
+                                        toggled(on) => { root.pref("showQuality", on ? "on" : "off"); }
+                                    }
+                                }
+                            }
+                        }
+                        Setting {
+                            query: root.q;
+                            words: L.show-lyrics-button;
+                            Row {
+                                label: L.show-lyrics-button;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Switch {
+                                        checked: root.p.show-lyrics;
+                                        label: L.show-lyrics-button;
+                                        toggled(on) => { root.pref("showLyricsBtn", on ? "on" : "off"); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if root.show(2, L.playback + " " + L.audio-quality + " " + L.quality-high + " " + L.quality-saver + " " + L.crossfade + " " + L.crossfade-hint + " " + L.autoplay + " " + L.autoplay-hint + " " + L.resume + " " + L.resume-hint): VerticalLayout {
+                        SectionBar {
+                            title: L.playback;
+                            reset => { root.reset-section("playback"); }
+                        }
+                        Setting {
+                            query: root.q;
+                            words: L.audio-quality + " " + L.quality-high + " " + L.quality-saver;
+                            Row {
+                                label: L.audio-quality;
+                                Select {
+                                    options: [L.quality-high, L.quality-saver];
+                                    current: root.p.quality;
+                                    label: L.audio-quality;
+                                    picked(i) => { root.pref("quality", ["high", "saver"][i]); }
+                                }
+                            }
+                        }
+                        Setting {
+                            query: root.q;
+                            words: L.crossfade + " " + L.crossfade-hint;
+                            RangeRow {
+                                label: L.crossfade;
+                                maximum: 12;
+                                step: 1;
+                                unit: root.p.crossfade == 0 ? "" : " s";
+                                value: root.p.crossfade;
+                                changed(v) => { root.pref("crossfade", round(v)); }
+                            }
+                            Hint { text: L.crossfade-hint; }
+                        }
+                        Setting {
+                            query: root.q;
+                            words: L.autoplay + " " + L.autoplay-hint;
+                            Row {
+                                label: L.autoplay;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Switch {
+                                        checked: root.p.autoplay;
+                                        label: L.autoplay;
+                                        toggled(on) => { root.pref("autoplay", on ? "on" : "off"); }
+                                    }
+                                }
+                            }
+                            Hint { text: L.autoplay-hint; }
+                        }
+                        Setting {
+                            query: root.q;
+                            words: L.resume + " " + L.resume-hint;
+                            Row {
+                                label: L.resume;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Switch {
+                                        checked: root.p.resume;
+                                        label: L.resume;
+                                        toggled(on) => { root.pref("resume", on ? "on" : "off"); }
+                                    }
+                                }
+                            }
+                            Hint { text: L.resume-hint; }
+                        }
+                    }
+
+                    if root.show(3, L.sound-enhancer + " " + L.sound-enhancer + " " + L.fx-preset + " " + L.fx-spatial + " " + L.fx-bass + " " + L.fx-normalize + " " + L.fx-crossfeed + " EQ"): VerticalLayout {
+                        SectionBar {
+                            title: L.sound-enhancer;
+                            reset => { root.reset-section("sound"); }
+                        }
+                        Setting {
+                            query: root.q;
+                            words: L.sound-enhancer + " " + L.fx-preset + " " + L.fx-spatial + " " + L.fx-bass + " " + L.fx-normalize + " " + L.fx-crossfeed + " EQ";
+                            Row {
+                                label: L.fx-preset;
+                                Select {
+                                    options: [L.fx-off, L.fx-clarity, L.fx-preset-bass, L.fx-vocal, L.fx-preset-spatial, L.fx-night, L.fx-custom];
+                                    current: root.p.fx-preset;
+                                    label: L.fx-preset;
+                                    picked(i) => { root.pref("fxPreset", ["off", "clarity", "bass", "vocal", "spatial", "night", "custom"][i]); }
+                                }
+                            }
+                            // .fx-eq: six vertical band sliders, only for the Custom preset.
+                            if root.p.fx-preset == 6: Rectangle {
+                                height: 160px;
+                                border-radius: 8px;
+                                background: Theme.raise;
+                                HorizontalLayout {
+                                    padding: 12px;
+                                    spacing: 8px;
+                                    for band[i] in ["60", "150", "400", "1k", "2.4k", "15k"]: VerticalLayout {
+                                        spacing: 6px;
+                                        Rectangle {
+                                            vertical-stretch: 1;
+                                            property <float> v: root.p.fx-eq[i];
+                                            property <float> frac: (v + 12) / 24;
+                                            Rectangle {
+                                                width: 4px;
+                                                border-radius: 2px;
+                                                background: Theme.track;
+                                            }
+                                            Rectangle {
+                                                y: parent.height * (1 - parent.frac) - 6px;
+                                                width: 12px;
+                                                height: 12px;
+                                                border-radius: 6px;
+                                                background: band-ta.has-hover || band-ta.pressed ? Theme.accent : Theme.strong;
+                                            }
+                                            band-ta := TouchArea {
+                                                mouse-cursor: MouseCursor.pointer;
+                                                pointer-event(e) => {
+                                                    if e.kind == PointerEventKind.up {
+                                                        root.pref("fxEq:" + i, round(12 - clamp(self.mouse-y / self.height, 0, 1) * 24));
+                                                    }
+                                                }
+                                            }
+                                            accessible-role: slider;
+                                            accessible-label: L.fx-band.replace-all("{band}", band + " Hz");
+                                            accessible-value: round(v);
+                                        }
+                                        Text {
+                                            text: band;
+                                            font-size: 11px;
+                                            color: Theme.muted;
+                                            horizontal-alignment: center;
+                                        }
+                                    }
+                                }
+                            }
+                            Row {
+                                label: L.fx-spatial;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Switch {
+                                        checked: root.p.spatial;
+                                        label: L.fx-spatial;
+                                        toggled(on) => { root.pref("fxSpatial", on ? "on" : "off"); }
+                                    }
+                                }
+                            }
+                            RangeRow {
+                                label: L.fx-spatial-amount;
+                                maximum: 100;
+                                unit: "%";
+                                value: root.p.spatial-amount;
+                                changed(v) => { root.pref("fxSpatialAmount", round(v)); }
+                            }
+                            Row {
+                                label: L.fx-bass;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Switch {
+                                        checked: root.p.bass;
+                                        label: L.fx-bass;
+                                        toggled(on) => { root.pref("fxBass", on ? "on" : "off"); }
+                                    }
+                                }
+                            }
+                            RangeRow {
+                                label: L.fx-bass-amount;
+                                maximum: 9;
+                                unit: " dB";
+                                value: root.p.bass-db;
+                                changed(v) => { root.pref("fxBassDb", round(v)); }
+                            }
+                            Row {
+                                label: L.fx-normalize;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Switch {
+                                        checked: root.p.normalize;
+                                        label: L.fx-normalize;
+                                        toggled(on) => { root.pref("fxNormalize", on ? "on" : "off"); }
+                                    }
+                                }
+                            }
+                            Row {
+                                label: L.fx-crossfeed;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Switch {
+                                        checked: root.p.crossfeed;
+                                        label: L.fx-crossfeed;
+                                        toggled(on) => { root.pref("fxCrossfeed", on ? "on" : "off"); }
+                                    }
+                                }
+                            }
+                            Hint { text: L.fx-hint; }
+                        }
+                    }
+
+                    if root.show(4, L.library-section + " " + L.auto-download + " " + L.hidden-title + " " + L.unhide): VerticalLayout {
+                        SectionBar {
+                            title: L.library-section;
+                            reset => { root.reset-section("library"); }
+                        }
+                        Setting {
+                            query: root.q;
+                            words: L.auto-download;
+                            Row {
+                                label: L.auto-download;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Switch {
+                                        checked: root.p.auto-download;
+                                        label: L.auto-download;
+                                        toggled(on) => { root.pref("autoDownload", on ? "on" : "off"); }
+                                    }
+                                }
+                            }
+                        }
+                        Setting {
+                            query: root.q;
+                            words: L.hidden-title + " " + L.unhide;
+                            Text {
+                                text: L.hidden-title;
+                                font-weight: 600;
+                                color: Theme.text;
+                                height: 32px;
+                                vertical-alignment: center;
+                            }
+                            if root.hidden.length == 0: Hint { text: L.hidden-empty; }
+                            for h[i] in root.hidden: HorizontalLayout {
+                                height: 44px;
+                                spacing: 12px;
+                                Text {
+                                    text: h.label;
+                                    color: Theme.text;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    TextBtn {
+                                        height: 32px;
+                                        text: L.unhide;
+                                        clicked => { root.unhide(i); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if root.show(5, L.window-section + " " + L.close-to-tray + " " + L.close-to-tray-hint): VerticalLayout {
+                        SectionBar {
+                            title: L.window-section;
+                            reset => { root.reset-section("window"); }
+                        }
+                        Setting {
+                            query: root.q;
+                            words: L.close-to-tray + " " + L.close-to-tray-hint;
+                            Row {
+                                label: L.close-to-tray;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Switch {
+                                        checked: root.p.close-to-tray;
+                                        label: L.close-to-tray;
+                                        toggled(on) => { root.pref("closeToTray", on ? "on" : "off"); }
+                                    }
+                                }
+                            }
+                            Hint { text: L.close-to-tray-hint; }
+                        }
+                    }
+
+                    if root.show(6, "Discord" + " " + "discord " + L.discord-show): VerticalLayout {
+                        SectionBar {
+                            title: "Discord";
+                            reset => { root.reset-section("discord"); }
+                        }
+                        Setting {
+                            query: root.q;
+                            words: "discord " + L.discord-show;
+                            Row {
+                                label: L.discord-show;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Switch {
+                                        checked: root.p.discord;
+                                        label: L.discord-show;
+                                        toggled(on) => { root.pref("discord", on ? "on" : "off"); }
+                                    }
+                                }
+                            }
+                            Text {
+                                text: root.p.discord-status;
+                                color: Theme.text;
+                                font-size: 12px;
+                            }
+                        }
+                    }
+
+                    if root.show(7, L.language-section + " " + L.language + " English Bahasa Indonesia"): VerticalLayout {
+                        SectionBar {
+                            title: L.language-section;
+                            reset => { root.reset-section("language"); }
+                        }
+                        Setting {
+                            query: root.q;
+                            words: L.language + " English Bahasa Indonesia";
+                            Row {
+                                label: L.language;
+                                Select {
+                                    options: ["English", "Bahasa Indonesia"];
+                                    current: root.p.lang;
+                                    label: L.language;
+                                    picked(i) => { root.pref("lang", ["en", "id"][i]); }
+                                }
+                            }
+                        }
+                    }
+
+                    if root.show(8, L.updates-section + " " + L.updates-section + " " + L.updates-check): VerticalLayout {
+                        SectionBar {
+                            title: L.updates-section;
+                            resettable: false;
+                        }
+                        Setting {
+                            query: root.q;
+                            words: L.updates-section + " " + L.updates-check + " " + L.updates-auto;
+                            HorizontalLayout {
+                                spacing: 12px;
+                                min-height: 44px;
+                                Text {
+                                    text: root.p.version;
+                                    color: Theme.text;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                }
+                                if root.p.update-ready: VerticalLayout {
+                                    alignment: center;
+                                    TextBtn {
+                                        primary: true;
+                                        height: 36px;
+                                        text: L.updates-install;
+                                        clicked => { root.install-update(); }
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    TextBtn {
+                                        height: 36px;
+                                        text: L.updates-check;
+                                        clicked => { root.check-updates(); }
+                                    }
+                                }
+                            }
+                            Row {
+                                label: L.updates-auto;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Switch {
+                                        checked: root.p.updates-enabled;
+                                        label: L.updates-auto;
+                                        toggled(on) => { root.pref("updates", on ? "on" : "off"); }
+                                    }
+                                }
+                            }
+                            if root.p.update-status != "": Hint { text: root.p.update-status; }
+                        }
+                    }
+
+                    if root.show(9, L.about + " " + L.server-address + " " + L.server-hint + " " + L.about + " " + L.send-feedback): VerticalLayout {
+                        SectionBar {
+                            title: L.about;
+                            reset => { root.reset-section("about"); }
+                        }
+                        Setting {
+                            query: root.q;
+                            words: L.server-address + " " + L.server-hint;
+                            Field {
+                                label: L.server-address;
+                                text: root.p.server;
+                                placeholder: "http://127.0.0.1:7878";
+                                accepted(t) => { root.pref("server", t); }
+                            }
+                            Hint { text: L.server-hint; }
+                            if root.p.server-error != "": Text {
+                                text: root.p.server-error;
+                                color: Theme.danger-text;
+                                font-size: 13px;
+                                wrap: word-wrap;
+                            }
+                        }
+                        Setting {
+                            query: root.q;
+                            words: L.about + " " + L.send-feedback;
+                            Hint { text: root.p.version; }
+                            HorizontalLayout {
+                                alignment: start;
+                                padding-top: 8px;
+                                TextBtn {
+                                    text: L.send-feedback;
+                                    clicked => { root.feedback(); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
