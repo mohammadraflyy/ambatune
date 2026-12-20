@@ -2,8 +2,8 @@
 # and appends one markdown row per run.
 #   -Exe <path>          launch it, wait -Warmup seconds, then sample
 #   -ProcessName <name>  attach to the running process instead (set up the scenario first)
-# The server subtree (ambatune-server.exe and its yt-dlp/deno runs) is left out: the
-# targets are for the client tree, and the server is the same binary in v0.x and v2.
+# Up to 2.1 the server subtree (ambatune-server.exe and its yt-dlp/deno runs) is left out: the
+# targets were for the client tree. From 2.2 the server runs inside the app and is counted.
 # Columns: working set, private working set (Task Manager's "Memory"), private bytes, CPU %.
 param(
     [string]$Exe,

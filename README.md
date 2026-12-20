@@ -1,12 +1,12 @@
 # Ambatune
 
-A desktop music player for Windows that plays audio from YouTube. Version 2 is a native Rust app (`app/`, UI in [Slint](https://slint.dev)) with its own audio engine (`audio/`) and a small local server (`server/`) that uses [yt-dlp](https://github.com/yt-dlp/yt-dlp) to search and stream. The 0.x Tauri app stays in `client/` as the rollback build.
+A desktop music player for Windows that plays audio from YouTube. Version 2 is a native Rust app (`app/`, UI in [Slint](https://slint.dev)) with its own audio engine (`audio/`) and a small local server (`server/`, running inside the app) that uses [yt-dlp](https://github.com/yt-dlp/yt-dlp) to search and stream. The 0.x Tauri app stays in `client/` as the rollback build.
 
 Ambatune is a personal hobby project. Streaming from YouTube this way is against YouTube's Terms of Service; use it for personal listening only, at your own risk. It is not affiliated with YouTube or Google.
 
 ## Download
 
-Get `Ambatune_<version>_x64-setup.exe` from the [latest release](https://github.com/mohammadraflyy/ambatune/releases/latest) and run it. It installs for the current user only, so no admin rights are needed. The installer includes the server, yt-dlp and Deno (the JavaScript runtime yt-dlp needs for YouTube).
+Get `Ambatune_<version>_x64-setup.exe` from the [latest release](https://github.com/mohammadraflyy/ambatune/releases/latest) and run it. It installs for the current user only, so no admin rights are needed. On first start the app downloads yt-dlp and Deno (the JavaScript runtime yt-dlp needs for YouTube).
 
 Coming from 0.x: the update installs over the old app in the same folder. Your library (playlists, likes, downloads, history) stays where it is, and on the first start version 2 copies your 0.x settings (theme, accent, language, playback, sound and layout choices, the queue) into `settings.json` next to the library.
 
@@ -19,16 +19,16 @@ Ambatune checks for a new version 10 seconds after launch and every 6 hours, and
 Requirements: Rust (stable), CMake (the audio engine builds libopus), Node.js 22+ (for signing), and yt-dlp on `PATH`.
 
 ```sh
-cargo run --release -p server   # serves http://127.0.0.1:7878, keeps ambatune.db in the current folder
-cargo run -p app                # the app; it uses the running server instead of starting its own
+cargo run -p app                # the app, with the server inside it
+cargo run --release -p server   # optional: a standalone server on http://127.0.0.1:7878 (ambatune.db in the current folder)
 ```
 
-Without a bundled server, the server uses `yt-dlp` from `PATH` and `node` as the JavaScript runtime. It reads `AMBATUNE_DATA_DIR`, `AMBATUNE_YTDLP`, `AMBATUNE_JS_RUNTIME` and `AMBATUNE_PORT` when they are set. The app reads `AMBATUNE_DATA_DIR` too (for `settings.json`), and `AMBATUNE_RENDERER` (`software` by default).
+The app runs the server on its own thread, on port 7878 when it is free. When an Ambatune server already answers on 7878 (a standalone `cargo run -p server`, or the 0.x app), the app uses that one instead of starting its own, which is how to debug the server separately. The standalone server uses `yt-dlp` from `PATH` and `node` as the JavaScript runtime, and reads `AMBATUNE_DATA_DIR`, `AMBATUNE_YTDLP`, `AMBATUNE_JS_RUNTIME` and `AMBATUNE_PORT` when they are set. The app reads `AMBATUNE_DATA_DIR` too (for `settings.json`), and `AMBATUNE_RENDERER` (`software` by default).
 
 To build the installer locally (the private key is in `~/.tauri/ambatune.key`; NSIS's `makensis` must be installed):
 
 ```powershell
-cargo build --release -p server -p app
+cargo build --release -p app
 ./scripts/prepare-bundle.ps1    # also fetches yt-dlp and deno with SHA256 checks
 ./scripts/build-installer.ps1   # target/installer: setup exe, .sig and latest.json
 ```

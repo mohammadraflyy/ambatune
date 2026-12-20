@@ -14,6 +14,9 @@ shared = { path = "../shared" }
 tokio = { version = "1.54.2", features = ["full"] }
 tower-http = { version = "0.7.1", features = ["cors"] }
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_JobObjects"] }
+
 [[bin]]
 name = "ambatune-server"
 path = "src/main.rs"

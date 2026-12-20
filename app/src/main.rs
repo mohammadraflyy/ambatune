@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod api;
+mod backend;
 mod color;
 mod discord;
 mod extras;
@@ -13,7 +14,6 @@ mod player;
 mod prefs;
 mod runtime;
 mod settings;
-mod sidecar;
 mod single;
 mod smtc;
 mod thumbs;
@@ -236,8 +236,6 @@ thread_local! {
     static GLIDE: Timer = Timer::default();
     static IMAGES: Timer = Timer::default();
     static PUMP_UNTIL: std::cell::Cell<Instant> = std::cell::Cell::new(Instant::now());
-    /// Owns the server child (and its job object) when this app started it.
-    static SERVER: RefCell<Option<sidecar::Server>> = const { RefCell::new(None) };
 }
 
 /// Runs `f` with the app on the UI thread; worker threads reach it through this.
@@ -2090,19 +2088,18 @@ fn start_server() {
             });
             return;
         }
-        let res = sidecar::start(&data_dir(), &exe_dir, &tools);
+        let res = backend::start(&data_dir(), &tools);
         slint::invoke_from_event_loop(move || {
             let app = app_rc();
             let mut a = app.borrow_mut();
             a.ui().set_setup_active(false);
             match res {
-                Ok(server) => {
-                    a.bundled_server = Some(server.url());
-                    let base = a.settings.server.clone().unwrap_or_else(|| server.url());
+                Ok(url) => {
+                    let base = a.settings.server.clone().unwrap_or_else(|| url.clone());
+                    a.bundled_server = Some(url);
                     a.api = Some(Api::new(base));
                     a.load_hidden();
                     a.load_downloads();
-                    SERVER.with(|s| *s.borrow_mut() = Some(server));
                     a.load_home();
                     a.load_playlists();
                     a.load_likes();
@@ -2387,10 +2384,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         a.save_session();
         a.discord.send(discord::Msg::Clear).ok();
     }
-    // Let the last listen POST and the presence clear go out before the server is killed.
+    // Let the last listen POST and the presence clear go out before the process (and its server) ends.
     std::thread::sleep(Duration::from_millis(300));
     drop(tray);
-    SERVER.with(|s| s.borrow_mut().take());
     Ok(())
 }
 

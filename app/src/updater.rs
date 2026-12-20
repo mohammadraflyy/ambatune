@@ -64,7 +64,7 @@ pub fn verify(data: &[u8], signature_b64: &str) -> Result<(), String> {
 }
 
 /// Downloads and verifies the installer, reporting (bytes so far, total), then returns its path;
-/// the caller stops the server, runs it and quits.
+/// the caller runs it and quits.
 pub fn download(client: &reqwest::blocking::Client, update: &Update, progress: impl Fn(u64, Option<u64>)) -> Result<PathBuf, String> {
     use std::io::Read;
     let mut res = client.get(&update.url).send().and_then(|r| r.error_for_status()).map_err(|e| e.to_string())?;

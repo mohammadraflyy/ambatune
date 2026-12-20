@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::process::Stdio;
-use std::sync::LazyLock;
+use std::sync::OnceLock;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -24,14 +24,74 @@ fn id_byte(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_' || b == b'-'
 }
 
-/// Set by packaged builds, which ship their own yt-dlp; otherwise it comes from PATH.
-static BUNDLED: LazyLock<Option<String>> = LazyLock::new(|| std::env::var("AMBATUNE_YTDLP").ok());
-static JS_RUNTIME: LazyLock<String> =
-    LazyLock::new(|| std::env::var("AMBATUNE_JS_RUNTIME").unwrap_or_else(|_| "node".to_string()));
+/// A bundled yt-dlp (packaged builds ship their own; `None` takes it from PATH) and the JS
+/// runtime yt-dlp uses; set once by `configure`.
+static TOOLS: OnceLock<(Option<String>, String)> = OnceLock::new();
+
+pub fn configure(ytdlp: Option<String>, js_runtime: String) {
+    TOOLS.set((ytdlp, js_runtime)).ok();
+}
+
+fn tools() -> &'static (Option<String>, String) {
+    TOOLS.get_or_init(|| (None, "node".to_string()))
+}
 
 fn program() -> &'static str {
-    BUNDLED.as_deref().unwrap_or("yt-dlp")
+    tools().0.as_deref().unwrap_or("yt-dlp")
 }
+
+/// A yt-dlp command that opens no console window (the app has none to share).
+fn command(program: &str) -> Command {
+    let mut cmd = Command::new(program);
+    #[cfg(windows)]
+    cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    cmd
+}
+
+/// Puts a just-started yt-dlp in a job that the OS kills when this process exits or crashes, so
+/// no yt-dlp or deno outlives the server, which runs inside the app.
+// ponytail: the child is assigned right after it starts, not created suspended; yt-dlp's onefile
+// launcher unpacks for a while before starting its worker, which then joins the job too.
+#[cfg(windows)]
+fn add_to_job(child: &tokio::process::Child) {
+    use windows_sys::Win32::Foundation::HANDLE;
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+        SetInformationJobObject,
+    };
+    // The handle stays open for the life of the process; the OS closes it on exit.
+    static JOB: OnceLock<usize> = OnceLock::new();
+    let job = *JOB.get_or_init(|| {
+        // SAFETY: plain Win32 calls on a zero-initialised POD struct with one flag set.
+        unsafe {
+            let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            if job.is_null()
+                || SetInformationJobObject(
+                    job,
+                    JobObjectExtendedLimitInformation,
+                    &info as *const _ as *const _,
+                    std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+                ) == 0
+            {
+                eprintln!("yt-dlp job object could not be created");
+                return 0;
+            }
+            job as usize
+        }
+    });
+    if let (true, Some(handle)) = (job != 0, child.raw_handle()) {
+        // SAFETY: both handles are valid; the child's stays open while `child` lives.
+        if unsafe { AssignProcessToJobObject(job as HANDLE, handle as HANDLE) } == 0 {
+            eprintln!("could not put yt-dlp in the job object");
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn add_to_job(_: &tokio::process::Child) {}
 
 async fn run(args: &[&str]) -> Result<Vec<u8>, String> {
     run_for(args, Duration::from_secs(60)).await
@@ -39,9 +99,9 @@ async fn run(args: &[&str]) -> Result<Vec<u8>, String> {
 
 /// Runs yt-dlp and returns stdout, or the last non-empty stderr line on failure.
 async fn run_for(args: &[&str], limit: Duration) -> Result<Vec<u8>, String> {
-    let child = Command::new(program())
+    let child = command(program())
         // Without a JS runtime googlevideo returns 403 for ranges past ~1MB.
-        .args(["--js-runtimes", JS_RUNTIME.as_str()])
+        .args(["--js-runtimes", tools().1.as_str()])
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -51,6 +111,7 @@ async fn run_for(args: &[&str], limit: Duration) -> Result<Vec<u8>, String> {
         .kill_on_drop(!cfg!(windows))
         .spawn()
         .map_err(|e| format!("failed to run yt-dlp: {e}"))?;
+    add_to_job(&child);
     let mut tree = KillTree(child.id());
     let out = tokio::time::timeout(limit, child.wait_with_output())
         .await
@@ -101,11 +162,20 @@ pub async fn version() -> Result<String, String> {
 /// Updates a bundled standalone yt-dlp in the background; PATH installs (winget, pip)
 /// cannot self-update, so they are left alone.
 pub fn spawn_self_update() {
-    let Some(path) = BUNDLED.clone() else {
+    let Some(path) = tools().0.clone() else {
         return;
     };
     tokio::spawn(async move {
-        match Command::new(&path).arg("-U").output().await {
+        let child = command(&path)
+            .arg("-U")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn();
+        if let Ok(child) = &child {
+            add_to_job(child);
+        }
+        match async { child?.wait_with_output().await }.await {
             Ok(out) if out.status.success() => {}
             Ok(out) => eprintln!(
                 "yt-dlp -U failed: {}",

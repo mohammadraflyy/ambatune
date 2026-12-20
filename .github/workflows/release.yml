@@ -49,8 +49,8 @@ jobs:
             choco install nsis --version 3.13.0 --no-progress -y
           }
 
-      - name: Build the server and the app
-        run: cargo build --release -p server -p app
+      - name: Build the app
+        run: cargo build --release -p app
 
       - name: Build and sign the installer, write latest.json
         shell: pwsh

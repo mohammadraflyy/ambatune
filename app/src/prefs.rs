@@ -594,8 +594,6 @@ impl App {
                     app.ui().set_update_status(app.s.updates_installing.clone());
                     app.flush_listen();
                     app.save_session();
-                    // The installer overwrites the server too: stop it (and its yt-dlp runs) first.
-                    crate::SERVER.with(|s| s.borrow_mut().take());
                     match crate::updater::run_installer(&path) {
                         Ok(()) => {
                             slint::quit_event_loop().ok();

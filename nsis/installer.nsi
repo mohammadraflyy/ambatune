@@ -1,6 +1,6 @@
 ; Per-user installer for Ambatune 2. It installs over a Tauri v0.x install: same folder
-; ($LOCALAPPDATA\Ambatune), same Uninstall and manufacturer keys, same MainBinaryName (ambatune.exe)
-; and sidecar names, and it understands the switches the v0.x Tauri updater and v2's own updater
+; ($LOCALAPPDATA\Ambatune), same Uninstall and manufacturer keys and same MainBinaryName (ambatune.exe),
+; and it understands the switches the v0.x Tauri updater and v2's own updater
 ; pass: /P (passive), /UPDATE, /R (start the app when done), /ARGS ... (ignored here).
 ; Build: makensis /DVERSION=2.0.0 /DSRC=<staging dir> /DOUT=<setup.exe> installer.nsi
 
@@ -59,12 +59,13 @@ FunctionEnd
 
 Section Install
   SetOutPath $INSTDIR
-  ; The updater has just exited the app; make sure it and its server are gone before overwriting.
+  ; The updater has just exited the app; make sure it is gone before overwriting. Up to 2.1 the
+  ; server ran as its own ambatune-server.exe; since 2.2 it runs inside the app, so the old file goes.
   nsExec::Exec 'taskkill /F /IM ${MAINBINARYNAME}.exe'
   nsExec::Exec 'taskkill /F /IM ambatune-server.exe'
   Sleep 500
+  Delete "$INSTDIR\ambatune-server.exe"
   File "/oname=${MAINBINARYNAME}.exe" "${SRC}\ambatune-v2.exe"
-  File "${SRC}\ambatune-server.exe"
   ; yt-dlp and deno are not shipped: the app downloads them into runtime\ on first launch (or moves
   ; the copies an older install left here). An update leaves runtime\ alone.
   WriteUninstaller "$INSTDIR\uninstall.exe"

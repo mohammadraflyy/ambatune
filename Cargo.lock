@@ -263,11 +263,13 @@ dependencies = [
  "rusty-leveldb",
  "serde",
  "serde_json",
+ "server",
  "sha2",
  "shared",
  "slint",
  "slint-build",
  "souvlaki",
+ "tokio",
  "windows-sys 0.61.2",
  "zip",
 ]
@@ -3200,8 +3202,6 @@ dependencies = [
 [[package]]
 name = "i-slint-renderer-software"
 version = "1.19.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5ec483856c0dc16a6ad3d9048162231db2e018a389625967ce975ad8025d9b33"
 dependencies = [
  "bytemuck",
  "clru",
@@ -6265,6 +6265,7 @@ dependencies = [
  "shared",
  "tokio",
  "tower-http 0.7.1",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
