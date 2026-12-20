@@ -81,12 +81,18 @@ component Setting inherits VerticalLayout {
     in property <string> query;
     property <string> w: words.to-lowercase();
     visible: query == "" || w.replace-all(query, "") != w;
-    padding-top: 10px;
-    padding-bottom: 10px;
+    padding-top: 12px;
+    spacing: 6px;
     @children
+    // The divider sits at the bottom of this, so it keeps the same 12px from the last hint or
+    // button above it as from the next setting's top padding below it.
     Rectangle {
-        height: 1px;
-        background: Theme.line;
+        height: 7px;
+        Rectangle {
+            y: parent.height - 1px;
+            height: 1px;
+            background: Theme.line;
+        }
     }
 }
 
