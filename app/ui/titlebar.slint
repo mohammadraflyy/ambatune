@@ -67,7 +67,8 @@ export component TitleBar inherits Rectangle {
         input.clear-focus();
     }
     height: Theme.bar;
-    background: Theme.bg;
+    // With a custom background the window's backdrop shows through here too.
+    background: Theme.has-backdrop ? transparent : Theme.bg;
 
     // Everything not covered by a control drags the window (double-click is detected in Rust).
     TouchArea {
