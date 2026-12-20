@@ -1,0 +1,67 @@
+import "../fonts/InterVariable.ttf";
+
+export enum ThemeMode { dark, black, light }
+
+// Ported from client/ui/styles.css (:root is Dark; [data-theme="black"] and [data-theme="light"] override).
+// Accent pairs come from Rust: a bright tone for dark surfaces, a deep one for light surfaces.
+export global Theme {
+    in-out property <ThemeMode> mode: ThemeMode.dark;
+    in-out property <color> accent-dark: #1ed760;
+    in-out property <color> accent-light: #0e7a37;
+    in-out property <color> on-accent-dark: #000000;
+    in-out property <color> on-accent-light: #ffffff;
+    in-out property <bool> reduce-motion;
+    out property <bool> light: mode == ThemeMode.light;
+    out property <bool> black: mode == ThemeMode.black;
+
+    out property <color> bg: light ? #e6e6e6 : #000000;
+    out property <color> panel: light ? #ffffff : black ? #000000 : #121212;
+    out property <color> raise: light ? #f0f0f0 : black ? #141414 : #1f1f1f;
+    out property <color> raise-2: light ? #e2e2e2 : black ? #1f1f1f : #2a2a2a;
+    out property <color> float: light ? #ffffff : black ? #1a1a1a : #282828;
+    out property <color> float-hover: light ? #ececec : black ? #2e2e2e : #3e3e3e;
+    out property <color> overlay-panel: light ? #ffffff : black ? #0a0a0a : #181818;
+    out property <color> text: light ? #121212 : #ffffff;
+    out property <color> muted: light ? #595959 : #b3b3b3;
+    out property <color> strong: light ? #121212 : #ffffff;
+    out property <color> on-strong: light ? #ffffff : #000000;
+    out property <color> accent: light ? accent-light : accent-dark;
+    out property <color> on-accent: light ? on-accent-light : on-accent-dark;
+    out property <color> accent-hover: light ? accent.mix(#000000, 0.88) : accent.mix(#ffffff, 0.85);
+    out property <color> accent-press: light ? accent.mix(#000000, 0.75) : accent.mix(#000000, 0.85);
+    out property <color> danger: #f15e6c;
+    out property <color> danger-text: light ? #b3261e : #ff8f9a;
+    out property <color> border: light ? #8a8a8a : #727272;
+    out property <color> border-hover: light ? #6a6a6a : #535353;
+    out property <color> line: light ? #0000001a : #ffffff1a;
+    out property <color> hover: light ? #0000000f : #ffffff1a;
+    out property <color> selected: light ? #0000001f : #ffffff33;
+    out property <color> tile: light ? #0000000d : #ffffff14;
+    out property <color> tile-hover: light ? #0000001a : #ffffff29;
+    out property <color> track: light ? #c8c8c8 : #4d4d4d;
+    out property <color> scroll: light ? #b0b0b0 : #5a5a5a;
+    out property <color> win-active: light ? #d0d0d0 : black ? #2a2a2a : #3a3a3a;
+    out property <color> shadow: light ? #0000002e : #00000080;
+    out property <color> backdrop: light ? #00000066 : #000000b3;
+    out property <color> toast: light ? #212121 : #ffffff;
+    out property <color> on-toast: light ? #ffffff : #000000;
+    out property <color> toast-error: #ffd6da;
+    // Covers tint headers only lightly in Light so dark text keeps its contrast.
+    out property <float> tint-mix: light ? 0.28 : 1.0;
+    out property <float> lyrics-mix: light ? 0.22 : 0.6;
+    out property <float> lyric-past: light ? 0.6 : 0.5;
+    out property <float> lyric-next: light ? 0.85 : 0.8;
+
+    out property <length> radius: 8px;
+    out property <length> view-pad: 24px;
+    out property <length> row-h: 56px;
+    out property <length> nav-h: 44px;
+    out property <length> card-min: 168px;
+    out property <length> bar: 64px;
+    out property <length> player-h: 88px;
+    out property <length> side: 300px;
+    out property <length> rail: 72px;
+    out property <length> queue-w: 320px;
+    out property <duration> fast: reduce-motion ? 0ms : 150ms;
+    out property <duration> medium: reduce-motion ? 0ms : 200ms;
+}

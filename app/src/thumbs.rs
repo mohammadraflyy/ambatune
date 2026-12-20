@@ -58,16 +58,26 @@ impl<V: Clone> Lru<V> {
     }
 }
 
-/// Decodes JPEG/PNG/WebP bytes and center-crops them to `px` x `px`.
-pub fn decode_scaled(bytes: &[u8], px: u32) -> Result<Pixels, String> {
+/// Decodes JPEG/PNG/WebP bytes and center-crops them to `px` x `px`; also returns the average colour.
+pub fn decode_scaled(bytes: &[u8], px: u32) -> Result<(Pixels, [u8; 3]), String> {
     let img = image::load_from_memory(bytes).map_err(|e| e.to_string())?;
     let rgba = img.resize_to_fill(px, px, image::imageops::FilterType::Triangle).to_rgba8();
-    Ok(SharedPixelBuffer::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height()))
+    let n = (rgba.width() * rgba.height()).max(1) as u64;
+    let mut sum = [0u64; 3];
+    for p in rgba.pixels() {
+        for c in 0..3 {
+            sum[c] += p[c] as u64;
+        }
+    }
+    let avg = sum.map(|v| (v / n) as u8);
+    Ok((SharedPixelBuffer::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height()), avg))
 }
 
 /// Original bytes for `url`, from `dir` when cached there, else downloaded and stored.
-pub fn fetch(client: &reqwest::blocking::Client, dir: &Path, id: &str, url: &str) -> Result<Vec<u8>, String> {
-    let path: PathBuf = dir.join(format!("{id}.jpg"));
+pub fn fetch(client: &reqwest::blocking::Client, dir: &Path, url: &str) -> Result<Vec<u8>, String> {
+    // FNV-1a of the URL names the cache file.
+    let hash = url.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3));
+    let path: PathBuf = dir.join(format!("{hash:016x}.img"));
     if let Ok(b) = std::fs::read(&path) {
         return Ok(b);
     }
@@ -112,8 +122,9 @@ mod tests {
         image::DynamicImage::ImageRgb8(src)
             .write_to(&mut std::io::Cursor::new(&mut jpeg), image::ImageFormat::Jpeg)
             .unwrap();
-        let px = decode_scaled(&jpeg, 128).unwrap();
+        let (px, avg) = decode_scaled(&jpeg, 128).unwrap();
         assert_eq!((px.width(), px.height()), (128, 128));
+        assert!(avg[0] > 180 && avg[1] < 60, "{avg:?}");
         assert_eq!(px.as_bytes().len(), 128 * 128 * 4);
     }
 }

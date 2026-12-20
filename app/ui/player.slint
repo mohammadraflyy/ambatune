@@ -1,0 +1,484 @@
+import { ListView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { L } from "strings.slint";
+import { Pressable, IconBtn, Ctl, PlayGlyph, ThinSlider, Spinner, Pill } from "widgets.slint";
+
+export struct NowPlaying {
+    id: string,
+    title: string,
+    channel: string,
+    art: image,
+    quality: string,
+    liked: bool,
+}
+
+export component PlayerBar inherits Rectangle {
+    in property <NowPlaying> now;
+    in property <bool> has-track;
+    in property <bool> is-playing;
+    in property <bool> loading;
+    in property <float> position;
+    in property <float> duration;
+    in property <bool> shuffle;
+    in property <int> repeat; // 0 off, 1 all, 2 one
+    in property <float> volume;
+    in property <bool> lyrics-on;
+    in property <bool> queue-on;
+    in property <bool> recent-on;
+    in property <float> window-width;
+    callback play-pause();
+    callback next();
+    callback prev();
+    callback toggle-shuffle();
+    callback cycle-repeat();
+    callback seek(float);
+    callback set-volume(float);
+    callback toggle-mute();
+    callback toggle-like();
+    callback open-channel();
+    callback lyrics();
+    callback queue();
+    callback recent();
+    callback mini();
+    pure function clock(s: float) -> string {
+        if s < 0 {
+            return "0:00";
+        }
+        let t = floor(s);
+        let h = floor(t / 3600);
+        let m = floor(mod(t, 3600) / 60);
+        let sec = mod(t, 60);
+        let ss = sec < 10 ? "0" + sec : "" + sec;
+        if h > 0 {
+            return h + ":" + (m < 10 ? "0" + m : "" + m) + ":" + ss;
+        }
+        return m + ":" + ss;
+    }
+    property <float> preview;
+    background: Theme.panel;
+    border-radius: Theme.radius;
+    height: Theme.player-h;
+    property <bool> narrow: window-width < 900;
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 16px;
+        // .now
+        HorizontalLayout {
+            min-width: 180px;
+            horizontal-stretch: 1;
+            spacing: 14px;
+            padding-left: 4px;
+            if !root.has-track: Text {
+                text: L.s.pick-song;
+                color: Theme.muted;
+                font-size: 13px;
+                vertical-alignment: center;
+            }
+            if root.has-track: VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 56px;
+                    height: 56px;
+                    border-radius: 4px;
+                    clip: true;
+                    background: Theme.raise-2;
+                    Image {
+                        width: 56px;
+                        height: 56px;
+                        source: root.now.art;
+                        image-fit: ImageFit.cover;
+                    }
+                }
+            }
+            if root.has-track: VerticalLayout {
+                alignment: center;
+                Text {
+                    text: root.now.title;
+                    font-weight: 500;
+                    color: Theme.text;
+                    overflow: elide;
+                }
+                if root.now.quality != "": Text {
+                    text: root.now.quality;
+                    font-size: 11px;
+                    letter-spacing: 0.22px;
+                    color: Theme.muted;
+                }
+                ch := Pressable {
+                    height: 18px;
+                    label: root.now.channel;
+                    tab-stop: false;
+                    clicked => { root.open-channel(); }
+                    cht := Text {
+                        x: 0;
+                        width: parent.width;
+                        text: root.now.channel;
+                        font-size: 12px;
+                        color: ch.hovered ? Theme.text : Theme.muted;
+                        overflow: elide;
+                    }
+                    if ch.hovered: Rectangle {
+                        x: 0;
+                        y: parent.height - 2px;
+                        width: min(parent.width, cht.preferred-width);
+                        height: 1px;
+                        background: Theme.text;
+                    }
+                }
+            }
+            if root.has-track: VerticalLayout {
+                alignment: center;
+                Ctl {
+                    icon: root.now.liked ? Icons.heart-filled : Icons.heart;
+                    label: root.now.liked ? L.s.unlike : L.s.like;
+                    on: root.now.liked;
+                    clicked => { root.toggle-like(); }
+                }
+            }
+        }
+        // .controls
+        VerticalLayout {
+            min-width: 320px;
+            horizontal-stretch: 2;
+            alignment: center;
+            spacing: 4px;
+            HorizontalLayout {
+                alignment: center;
+                spacing: 12px;
+                Ctl {
+                    icon: Icons.shuffle;
+                    on: root.shuffle;
+                    label: L.s.shuffle;
+                    accessible-checked: root.shuffle;
+                    clicked => { root.toggle-shuffle(); }
+                }
+                Ctl {
+                    icon: Icons.prev;
+                    enabled: root.has-track;
+                    label: L.s.previous;
+                    clicked => { root.prev(); }
+                }
+                play-btn := Pressable {
+                    width: 40px;
+                    height: 40px;
+                    border-radius: 20px;
+                    enabled: root.has-track;
+                    label: root.loading ? L.s.loading : root.is-playing ? L.s.pause : L.s.play;
+                    background: Theme.strong;
+                    opacity: self.enabled ? 1 : 0.4;
+                    clicked => { root.play-pause(); }
+                    if !root.loading: PlayGlyph {
+                        playing: root.is-playing;
+                        size: 18px;
+                        color: Theme.on-strong;
+                    }
+                    if root.loading: Spinner {
+                        size: 18px;
+                        color: Theme.on-strong;
+                    }
+                }
+                Ctl {
+                    icon: Icons.next;
+                    enabled: root.has-track;
+                    label: L.s.next;
+                    clicked => { root.next(); }
+                }
+                Ctl {
+                    icon: Icons.repeat;
+                    on: root.repeat != 0;
+                    badge: root.repeat == 2 ? "1" : "";
+                    label: root.repeat == 0 ? L.s.repeat-off : root.repeat == 1 ? L.s.repeat-all : L.s.repeat-one;
+                    clicked => { root.cycle-repeat(); }
+                }
+            }
+            Rectangle {
+              height: 16px;
+              HorizontalLayout {
+                x: (parent.width - self.width) / 2;
+                width: min(640px, parent.width);
+                spacing: 8px;
+                Text {
+                    width: 44px;
+                    text: root.clock(seek.dragging ? root.preview : root.position);
+                    font-size: 12px;
+                    color: Theme.muted;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+                seek := ThinSlider {
+                    horizontal-stretch: 1;
+                    maximum: max(0, root.duration);
+                    value: root.position;
+                    step: 5;
+                    enabled: root.has-track;
+                    label: L.s.seek;
+                    changed(v) => { root.preview = v; }
+                    released(v) => { root.seek(v); }
+                }
+                Text {
+                    width: 44px;
+                    text: root.clock(root.duration);
+                    font-size: 12px;
+                    color: Theme.muted;
+                    vertical-alignment: center;
+                }
+              }
+            }
+        }
+        // .extras
+        HorizontalLayout {
+            min-width: 180px;
+            horizontal-stretch: 1;
+            alignment: end;
+            spacing: 4px;
+            padding-right: 8px;
+            VerticalLayout {
+                alignment: center;
+                Ctl {
+                    icon: Icons.mic;
+                    on: root.lyrics-on;
+                    label: L.s.lyrics;
+                    clicked => { root.lyrics(); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Ctl {
+                    icon: Icons.queue;
+                    on: root.queue-on;
+                    label: L.s.queue;
+                    clicked => { root.queue(); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Ctl {
+                    icon: Icons.clock;
+                    on: root.recent-on;
+                    label: L.s.recently-played;
+                    clicked => { root.recent(); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Ctl {
+                    icon: root.volume == 0 ? Icons.muted : Icons.volume;
+                    label: root.volume == 0 ? L.s.unmute : L.s.mute;
+                    clicked => { root.toggle-mute(); }
+                }
+            }
+            if !root.narrow: VerticalLayout {
+                alignment: center;
+                ThinSlider {
+                    width: 104px;
+                    maximum: 1;
+                    value: root.volume;
+                    step: 0.05;
+                    label: L.s.volume;
+                    changed(v) => { root.set-volume(v); }
+                    released(v) => { root.set-volume(v); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Ctl {
+                    icon: Icons.mini;
+                    label: L.s.mini-player;
+                    clicked => { root.mini(); }
+                }
+            }
+        }
+    }
+}
+
+export struct QItem {
+    kind: int, // 0 heading, 1 song, 2 note
+    text: string,
+    id: string,
+    title: string,
+    channel: string,
+    art: image,
+    pos: int,
+    current: bool,
+    removable: bool,
+}
+
+component QRow inherits Rectangle {
+    in property <QItem> item;
+    in property <bool> playing-now;
+    in property <bool> is-current-id;
+    callback play();
+    callback remove();
+    callback menu(length, length);
+    height: 56px;
+    border-radius: 4px;
+    property <bool> hot: btn.hovered || more.hovered || rm.hovered;
+    background: hot ? Theme.raise : transparent;
+    btn := Pressable {
+        label: root.item.title + ", " + root.item.channel;
+        border-radius: 4px;
+        clicked => { root.play(); }
+        right-clicked(x, y) => { root.menu(self.absolute-position.x + x, self.absolute-position.y + y); }
+    }
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 4px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 44px;
+                height: 44px;
+                border-radius: 4px;
+                clip: true;
+                background: Theme.raise-2;
+                Image {
+                    width: 44px;
+                    height: 44px;
+                    source: root.item.art;
+                    image-fit: ImageFit.cover;
+                }
+                if root.hot || root.playing-now: Rectangle {
+                    background: #0000008c;
+                    PlayGlyph {
+                        playing: root.playing-now;
+                        size: 18px;
+                        color: #ffffff;
+                    }
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Text {
+                text: root.item.title;
+                font-size: 14px;
+                color: root.item.current || root.is-current-id ? Theme.accent : Theme.text;
+                overflow: elide;
+            }
+            Text {
+                text: root.item.channel;
+                font-size: 13px;
+                color: Theme.muted;
+                overflow: elide;
+            }
+        }
+        rm := IconBtn {
+            y: (parent.height - 32px) / 2;
+            width: 32px;
+            height: 32px;
+            visible: root.item.removable;
+            opacity: root.hot ? 1 : 0;
+            icon: Icons.close;
+            icon-size: 16px;
+            tab-stop: false;
+            label: L.s.remove-from-queue;
+            clicked => { root.remove(); }
+        }
+        more := IconBtn {
+            y: (parent.height - 32px) / 2;
+            width: 32px;
+            height: 32px;
+            opacity: root.hot ? 1 : 0;
+            icon: Icons.more;
+            tab-stop: false;
+            label: L.s.more-options;
+            clicked => { root.menu(self.absolute-position.x + self.width, self.absolute-position.y + self.height); }
+        }
+    }
+}
+
+export component SidePanel inherits Rectangle {
+    in property <int> tab; // 0 queue, 1 recent
+    in property <[QItem]> queue-items;
+    in property <[QItem]> recent-items;
+    in property <string> playing-id;
+    in property <bool> is-playing;
+    callback set-tab(int);
+    callback close();
+    callback queue-play(int);
+    callback queue-remove(int);
+    callback queue-menu(int, length, length);
+    callback recent-play(int);
+    callback recent-menu(int, length, length);
+    background: Theme.panel;
+    border-radius: Theme.radius;
+    clip: true;
+    VerticalLayout {
+        HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 12px;
+            padding-top: 16px;
+            padding-bottom: 8px;
+            spacing: 4px;
+            Pill {
+                text: L.s.queue;
+                selected: root.tab == 0;
+                clicked => { root.set-tab(0); }
+            }
+            Pill {
+                text: L.s.recently-played;
+                selected: root.tab == 1;
+                clicked => { root.set-tab(1); }
+            }
+            Rectangle { }
+            IconBtn {
+                icon: Icons.close;
+                label: L.s.close-panel;
+                clicked => { root.close(); }
+            }
+        }
+        if root.tab == 0: ListView {
+            for it[i] in root.queue-items: HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                if it.kind == 0: Text {
+                    height: 44px;
+                    text: it.text;
+                    font-size: 14px;
+                    font-weight: 700;
+                    color: Theme.text;
+                    vertical-alignment: bottom;
+                    overflow: elide;
+                }
+                if it.kind == 2: Text {
+                    text: it.text;
+                    color: Theme.muted;
+                    font-size: it.pos < 0 ? 13px : 14px;
+                    wrap: word-wrap;
+                    min-height: 28px;
+                    vertical-alignment: center;
+                }
+                if it.kind == 1: QRow {
+                    item: it;
+                    playing-now: it.current && root.is-playing;
+                    play => { root.queue-play(it.pos); }
+                    remove => { root.queue-remove(it.pos); }
+                    menu(x, y) => { root.queue-menu(it.pos, x, y); }
+                }
+            }
+        }
+        if root.tab == 1: ListView {
+            for it[i] in root.recent-items: HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                if it.kind == 2: Text {
+                    text: it.text;
+                    color: Theme.muted;
+                    wrap: word-wrap;
+                    min-height: 36px;
+                    vertical-alignment: center;
+                }
+                if it.kind == 1: QRow {
+                    item: it;
+                    is-current-id: root.playing-id == it.id;
+                    playing-now: root.is-playing && root.playing-id == it.id;
+                    play => { root.recent-play(it.pos); }
+                    menu(x, y) => { root.recent-menu(it.pos, x, y); }
+                }
+            }
+        }
+    }
+}

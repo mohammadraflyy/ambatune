@@ -42,6 +42,9 @@ pub fn free_port() -> Result<u16, String> {
 /// Kills every process assigned to it when dropped (the handle closes).
 struct Job(HANDLE);
 
+// SAFETY: a job handle is a process-wide kernel handle; using and closing it from another thread is fine.
+unsafe impl Send for Job {}
+
 impl Drop for Job {
     fn drop(&mut self) {
         // SAFETY: the handle came from CreateJobObjectW and is closed once.

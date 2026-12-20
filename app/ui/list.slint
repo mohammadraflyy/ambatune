@@ -1,0 +1,513 @@
+import { ListView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { L } from "strings.slint";
+import { Icon, Pressable, IconBtn, Cover, CoverView, PlayGlyph, Skel, Pill, TextBtn } from "widgets.slint";
+import { ErrorBox } from "home.slint";
+
+export struct TrackRow {
+    id: string,
+    title: string,
+    channel: string,
+    duration: string,
+    art: image,
+}
+
+export struct ListHead {
+    kind: string,
+    title: string,
+    subtitle: string,
+    meta: string,
+    cover: Cover,
+    tint: color,
+    loading: bool,
+    error-title: string,
+    error: string,
+    empty: string,
+    search: bool,
+    search-kind: int,
+    yt: bool,
+    key: string,
+}
+
+component SearchChips inherits HorizontalLayout {
+    in property <int> kind;
+    callback pick(int);
+    spacing: 8px;
+    alignment: start;
+    Pill {
+        chip: true;
+        text: L.s.kind-tracks;
+        selected: root.kind == 0;
+        clicked => { root.pick(0); }
+    }
+    Pill {
+        chip: true;
+        text: L.s.kind-channels;
+        selected: root.kind == 1;
+        clicked => { root.pick(1); }
+    }
+    Pill {
+        chip: true;
+        text: L.s.kind-playlists;
+        selected: root.kind == 2;
+        clicked => { root.pick(2); }
+    }
+}
+
+export { SearchChips }
+
+component Header inherits VerticalLayout {
+    in property <ListHead> head;
+    in property <float> window-width;
+    in property <bool> playing-now;
+    in property <bool> can-play;
+    in property <bool> narrow;
+    in property <length> ch-w;
+    callback play();
+    callback save-yt();
+    callback search-kind(int);
+    callback retry();
+    property <color> head-c: head.tint.mix(Theme.panel, Theme.tint-mix);
+    property <color> mid: head-c.mix(Theme.panel, 0.45);
+    property <length> cover-w: clamp(128px, window-width * 0.18 * 1px, 232px);
+    Rectangle {
+        background: @linear-gradient(180deg, root.head-c 0%, root.mid 100%);
+        HorizontalLayout {
+            padding-left: Theme.view-pad;
+            padding-right: Theme.view-pad;
+            padding-top: 40px;
+            padding-bottom: 24px;
+            spacing: root.narrow ? 16px : 24px;
+            VerticalLayout {
+                alignment: end;
+                if !root.head.loading: CoverView {
+                    width: root.cover-w;
+                    height: root.cover-w;
+                    cover: root.head.cover;
+                    radius: 6px;
+                    drop-shadow-blur: 40px;
+                    drop-shadow-offset-y: 8px;
+                    drop-shadow-color: Theme.shadow;
+                }
+                if root.head.loading: Skel {
+                    width: root.cover-w;
+                    height: root.cover-w;
+                    border-radius: 6px;
+                }
+            }
+            VerticalLayout {
+                alignment: end;
+                Text {
+                    text: root.head.kind;
+                    font-size: 14px;
+                    font-weight: 500;
+                    color: Theme.text;
+                }
+                Rectangle { height: 6px; }
+                Text {
+                    text: root.head.title;
+                    font-size: clamp(32px, root.window-width * 0.046 * 1px, 72px);
+                    font-weight: 800;
+                    letter-spacing: -0.04 * self.font-size;
+                    line-height-factor: 1.05;
+                    wrap: word-wrap;
+                    max-lines: 2;
+                    overflow: elide;
+                    color: Theme.text;
+                }
+                Rectangle { height: 12px; }
+                if root.head.subtitle != "": Text {
+                    text: root.head.subtitle;
+                    font-size: 14px;
+                    color: Theme.muted;
+                    wrap: word-wrap;
+                    max-lines: 2;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.head.meta;
+                    font-size: 14px;
+                    color: Theme.text;
+                }
+                if root.head.search: VerticalLayout {
+                    padding-top: 16px;
+                    SearchChips {
+                        kind: root.head.search-kind;
+                        pick(k) => { root.search-kind(k); }
+                    }
+                }
+            }
+        }
+    }
+    Rectangle {
+        background: @linear-gradient(180deg, root.mid 0%, Theme.panel 100%);
+        HorizontalLayout {
+            padding: Theme.view-pad;
+            spacing: 24px;
+            alignment: start;
+            height: root.can-play || root.head.yt ? 104px : 24px;
+            if root.can-play: big := Pressable {
+                y: (parent.height - 56px) / 2;
+                width: 56px;
+                height: 56px;
+                border-radius: 28px;
+                label: L.s.play + " " + root.head.title;
+                background: self.pressed ? Theme.accent-press : self.hovered ? Theme.accent-hover : Theme.accent;
+                clicked => { root.play(); }
+                PlayGlyph {
+                    playing: root.playing-now;
+                    size: 26px;
+                    color: Theme.on-accent;
+                }
+            }
+            if root.head.yt && root.can-play: VerticalLayout {
+                alignment: center;
+                TextBtn {
+                    text: L.s.save-as-playlist;
+                    clicked => { root.save-yt(); }
+                }
+            }
+        }
+    }
+    if root.head.error != "": HorizontalLayout {
+        padding-left: Theme.view-pad;
+        ErrorBox {
+            title: root.head.error-title;
+            message: root.head.error;
+            try-again => { root.retry(); }
+        }
+    }
+    if root.head.empty != "": HorizontalLayout {
+        padding-left: Theme.view-pad;
+        padding-right: Theme.view-pad;
+        padding-top: 48px;
+        Text {
+            text: root.head.empty;
+            color: Theme.muted;
+            wrap: word-wrap;
+        }
+    }
+    if root.head.loading: VerticalLayout {
+        padding-left: Theme.view-pad;
+        padding-top: 45px;
+        for i in 8: HorizontalLayout {
+            height: 56px;
+            spacing: 12px;
+            padding-left: 12px;
+            VerticalLayout {
+                alignment: center;
+                Skel {
+                    width: 40px;
+                    height: 40px;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 12px;
+                width: 360px;
+                Skel { height: 12px; }
+                Skel {
+                    height: 12px;
+                    width: 200px;
+                }
+            }
+        }
+    }
+    // Column heads: #, Title, Channel, clock.
+    if root.can-play: HorizontalLayout {
+        padding-left: Theme.view-pad;
+        padding-right: Theme.view-pad;
+        Rectangle {
+            height: 36px;
+            HorizontalLayout {
+                Text {
+                    width: 48px;
+                    text: "#";
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                    font-size: 13px;
+                    color: Theme.muted;
+                }
+                Rectangle { width: 20px; }
+                Text {
+                    text: L.s.col-title;
+                    vertical-alignment: center;
+                    font-size: 13px;
+                    color: Theme.muted;
+                }
+                if !root.narrow: Text {
+                    width: root.ch-w;
+                    text: L.s.col-channel;
+                    vertical-alignment: center;
+                    font-size: 13px;
+                    color: Theme.muted;
+                }
+                Rectangle {
+                    width: 132px;
+                    Icon {
+                        x: parent.width - 16px - 56px;
+                        icon: Icons.clock;
+                        size: 16px;
+                        color: Theme.muted;
+                    }
+                }
+            }
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Theme.line;
+            }
+        }
+    }
+    if root.can-play: Rectangle { height: 8px; }
+}
+
+component Row inherits Rectangle {
+    in property <TrackRow> track;
+    in property <int> index;
+    in property <bool> current;
+    in property <bool> playing-now;
+    in property <bool> selected;
+    in property <bool> narrow;
+    in property <length> ch-w;
+    callback play();
+    callback toggle();
+    callback select();
+    callback channel();
+    callback menu(length, length);
+    // Thumbnails load as rows scroll into view: ListView only instantiates visible rows.
+    callback need-art();
+    init => {
+        if root.track.art.width == 0 {
+            root.need-art();
+        }
+    }
+    height: Theme.row-h;
+    property <bool> hot: ta.has-hover || fs.has-focus || more.hovered || play-btn.hovered || ch-btn.hovered;
+    ta := TouchArea {
+        clicked => {
+            root.select();
+            fs.focus();
+        }
+        double-clicked => { root.play(); }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.up && e.button == PointerEventButton.right {
+                root.select();
+                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
+    fs := FocusScope {
+        accessible-role: list-item;
+        accessible-label: root.track.title + ", " + root.track.channel;
+        key-pressed(e) => {
+            if e.text == Key.Return {
+                root.play();
+                return accept;
+            }
+            if e.text == Key.Menu || (e.modifiers.shift && e.text == Key.F10) {
+                root.menu(more.absolute-position.x, more.absolute-position.y + more.height);
+                return accept;
+            }
+            reject
+        }
+    }
+    Rectangle {
+        border-radius: 4px;
+        background: root.selected || fs.has-focus ? Theme.selected : root.hot ? Theme.hover : transparent;
+        border-width: fs.has-focus ? 2px : 0;
+        border-color: Theme.accent;
+    }
+    HorizontalLayout {
+        Rectangle {
+            width: 48px;
+            Rectangle {
+                x: parent.width - 8px - 24px;
+                width: 24px;
+                height: 24px;
+                if !root.hot && !root.current: Text {
+                    text: root.index + 1;
+                    color: Theme.muted;
+                    font-size: 14px;
+                    horizontal-alignment: center;
+                }
+                // Static equalizer bars mark the playing row.
+                if !root.hot && root.current: HorizontalLayout {
+                    padding: 4px;
+                    spacing: 2px;
+                    alignment: center;
+                    for f in [0.5, 0.85, 0.35]: VerticalLayout {
+                        alignment: end;
+                        Rectangle {
+                            width: 3px;
+                            height: 16px * f;
+                            background: Theme.accent;
+                        }
+                    }
+                }
+                play-btn := Pressable {
+                    visible: root.hot;
+                    tab-stop: false;
+                    label: L.s.play + " " + root.track.title;
+                    clicked => { root.toggle(); }
+                    PlayGlyph {
+                        playing: root.playing-now;
+                        size: 16px;
+                        color: Theme.text;
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 12px;
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 40px;
+                    height: 40px;
+                    border-radius: 4px;
+                    clip: true;
+                    background: Theme.raise-2;
+                    Image {
+                        width: 40px;
+                        height: 40px;
+                        source: root.track.art;
+                        image-fit: ImageFit.cover;
+                    }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Text {
+                    text: root.track.title;
+                    font-size: 15px;
+                    color: root.current ? Theme.accent : Theme.text;
+                    overflow: elide;
+                }
+                if root.narrow: Text {
+                    text: root.track.channel;
+                    font-size: 13px;
+                    color: Theme.muted;
+                    overflow: elide;
+                }
+            }
+        }
+        Rectangle {
+            visible: !root.narrow;
+            width: root.narrow ? 0 : root.ch-w;
+            ch-btn := Pressable {
+                x: 12px;
+                width: min(ch-t.preferred-width, parent.width - 24px);
+                height: 20px;
+                tab-stop: false;
+                label: root.track.channel;
+                clicked => { root.channel(); }
+                ch-t := Text {
+                    width: parent.width;
+                    text: root.track.channel;
+                    color: ch-btn.hovered ? Theme.text : Theme.muted;
+                    overflow: elide;
+                }
+                if ch-btn.hovered: Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    background: Theme.text;
+                }
+            }
+        }
+        HorizontalLayout {
+            width: 132px;
+            padding-right: 12px;
+            spacing: 12px;
+            alignment: end;
+            Text {
+                text: root.track.duration;
+                color: Theme.muted;
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                alignment: center;
+                more := IconBtn {
+                    width: 32px;
+                    height: 32px;
+                    icon: Icons.more;
+                    tab-stop: false;
+                    label: L.s.more-options;
+                    opacity: root.hot ? 1 : 0;
+                    clicked => {
+                        root.select();
+                        root.menu(self.absolute-position.x + self.width, self.absolute-position.y + self.height);
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component ListPage inherits Rectangle {
+    in property <ListHead> head;
+    in property <[TrackRow]> rows;
+    in property <float> window-width;
+    in property <string> playing-id;
+    in property <string> context-key;
+    in property <bool> is-playing;
+    in-out property <int> selected: -1;
+    callback play-row(int);
+    callback toggle-row(int);
+    callback open-channel(int);
+    callback row-menu(int, length, length);
+    callback row-art(int);
+    callback play-all();
+    callback save-yt();
+    callback search-kind(int);
+    callback retry();
+    public function scroll-top() {
+        list.content-y = 0;
+    }
+    property <bool> narrow: window-width < 900;
+    // .tracks th.ch is 30% of the table.
+    property <length> ch-w: (root.width - 2 * Theme.view-pad) * 0.3;
+    background: Theme.panel;
+    border-radius: Theme.radius;
+    clip: true;
+    list := ListView {
+        // Rust puts a placeholder at model row 0 for the header block; track i is row i + 1.
+        for row[i] in root.rows: VerticalLayout {
+            if i == 0: Header {
+                head: root.head;
+                window-width: root.window-width;
+                narrow: root.narrow;
+                ch-w: root.ch-w;
+                can-play: root.rows.length > 1 && !root.head.loading && root.head.error == "";
+                playing-now: root.is-playing && root.context-key == root.head.key;
+                play => { root.play-all(); }
+                save-yt => { root.save-yt(); }
+                search-kind(k) => { root.search-kind(k); }
+                retry => { root.retry(); }
+            }
+            if i > 0: HorizontalLayout {
+                padding-left: Theme.view-pad;
+                padding-right: Theme.view-pad;
+                Row {
+                    track: row;
+                    index: i - 1;
+                    narrow: root.narrow;
+                    ch-w: root.ch-w;
+                    current: root.playing-id == row.id && row.id != "";
+                    playing-now: root.is-playing && root.playing-id == row.id;
+                    selected: root.selected == i - 1;
+                    select => { root.selected = i - 1; }
+                    play => { root.play-row(i - 1); }
+                    toggle => { root.toggle-row(i - 1); }
+                    channel => { root.open-channel(i - 1); }
+                    menu(x, y) => { root.row-menu(i - 1, x, y); }
+                    need-art => { root.row-art(i); }
+                }
+            }
+            if i == root.rows.length - 1 && i > 0: Rectangle { height: 32px; }
+        }
+    }
+}

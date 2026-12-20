@@ -254,8 +254,10 @@ name = "app"
 version = "0.5.0-spike.1"
 dependencies = [
  "audio",
+ "discord-rich-presence",
  "image",
  "reqwest",
+ "serde",
  "serde_json",
  "shared",
  "slint",

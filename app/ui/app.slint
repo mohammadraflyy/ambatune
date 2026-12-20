@@ -1,286 +1,250 @@
-import { ListView, Slider } from "std-widgets.slint";
+import { Palette } from "std-widgets.slint";
+import { Theme, ThemeMode } from "theme.slint";
+import { Icons, IconData } from "icons.slint";
+import { L, Strings } from "strings.slint";
+import { Icon, Pressable, IconBtn, Cover, TextBtn } from "widgets.slint";
+import { TitleBar } from "titlebar.slint";
+import { Sidebar, PlRow } from "sidebar.slint";
+import { HomeView, CardData, TileData } from "home.slint";
+import { ListPage, TrackRow, ListHead } from "list.slint";
+import { SearchGrid, SettingsPage } from "pages.slint";
+import { LyricsView, LyricLine } from "lyrics.slint";
+import { PlayerBar, SidePanel, NowPlaying, QItem } from "player.slint";
 
-export enum ThemeMode { dark, black, light }
+export { Theme, ThemeMode, Icons, IconData, L, Strings, Cover, PlRow, CardData, TileData, TrackRow, ListHead, LyricLine, NowPlaying, QItem }
 
-// Ported 1:1 from client/ui/styles.css (:root = dark, [data-theme="black"], [data-theme="light"]).
-export global Theme {
-    in-out property <ThemeMode> mode: ThemeMode.dark;
-    out property <bool> light: mode == ThemeMode.light;
-    out property <color> bg: light ? #e6e6e6 : #000000;
-    out property <color> panel: mode == ThemeMode.dark ? #121212 : mode == ThemeMode.black ? #000000 : #ffffff;
-    out property <color> raise: mode == ThemeMode.dark ? #1f1f1f : mode == ThemeMode.black ? #141414 : #f0f0f0;
-    out property <color> float: mode == ThemeMode.dark ? #282828 : mode == ThemeMode.black ? #1a1a1a : #ffffff;
-    out property <color> text: light ? #121212 : #ffffff;
-    out property <color> muted: light ? #595959 : #b3b3b3;
-    out property <color> accent: light ? #0e7a37 : #1ed760;
-    out property <color> on-accent: light ? #ffffff : #000000;
-    out property <color> hover: light ? #0000000f : #ffffff1a;
-    out property <color> selected: light ? #0000001f : #ffffff33;
-    out property <color> line: light ? #0000001a : #ffffff1a;
-    out property <color> tile: light ? #0000000d : #ffffff14;
-    out property <color> win-active: mode == ThemeMode.dark ? #3a3a3a : mode == ThemeMode.black ? #2a2a2a : #d0d0d0;
-    out property <float> lyric-past: light ? 0.6 : 0.5;
-    out property <float> lyric-next: light ? 0.85 : 0.8;
-    out property <length> radius: 8px;
-    out property <length> row-h: 56px;
-    out property <length> side: 300px;
-    out property <length> bar: 64px;
-    out property <length> card-min: 168px;
-    out property <length> view-pad: 24px;
+export struct MenuEntry {
+    kind: int, // 0 item, 1 separator, 2 submenu
+    label: string,
+    icon: IconData,
+    danger: bool,
 }
 
-export struct Card {
-    id: string,
-    title: string,
-    subtitle: string,
-    art: image,
+export struct ToastData {
+    id: int,
+    text: string,
+    error: bool,
+    action: string,
 }
 
-export struct Row {
-    id: string,
-    title: string,
-    channel: string,
-    duration: string,
-}
-
-component WinButton inherits Rectangle {
-    in property <string> glyph;
-    in property <bool> danger;
-    callback clicked;
-    width: 46px;
-    background: area.has-hover ? (danger ? #e81123 : Theme.win-active) : transparent;
-    area := TouchArea {
-        clicked => { root.clicked(); }
-    }
-    Text {
-        text: root.glyph;
-        color: area.has-hover && danger ? #ffffff : Theme.text;
-        font-size: 12px;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
-}
-
-component TitleBar inherits Rectangle {
-    callback drag();
-    callback minimize();
-    callback toggle-maximize();
-    callback close-window();
-    height: 32px;
-    background: Theme.bg;
-    TouchArea {
-        pointer-event(e) => {
-            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
-                root.drag();
-            }
+component MenuList inherits VerticalLayout {
+    in property <[MenuEntry]> items;
+    in-out property <int> sel: -1;
+    in property <bool> sub-open;
+    callback pick(int);
+    callback hover(int);
+    padding: 4px;
+    for it[i] in root.items: Rectangle {
+        height: it.kind == 1 ? 9px : 40px;
+        if it.kind == 1: Rectangle {
+            height: 1px;
+            background: Theme.line;
         }
-        double-clicked => { root.toggle-maximize(); }
-    }
-    HorizontalLayout {
-        padding-left: 12px;
-        Text {
-            text: "Ambatune";
-            color: Theme.muted;
-            font-size: 12px;
-            vertical-alignment: center;
-        }
-        Rectangle { horizontal-stretch: 1; }
-        WinButton { glyph: "—"; clicked => { root.minimize(); } }
-        WinButton { glyph: "☐"; clicked => { root.toggle-maximize(); } }
-        WinButton { glyph: "✕"; danger: true; clicked => { root.close-window(); } }
-    }
-}
-
-component NavItem inherits Rectangle {
-    in property <string> label;
-    in property <bool> active;
-    callback clicked;
-    height: 40px;
-    border-radius: 4px;
-    background: active ? Theme.selected : area.has-hover ? Theme.hover : transparent;
-    area := TouchArea { clicked => { root.clicked(); } }
-    Text {
-        x: 12px;
-        text: root.label;
-        color: root.active ? Theme.text : Theme.muted;
-        font-size: 14px;
-        font-weight: 700;
-        vertical-alignment: center;
-    }
-}
-
-component Sidebar inherits Rectangle {
-    in-out property <int> view;
-    width: Theme.side;
-    background: Theme.panel;
-    border-radius: Theme.radius;
-    VerticalLayout {
-        padding: 8px;
-        spacing: 4px;
-        NavItem { label: "Home"; active: root.view == 0; clicked => { root.view = 0; } }
-        NavItem { label: "Tracks (2,000)"; active: root.view == 1; clicked => { root.view = 1; } }
-        NavItem { label: "Lyrics"; active: root.view == 2; clicked => { root.view = 2; } }
-        Rectangle { vertical-stretch: 1; }
-        Text { text: "Theme"; color: Theme.muted; font-size: 12px; }
-        HorizontalLayout {
-            spacing: 4px;
-            NavItem { label: "Dark"; active: Theme.mode == ThemeMode.dark; clicked => { Theme.mode = ThemeMode.dark; } }
-            NavItem { label: "Black"; active: Theme.mode == ThemeMode.black; clicked => { Theme.mode = ThemeMode.black; } }
-            NavItem { label: "Light"; active: Theme.mode == ThemeMode.light; clicked => { Theme.mode = ThemeMode.light; } }
-        }
-    }
-}
-
-component HomeView inherits Rectangle {
-    in property <[Card]> cards;
-    callback play(string);
-    property <length> gap: 16px;
-    property <int> cols: max(1, floor((self.width - 2 * Theme.view-pad + gap) / (Theme.card-min + gap)));
-    property <length> card-w: (self.width - 2 * Theme.view-pad - (cols - 1) * gap) / cols;
-    property <length> card-h: card-w + 52px;
-    background: Theme.panel;
-    border-radius: Theme.radius;
-    clip: true;
-    Flickable {
-        content-height: ceil(cards.length / cols) * (card-h + gap) + 2 * Theme.view-pad;
-        for card[i] in root.cards: Rectangle {
-            x: Theme.view-pad + mod(i, root.cols) * (root.card-w + root.gap);
-            y: Theme.view-pad + floor(i / root.cols) * (root.card-h + root.gap);
-            width: root.card-w;
-            height: root.card-h;
-            border-radius: Theme.radius;
-            background: card-area.has-hover ? Theme.tile : transparent;
-            card-area := TouchArea { clicked => { root.play(card.id); } }
-            Image {
-                x: 0;
-                y: 0;
-                width: parent.width;
-                height: parent.width;
-                source: card.art;
-                image-fit: cover;
+        if it.kind != 1: Pressable {
+            label: it.label;
+            tab-stop: false;
+            border-radius: 2px;
+            background: root.sel == i || self.hovered || (it.kind == 2 && root.sub-open) ? Theme.float-hover : transparent;
+            clicked => { root.pick(i); }
+            changed hovered => {
+                if self.hovered {
+                    root.hover(i);
+                }
             }
-            Text {
-                x: 4px;
-                y: parent.width + 6px;
-                width: parent.width - 8px;
-                text: card.title;
-                color: Theme.text;
-                font-weight: 700;
-                overflow: elide;
-            }
-            Text {
-                x: 4px;
-                y: parent.width + 26px;
-                width: parent.width - 8px;
-                text: card.subtitle;
-                color: Theme.muted;
-                font-size: 12px;
-                overflow: elide;
-            }
-        }
-    }
-}
-
-component TracksView inherits Rectangle {
-    in property <[Row]> rows;
-    callback play(string);
-    background: Theme.panel;
-    border-radius: Theme.radius;
-    ListView {
-        for row[i] in root.rows: Rectangle {
-            height: Theme.row-h;
-            background: row-area.has-hover ? Theme.hover : transparent;
-            row-area := TouchArea { double-clicked => { root.play(row.id); } }
             HorizontalLayout {
-                padding-left: 16px;
-                padding-right: 16px;
-                spacing: 16px;
-                Text { text: i + 1; width: 40px; color: Theme.muted; vertical-alignment: center; }
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 12px;
                 VerticalLayout {
                     alignment: center;
-                    Text { text: row.title; color: Theme.text; overflow: elide; }
-                    Text { text: row.channel; color: Theme.muted; font-size: 12px; overflow: elide; }
+                    Icon {
+                        icon: it.icon;
+                        size: 16px;
+                        color: Theme.muted;
+                    }
                 }
-                Text { text: row.duration; width: 56px; color: Theme.muted; vertical-alignment: center; horizontal-alignment: right; }
+                Text {
+                    text: it.label;
+                    font-size: 14px;
+                    color: it.danger ? Theme.danger-text : Theme.text;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+                if it.kind == 2: VerticalLayout {
+                    alignment: center;
+                    Icon {
+                        icon: Icons.forward;
+                        size: 14px;
+                        color: Theme.muted;
+                    }
+                }
             }
-        }
-    }
-}
-
-component LyricsView inherits Rectangle {
-    in property <[string]> lines;
-    in property <int> active;
-    property <length> line-h: 48px;
-    background: Theme.panel;
-    border-radius: Theme.radius;
-    clip: true;
-    Rectangle {
-        x: 0;
-        width: parent.width;
-        height: root.lines.length * root.line-h;
-        // The active line sits at 40% height; the list glides there instead of jumping.
-        y: root.height * 0.4 - root.active * root.line-h;
-        animate y { duration: 450ms; easing: cubic-bezier(0.2, 0, 0, 1); }
-        for line[i] in root.lines: Text {
-            x: Theme.view-pad;
-            y: i * root.line-h;
-            height: root.line-h;
-            width: parent.width - 2 * Theme.view-pad;
-            text: line;
-            font-size: 28px;
-            font-weight: 800;
-            vertical-alignment: center;
-            color: Theme.text;
-            opacity: i == root.active ? 1 : i < root.active ? Theme.lyric-past : Theme.lyric-next;
-            animate opacity { duration: 300ms; }
-        }
-    }
-}
-
-component PlayerBar inherits Rectangle {
-    in property <string> now-playing;
-    in property <bool> playing;
-    in property <float> position;
-    in property <float> duration;
-    callback play-pause();
-    callback next();
-    callback seek(float);
-    height: Theme.bar;
-    background: Theme.bg;
-    HorizontalLayout {
-        padding-left: 16px;
-        padding-right: 16px;
-        spacing: 12px;
-        Text { text: root.now-playing; width: 300px; color: Theme.text; overflow: elide; vertical-alignment: center; }
-        NavItem { width: 72px; label: root.playing ? "Pause" : "Play"; clicked => { root.play-pause(); } }
-        NavItem { width: 64px; label: "Next"; clicked => { root.next(); } }
-        Slider {
-            minimum: 0;
-            maximum: max(1, root.duration);
-            value: root.position;
-            released(v) => { root.seek(v); }
         }
     }
 }
 
 export component AppWindow inherits Window {
-    in property <[Card]> cards;
-    in property <[Row]> rows;
-    in property <[string]> lyrics;
-    in property <int> lyric-line;
-    in property <string> now-playing;
-    in property <bool> playing;
+    // Shell state
+    in property <int> view; // 0 home, 1 list, 2 search grid, 3 lyrics, 4 settings
+    in property <bool> rail;
+    in property <bool> is-max;
+    in property <bool> can-back;
+    in property <bool> can-forward;
+    in property <int> panel: -1; // -1 closed, 0 queue, 1 recently played
+    in property <string> playing-id;
+    in property <string> context-key;
+    in property <bool> is-playing;
+    in-out property <string> query;
+    in property <[string]> history;
+    // Sidebar
+    in property <[PlRow]> playlists;
+    in property <PlRow> liked;
+    in property <bool> playlists-loading;
+    in property <string> playlists-error;
+    in property <bool> recent-current;
+    in property <bool> downloads-current;
+    // Home
+    in property <string> greeting;
+    in property <bool> home-loading: true;
+    in property <string> home-error;
+    in property <[TileData]> tiles;
+    in property <[CardData]> daily;
+    in property <[CardData]> mixes;
+    in property <[CardData]> recommended;
+    // List and search
+    in property <ListHead> head;
+    in property <[TrackRow]> rows;
+    in property <string> grid-query;
+    in property <int> grid-kind;
+    in property <bool> grid-loading;
+    in property <string> grid-error;
+    in property <string> grid-empty;
+    in property <[CardData]> grid-cards;
+    // Lyrics
+    in property <[LyricLine]> lyric-lines;
+    in property <int> lyric-active: -1;
+    in property <length> lyric-offset;
+    in property <float> lyric-break-elapsed;
+    in property <int> lyric-state;
+    in property <string> lyric-plain;
+    in property <string> lyric-error;
+    in property <color> lyric-tint: #2d4a3a;
+    // Settings
+    in property <string> accent-name;
+    in property <string> custom-hex;
+    in property <bool> accent-adjusted;
+    in property <int> lang;
+    // Player and side panel
+    in property <NowPlaying> now;
+    in property <bool> has-track;
+    in property <bool> loading;
     in property <float> position;
     in property <float> duration;
-    in-out property <int> view: 0;
+    in property <bool> shuffle;
+    in property <int> repeat;
+    in property <float> volume: 1;
+    in property <[QItem]> queue-items;
+    in property <[QItem]> recent-items;
+    // Overlays
+    in property <[MenuEntry]> menu-items;
+    in property <[MenuEntry]> sub-items;
+    in property <[ToastData]> toasts;
+    in property <string> confirm-title;
+    in property <string> confirm-text;
+    in property <string> confirm-ok;
+
     callback drag();
     callback minimize();
     callback toggle-maximize();
     callback close-window();
-    callback play(string);
+    callback back();
+    callback forward();
+    callback home();
+    callback search(string);
+    callback history-remove(string);
+    callback history-clear();
+    callback open-settings();
+    callback toggle-rail();
+    callback create-playlist(string);
+    callback open-recent();
+    callback open-downloads();
+    callback open-liked();
+    callback open-playlist(int);
+    callback play-playlist(int);
+    callback retry-playlists();
+    callback play-tile(int);
+    callback open-card(int, int);
+    callback play-card(int, int);
+    callback retry-home();
+    callback play-row(int);
+    callback toggle-row(int);
+    callback open-channel(int);
+    callback row-menu(int, length, length);
+    callback row-art(int);
+    callback play-all();
+    callback save-yt();
+    callback search-kind(int);
+    callback retry-list();
+    callback open-grid(int);
+    callback lyric-seek(int);
+    callback lyric-wheel(length);
+    callback lyric-target(length, length, length);
+    callback set-theme(int);
+    callback set-accent(string);
+    callback set-custom(string);
+    callback set-lang(int);
     callback play-pause();
     callback next();
+    callback prev();
+    callback toggle-shuffle();
+    callback cycle-repeat();
     callback seek(float);
+    callback seek-by(float);
+    callback set-volume(float);
+    callback volume-by(float);
+    callback toggle-mute();
+    callback toggle-like();
+    callback open-now-channel();
+    callback toggle-lyrics();
+    callback set-panel(int);
+    callback mini();
+    callback queue-play(int);
+    callback queue-remove(int);
+    callback queue-menu(int, length, length);
+    callback recent-play(int);
+    callback recent-menu(int, length, length);
+    callback menu-pick(int);
+    callback sub-pick(int);
+    callback toast-action(int);
+    callback toast-dismiss(int);
+    callback confirm-done(bool);
+
+    public function open-menu(x: length, y: length) {
+        menu-sub-open = false;
+        menu-x = x;
+        menu-y = y;
+        menu.show();
+    }
+    public function show-confirm() {
+        confirm.show();
+    }
+    public function list-top() {
+        list.scroll-top();
+    }
+
+    property <length> menu-x;
+    property <length> menu-y;
+    property <bool> menu-sub-open;
+    property <length> menu-w: 240px;
+    // Item rows are 40px, separators 9px, plus 8px padding; Rust sums them when it fills the menu.
+    in property <length> menu-h: 200px;
+    property <length> sub-h: min(root.height * 0.6, root.sub-items.length * 40px + 8px);
+    property <float> window-width: self.width / 1px;
+    property <bool> light: Theme.light;
+    changed light => { Palette.color-scheme = Theme.light ? ColorScheme.light : ColorScheme.dark; }
+    property <bool> show-history: titlebar.search-focused && root.query == "" && root.history.length > 0;
+
     title: "Ambatune";
     icon: @image-url("../icons/icon.png");
     no-frame: true;
@@ -289,44 +253,627 @@ export component AppWindow inherits Window {
     preferred-width: 1280px;
     preferred-height: 800px;
     background: Theme.bg;
+    default-font-family: "Inter Variable";
+    default-font-size: 14px;
+    accessible-role: none;
+    init => {
+        Palette.color-scheme = Theme.light ? ColorScheme.light : ColorScheme.dark;
+        keys.focus();
+    }
+
+    keys := FocusScope {
+        // Global shortcuts (shortcuts.js); text fields and focused controls get the keys first.
+        key-pressed(e) => {
+            if e.modifiers.alt && e.modifiers.shift && (e.text == "b" || e.text == "B") {
+                root.toggle-like();
+                return accept;
+            }
+            if e.modifiers.alt {
+                return reject;
+            }
+            if e.modifiers.control && e.text == Key.LeftArrow {
+                root.prev();
+                return accept;
+            }
+            if e.modifiers.control && e.text == Key.RightArrow {
+                root.next();
+                return accept;
+            }
+            if (e.modifiers.control && (e.text == "k" || e.text == "K")) || (!e.modifiers.control && e.text == "/") {
+                titlebar.focus-search();
+                return accept;
+            }
+            if e.modifiers.control && (e.text == "b" || e.text == "B") {
+                root.toggle-rail();
+                return accept;
+            }
+            if e.modifiers.control && e.text == "," {
+                root.open-settings();
+                return accept;
+            }
+            if e.modifiers.control {
+                return reject;
+            }
+            if e.text == " " {
+                root.play-pause();
+                return accept;
+            }
+            if e.text == Key.LeftArrow {
+                root.seek-by(-5);
+                return accept;
+            }
+            if e.text == Key.RightArrow {
+                root.seek-by(5);
+                return accept;
+            }
+            if e.text == Key.UpArrow {
+                root.volume-by(0.05);
+                return accept;
+            }
+            if e.text == Key.DownArrow {
+                root.volume-by(-0.05);
+                return accept;
+            }
+            if e.text == "m" || e.text == "M" {
+                root.toggle-mute();
+                return accept;
+            }
+            if e.text == "l" || e.text == "L" {
+                root.toggle-lyrics();
+                return accept;
+            }
+            if e.text == "q" || e.text == "Q" {
+                root.set-panel(root.panel == 0 ? -1 : 0);
+                return accept;
+            }
+            if e.text == Key.Escape && root.view == 4 {
+                root.back();
+                return accept;
+            }
+            reject
+        }
+
+        VerticalLayout {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            titlebar := TitleBar {
+                can-back: root.can-back;
+                can-forward: root.can-forward;
+                on-home: root.view == 0;
+                maximized: root.is-max;
+                query <=> root.query;
+                back => { root.back(); }
+                forward => { root.forward(); }
+                home => { root.home(); }
+                search(q) => {
+                    if q != "" {
+                        root.search(q);
+                    }
+                }
+                open-settings => { root.open-settings(); }
+                drag => { root.drag(); }
+                minimize => { root.minimize(); }
+                toggle-maximize => { root.toggle-maximize(); }
+                close-window => { root.close-window(); }
+                search-key(e) => {
+                    if e.text == Key.Escape {
+                        titlebar.blur-search();
+                        keys.focus();
+                        return accept;
+                    }
+                    reject
+                }
+            }
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                padding-bottom: 8px;
+                spacing: 8px;
+                Sidebar {
+                    width: root.rail || root.width < 900px ? Theme.rail : Theme.side;
+                    rail: root.rail || root.width < 900px;
+                    playlists: root.playlists;
+                    liked: root.liked;
+                    playlists-loading: root.playlists-loading;
+                    playlists-error: root.playlists-error;
+                    recent-current: root.recent-current;
+                    downloads-current: root.downloads-current;
+                    settings-current: root.view == 4;
+                    context-key: root.context-key;
+                    is-playing: root.is-playing;
+                    toggle-rail => { root.toggle-rail(); }
+                    create(name) => { root.create-playlist(name); keys.focus(); }
+                    open-recent => { root.open-recent(); }
+                    open-downloads => { root.open-downloads(); }
+                    open-settings => { root.open-settings(); }
+                    open-liked => { root.open-liked(); }
+                    open-playlist(id) => { root.open-playlist(id); }
+                    play-playlist(id) => { root.play-playlist(id); }
+                    retry => { root.retry-playlists(); }
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    if root.view == 0: HomeView {
+                        greeting: root.greeting;
+                        loading: root.home-loading;
+                        error: root.home-error;
+                        tiles: root.tiles;
+                        daily: root.daily;
+                        mixes: root.mixes;
+                        playlists: root.recommended;
+                        playing-id: root.playing-id;
+                        context-key: root.context-key;
+                        is-playing: root.is-playing;
+                        window-width: root.window-width;
+                        play-tile(i) => { root.play-tile(i); }
+                        open-card(s, i) => { root.open-card(s, i); }
+                        play-card(s, i) => { root.play-card(s, i); }
+                        show-all => { root.open-recent(); }
+                        retry => { root.retry-home(); }
+                    }
+                    list := ListPage {
+                        visible: root.view == 1;
+                        head: root.head;
+                        rows: root.rows;
+                        window-width: root.window-width;
+                        playing-id: root.playing-id;
+                        context-key: root.context-key;
+                        is-playing: root.is-playing;
+                        play-row(i) => { root.play-row(i); }
+                        toggle-row(i) => { root.toggle-row(i); }
+                        open-channel(i) => { root.open-channel(i); }
+                        row-menu(i, x, y) => { root.row-menu(i, x, y); }
+                        row-art(i) => { root.row-art(i); }
+                        play-all => { root.play-all(); }
+                        save-yt => { root.save-yt(); }
+                        search-kind(k) => { root.search-kind(k); }
+                        retry => { root.retry-list(); }
+                    }
+                    if root.view == 2: SearchGrid {
+                        query: root.grid-query;
+                        kind: root.grid-kind;
+                        loading: root.grid-loading;
+                        error: root.grid-error;
+                        empty: root.grid-empty;
+                        cards: root.grid-cards;
+                        pick-kind(k) => { root.search-kind(k); }
+                        open(i) => { root.open-grid(i); }
+                        retry => { root.retry-list(); }
+                    }
+                    if root.view == 3: LyricsView {
+                        lines: root.lyric-lines;
+                        active: root.lyric-active;
+                        offset: root.lyric-offset;
+                        break-elapsed: root.lyric-break-elapsed;
+                        is-playing: root.is-playing;
+                        tint: root.lyric-tint;
+                        window-width: root.window-width;
+                        state: root.lyric-state;
+                        plain: root.lyric-plain;
+                        error: root.lyric-error;
+                        seek(i) => { root.lyric-seek(i); }
+                        wheel(d) => { root.lyric-wheel(d); }
+                        target(c, v, t) => { root.lyric-target(c, v, t); }
+                    }
+                    if root.view == 4: SettingsPage {
+                        accent: root.accent-name;
+                        custom-hex: root.custom-hex;
+                        accent-adjusted: root.accent-adjusted;
+                        lang: root.lang;
+                        set-theme(i) => { root.set-theme(i); }
+                        set-accent(a) => { root.set-accent(a); }
+                        set-custom(h) => { root.set-custom(h); keys.focus(); }
+                        set-lang(i) => { root.set-lang(i); }
+                    }
+                }
+                if root.panel >= 0 && root.width >= 900px: SidePanel {
+                    width: root.width < 1100px ? 280px : Theme.queue-w;
+                    tab: root.panel;
+                    queue-items: root.queue-items;
+                    recent-items: root.recent-items;
+                    playing-id: root.playing-id;
+                    is-playing: root.is-playing;
+                    set-tab(t) => { root.set-panel(t); }
+                    close => { root.set-panel(-1); }
+                    queue-play(p) => { root.queue-play(p); }
+                    queue-remove(p) => { root.queue-remove(p); }
+                    queue-menu(p, x, y) => { root.queue-menu(p, x, y); }
+                    recent-play(i) => { root.recent-play(i); }
+                    recent-menu(i, x, y) => { root.recent-menu(i, x, y); }
+                }
+            }
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                padding-bottom: 8px;
+                PlayerBar {
+                    now: root.now;
+                    has-track: root.has-track;
+                    is-playing: root.is-playing;
+                    loading: root.loading;
+                    position: root.position;
+                    duration: root.duration;
+                    shuffle: root.shuffle;
+                    repeat: root.repeat;
+                    volume: root.volume;
+                    lyrics-on: root.view == 3;
+                    queue-on: root.panel == 0;
+                    recent-on: root.panel == 1;
+                    window-width: root.window-width;
+                    play-pause => { root.play-pause(); }
+                    next => { root.next(); }
+                    prev => { root.prev(); }
+                    toggle-shuffle => { root.toggle-shuffle(); }
+                    cycle-repeat => { root.cycle-repeat(); }
+                    seek(v) => { root.seek(v); }
+                    set-volume(v) => { root.set-volume(v); }
+                    toggle-mute => { root.toggle-mute(); }
+                    toggle-like => { root.toggle-like(); }
+                    open-channel => { root.open-now-channel(); }
+                    lyrics => { root.toggle-lyrics(); }
+                    queue => { root.set-panel(root.panel == 0 ? -1 : 0); }
+                    recent => { root.set-panel(root.panel == 1 ? -1 : 1); }
+                    mini => { root.mini(); }
+                }
+            }
+        }
+    }
+
+    // Narrow windows show the side panel as an overlay above the main view, like v0.4 below 900px.
+    if root.panel >= 0 && root.width < 900px: SidePanel {
+        x: root.width - self.width - 8px;
+        y: Theme.bar;
+        width: min(320px, root.width - 96px);
+        height: root.height - Theme.bar - 104px;
+        tab: root.panel;
+        queue-items: root.queue-items;
+        recent-items: root.recent-items;
+        playing-id: root.playing-id;
+        is-playing: root.is-playing;
+        drop-shadow-blur: 32px;
+        drop-shadow-color: Theme.shadow;
+        set-tab(t) => { root.set-panel(t); }
+        close => { root.set-panel(-1); }
+        queue-play(p) => { root.queue-play(p); }
+        queue-remove(p) => { root.queue-remove(p); }
+        queue-menu(p, x, y) => { root.queue-menu(p, x, y); }
+        recent-play(i) => { root.recent-play(i); }
+        recent-menu(i, x, y) => { root.recent-menu(i, x, y); }
+    }
+
+    // Recent searches under the search pill while it has focus and is empty.
+    if root.show-history: Rectangle {
+        x: titlebar.search-x;
+        y: Theme.bar - 8px + 6px;
+        width: titlebar.search-w;
+        height: hist.preferred-height;
+        border-radius: Theme.radius;
+        background: Theme.float;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 16px;
+        drop-shadow-color: Theme.shadow;
+        hist := VerticalLayout {
+            padding: 4px;
+            Text {
+                height: 32px;
+                text: "   " + L.s.recent-searches;
+                font-size: 12px;
+                color: Theme.muted;
+                vertical-alignment: bottom;
+            }
+            for q in root.history: Rectangle {
+                height: 40px;
+                border-radius: 4px;
+                background: pick.hovered || rm.hovered ? Theme.float-hover : transparent;
+                pick := Pressable {
+                    label: q;
+                    tab-stop: false;
+                    clicked => {
+                        root.query = q;
+                        root.search(q);
+                    }
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 40px;
+                        spacing: 12px;
+                        VerticalLayout {
+                            alignment: center;
+                            Icon {
+                                icon: Icons.clock;
+                                size: 16px;
+                                color: Theme.muted;
+                            }
+                        }
+                        Text {
+                            text: q;
+                            color: Theme.text;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                }
+                rm := IconBtn {
+                    x: parent.width - 36px;
+                    y: 4px;
+                    width: 32px;
+                    height: 32px;
+                    icon: Icons.close;
+                    icon-size: 16px;
+                    tab-stop: false;
+                    label: L.s.clear-searches + ": " + q;
+                    clicked => { root.history-remove(q); }
+                }
+            }
+            Rectangle {
+                height: 1px;
+                background: Theme.line;
+            }
+            clear := Pressable {
+                height: 36px;
+                label: L.s.clear-searches;
+                tab-stop: false;
+                clicked => { root.history-clear(); }
+                Text {
+                    text: L.s.clear-searches;
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: clear.hovered ? Theme.text : Theme.muted;
+                }
+            }
+        }
+    }
+
+    // Toasts: bottom centre above the player, newest last.
     VerticalLayout {
-        TitleBar {
-            drag => { root.drag(); }
-            minimize => { root.minimize(); }
-            toggle-maximize => { root.toggle-maximize(); }
-            close-window => { root.close-window(); }
+        x: (root.width - self.width) / 2;
+        y: root.height - 112px - self.preferred-height;
+        width: min(560px, root.width - 32px);
+        spacing: 8px;
+        alignment: end;
+        for t in root.toasts: HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                border-radius: 8px;
+                background: t.error ? Theme.toast-error : Theme.toast;
+                drop-shadow-blur: 24px;
+                drop-shadow-offset-y: 8px;
+                drop-shadow-color: Theme.shadow;
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 8px;
+                    padding-top: 10px;
+                    padding-bottom: 10px;
+                    spacing: 12px;
+                    Text {
+                        text: t.text;
+                        font-weight: 500;
+                        color: t.error ? #000000 : Theme.on-toast;
+                        wrap: word-wrap;
+                        vertical-alignment: center;
+                        max-width: 440px;
+                    }
+                    if t.action != "": act := Pressable {
+                        y: (parent.height - 32px) / 2;
+                        height: 32px;
+                        width: at.preferred-width + 24px;
+                        border-radius: 16px;
+                        border-width: 1px;
+                        border-color: t.error ? #000000 : Theme.on-toast;
+                        background: self.hovered ? #80808040 : transparent;
+                        label: t.action;
+                        clicked => { root.toast-action(t.id); }
+                        at := Text {
+                            text: t.action;
+                            font-weight: 700;
+                            color: t.error ? #000000 : Theme.on-toast;
+                        }
+                    }
+                    x-btn := Pressable {
+                        y: (parent.height - 32px) / 2;
+                        width: 32px;
+                        height: 32px;
+                        border-radius: 16px;
+                        label: L.s.dismiss;
+                        background: self.hovered ? #80808040 : transparent;
+                        clicked => { root.toast-dismiss(t.id); }
+                        Icon {
+                            icon: Icons.close;
+                            size: 20px;
+                            color: t.error ? #000000 : Theme.on-toast;
+                        }
+                    }
+                }
+            }
         }
-        HorizontalLayout {
-            padding: 8px;
-            spacing: 8px;
-            Sidebar { view <=> root.view; }
-            if root.view == 0: HomeView { cards: root.cards; play(id) => { root.play(id); } }
-            if root.view == 1: TracksView { rows: root.rows; play(id) => { root.play(id); } }
-            if root.view == 2: LyricsView { lines: root.lyrics; active: root.lyric-line; }
+    }
+
+    menu := PopupWindow {
+        x: clamp(root.menu-x - root.menu-w, 8px, root.width - root.menu-w - (root.menu-sub-open ? root.menu-w + 4px : 0) - 8px);
+        y: root.menu-y + root.menu-h > root.height - 8px ? max(8px, root.menu-y - root.menu-h - 36px) : root.menu-y + 4px;
+        width: root.menu-w + (root.menu-sub-open ? root.menu-w + 4px : 0);
+        height: max(root.menu-h, root.menu-sub-open ? root.sub-h : 0);
+        close-policy: close-on-click-outside;
+        menu-keys := FocusScope {
+            init => { self.focus(); }
+            key-pressed(e) => {
+                if e.text == Key.Escape {
+                    menu.close();
+                    keys.focus();
+                    return accept;
+                }
+                if e.text == Key.DownArrow {
+                    menu-list.sel = mod(menu-list.sel + 1, root.menu-items.length);
+                    return accept;
+                }
+                if e.text == Key.UpArrow {
+                    menu-list.sel = mod(menu-list.sel - 1 + root.menu-items.length, root.menu-items.length);
+                    return accept;
+                }
+                if e.text == Key.Return || e.text == " " || e.text == Key.RightArrow {
+                    if menu-list.sel >= 0 {
+                        menu-list.pick(menu-list.sel);
+                    }
+                    return accept;
+                }
+                reject
+            }
         }
-        PlayerBar {
-            now-playing: root.now-playing;
-            playing: root.playing;
-            position: root.position;
-            duration: root.duration;
-            play-pause => { root.play-pause(); }
-            next => { root.next(); }
-            seek(v) => { root.seek(v); }
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: root.menu-w;
+            height: root.menu-h;
+            border-radius: 6px;
+            background: Theme.float;
+            drop-shadow-blur: 24px;
+            drop-shadow-offset-y: 16px;
+            drop-shadow-color: Theme.shadow;
+            menu-list := MenuList {
+                items: root.menu-items;
+                sub-open: root.menu-sub-open;
+                hover(i) => {
+                    self.sel = i;
+                    root.menu-sub-open = root.menu-items[i].kind == 2;
+                }
+                pick(i) => {
+                    if root.menu-items[i].kind == 2 {
+                        root.menu-sub-open = true;
+                    } else {
+                        menu.close();
+                        keys.focus();
+                        root.menu-pick(i);
+                    }
+                }
+            }
+        }
+        if root.menu-sub-open: Rectangle {
+            x: root.menu-w + 4px;
+            y: 0;
+            width: root.menu-w;
+            height: root.sub-h;
+            border-radius: 6px;
+            background: Theme.float;
+            drop-shadow-blur: 24px;
+            drop-shadow-offset-y: 16px;
+            drop-shadow-color: Theme.shadow;
+            Flickable {
+                sub-list := MenuList {
+                    items: root.sub-items;
+                    pick(i) => {
+                        menu.close();
+                        keys.focus();
+                        root.sub-pick(i);
+                    }
+                }
+            }
+        }
+    }
+
+    confirm := PopupWindow {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        close-policy: no-auto-close;
+        Rectangle { background: Theme.backdrop; }
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(440px, root.width - 32px);
+            height: dlg.preferred-height;
+            border-radius: Theme.radius;
+            background: Theme.float;
+            drop-shadow-blur: 48px;
+            drop-shadow-offset-y: 16px;
+            drop-shadow-color: Theme.shadow;
+            dlg := VerticalLayout {
+                padding: 24px;
+                spacing: 16px;
+                Text {
+                    text: root.confirm-title;
+                    font-size: 22px;
+                    font-weight: 700;
+                    color: Theme.text;
+                }
+                Text {
+                    text: root.confirm-text;
+                    color: Theme.muted;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    padding-top: 8px;
+                    TextBtn {
+                        text: L.s.cancel;
+                        clicked => {
+                            confirm.close();
+                            keys.focus();
+                            root.confirm-done(false);
+                        }
+                    }
+                    TextBtn {
+                        primary: true;
+                        text: root.confirm-ok;
+                        clicked => {
+                            confirm.close();
+                            keys.focus();
+                            root.confirm-done(true);
+                        }
+                    }
+                }
+            }
+        }
+        FocusScope {
+            init => { self.focus(); }
+            key-pressed(e) => {
+                if e.text == Key.Escape {
+                    confirm.close();
+                    keys.focus();
+                    root.confirm-done(false);
+                    return accept;
+                }
+                reject
+            }
         }
     }
 }
 
 export component Tray inherits SystemTrayIcon {
+    in property <string> tip: "Ambatune";
     callback toggle-window();
+    callback show-window();
     callback play-pause();
+    callback next();
+    callback prev();
     callback quit();
     icon: @image-url("../icons/icon.png");
-    tooltip: "Ambatune";
+    tooltip: tip;
     clicked => { root.toggle-window(); }
     Menu {
-        MenuItem { title: "Show/Hide Ambatune"; activated => { root.toggle-window(); } }
-        MenuItem { title: "Play/Pause"; activated => { root.play-pause(); } }
+        MenuItem {
+            title: "Show Ambatune";
+            activated => { root.show-window(); }
+        }
         MenuSeparator { }
-        MenuItem { title: "Quit"; activated => { root.quit(); } }
+        MenuItem {
+            title: "Play/Pause";
+            activated => { root.play-pause(); }
+        }
+        MenuItem {
+            title: "Next";
+            activated => { root.next(); }
+        }
+        MenuItem {
+            title: "Previous";
+            activated => { root.prev(); }
+        }
+        MenuSeparator { }
+        MenuItem {
+            title: "Quit";
+            activated => { root.quit(); }
+        }
     }
 }
