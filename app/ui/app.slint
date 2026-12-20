@@ -1,1 +1,332 @@
-export component AppWindow inherits Window {}
+import { ListView, Slider } from "std-widgets.slint";
+
+export enum ThemeMode { dark, black, light }
+
+// Ported 1:1 from client/ui/styles.css (:root = dark, [data-theme="black"], [data-theme="light"]).
+export global Theme {
+    in-out property <ThemeMode> mode: ThemeMode.dark;
+    out property <bool> light: mode == ThemeMode.light;
+    out property <color> bg: light ? #e6e6e6 : #000000;
+    out property <color> panel: mode == ThemeMode.dark ? #121212 : mode == ThemeMode.black ? #000000 : #ffffff;
+    out property <color> raise: mode == ThemeMode.dark ? #1f1f1f : mode == ThemeMode.black ? #141414 : #f0f0f0;
+    out property <color> float: mode == ThemeMode.dark ? #282828 : mode == ThemeMode.black ? #1a1a1a : #ffffff;
+    out property <color> text: light ? #121212 : #ffffff;
+    out property <color> muted: light ? #595959 : #b3b3b3;
+    out property <color> accent: light ? #0e7a37 : #1ed760;
+    out property <color> on-accent: light ? #ffffff : #000000;
+    out property <color> hover: light ? #0000000f : #ffffff1a;
+    out property <color> selected: light ? #0000001f : #ffffff33;
+    out property <color> line: light ? #0000001a : #ffffff1a;
+    out property <color> tile: light ? #0000000d : #ffffff14;
+    out property <color> win-active: mode == ThemeMode.dark ? #3a3a3a : mode == ThemeMode.black ? #2a2a2a : #d0d0d0;
+    out property <float> lyric-past: light ? 0.6 : 0.5;
+    out property <float> lyric-next: light ? 0.85 : 0.8;
+    out property <length> radius: 8px;
+    out property <length> row-h: 56px;
+    out property <length> side: 300px;
+    out property <length> bar: 64px;
+    out property <length> card-min: 168px;
+    out property <length> view-pad: 24px;
+}
+
+export struct Card {
+    id: string,
+    title: string,
+    subtitle: string,
+    art: image,
+}
+
+export struct Row {
+    id: string,
+    title: string,
+    channel: string,
+    duration: string,
+}
+
+component WinButton inherits Rectangle {
+    in property <string> glyph;
+    in property <bool> danger;
+    callback clicked;
+    width: 46px;
+    background: area.has-hover ? (danger ? #e81123 : Theme.win-active) : transparent;
+    area := TouchArea {
+        clicked => { root.clicked(); }
+    }
+    Text {
+        text: root.glyph;
+        color: area.has-hover && danger ? #ffffff : Theme.text;
+        font-size: 12px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component TitleBar inherits Rectangle {
+    callback drag();
+    callback minimize();
+    callback toggle-maximize();
+    callback close-window();
+    height: 32px;
+    background: Theme.bg;
+    TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                root.drag();
+            }
+        }
+        double-clicked => { root.toggle-maximize(); }
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        Text {
+            text: "Ambatune";
+            color: Theme.muted;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+        Rectangle { horizontal-stretch: 1; }
+        WinButton { glyph: "—"; clicked => { root.minimize(); } }
+        WinButton { glyph: "☐"; clicked => { root.toggle-maximize(); } }
+        WinButton { glyph: "✕"; danger: true; clicked => { root.close-window(); } }
+    }
+}
+
+component NavItem inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    callback clicked;
+    height: 40px;
+    border-radius: 4px;
+    background: active ? Theme.selected : area.has-hover ? Theme.hover : transparent;
+    area := TouchArea { clicked => { root.clicked(); } }
+    Text {
+        x: 12px;
+        text: root.label;
+        color: root.active ? Theme.text : Theme.muted;
+        font-size: 14px;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+}
+
+component Sidebar inherits Rectangle {
+    in-out property <int> view;
+    width: Theme.side;
+    background: Theme.panel;
+    border-radius: Theme.radius;
+    VerticalLayout {
+        padding: 8px;
+        spacing: 4px;
+        NavItem { label: "Home"; active: root.view == 0; clicked => { root.view = 0; } }
+        NavItem { label: "Tracks (2,000)"; active: root.view == 1; clicked => { root.view = 1; } }
+        NavItem { label: "Lyrics"; active: root.view == 2; clicked => { root.view = 2; } }
+        Rectangle { vertical-stretch: 1; }
+        Text { text: "Theme"; color: Theme.muted; font-size: 12px; }
+        HorizontalLayout {
+            spacing: 4px;
+            NavItem { label: "Dark"; active: Theme.mode == ThemeMode.dark; clicked => { Theme.mode = ThemeMode.dark; } }
+            NavItem { label: "Black"; active: Theme.mode == ThemeMode.black; clicked => { Theme.mode = ThemeMode.black; } }
+            NavItem { label: "Light"; active: Theme.mode == ThemeMode.light; clicked => { Theme.mode = ThemeMode.light; } }
+        }
+    }
+}
+
+component HomeView inherits Rectangle {
+    in property <[Card]> cards;
+    callback play(string);
+    property <length> gap: 16px;
+    property <int> cols: max(1, floor((self.width - 2 * Theme.view-pad + gap) / (Theme.card-min + gap)));
+    property <length> card-w: (self.width - 2 * Theme.view-pad - (cols - 1) * gap) / cols;
+    property <length> card-h: card-w + 52px;
+    background: Theme.panel;
+    border-radius: Theme.radius;
+    clip: true;
+    Flickable {
+        content-height: ceil(cards.length / cols) * (card-h + gap) + 2 * Theme.view-pad;
+        for card[i] in root.cards: Rectangle {
+            x: Theme.view-pad + mod(i, root.cols) * (root.card-w + root.gap);
+            y: Theme.view-pad + floor(i / root.cols) * (root.card-h + root.gap);
+            width: root.card-w;
+            height: root.card-h;
+            border-radius: Theme.radius;
+            background: card-area.has-hover ? Theme.tile : transparent;
+            card-area := TouchArea { clicked => { root.play(card.id); } }
+            Image {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.width;
+                source: card.art;
+                image-fit: cover;
+            }
+            Text {
+                x: 4px;
+                y: parent.width + 6px;
+                width: parent.width - 8px;
+                text: card.title;
+                color: Theme.text;
+                font-weight: 700;
+                overflow: elide;
+            }
+            Text {
+                x: 4px;
+                y: parent.width + 26px;
+                width: parent.width - 8px;
+                text: card.subtitle;
+                color: Theme.muted;
+                font-size: 12px;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+component TracksView inherits Rectangle {
+    in property <[Row]> rows;
+    callback play(string);
+    background: Theme.panel;
+    border-radius: Theme.radius;
+    ListView {
+        for row[i] in root.rows: Rectangle {
+            height: Theme.row-h;
+            background: row-area.has-hover ? Theme.hover : transparent;
+            row-area := TouchArea { double-clicked => { root.play(row.id); } }
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 16px;
+                Text { text: i + 1; width: 40px; color: Theme.muted; vertical-alignment: center; }
+                VerticalLayout {
+                    alignment: center;
+                    Text { text: row.title; color: Theme.text; overflow: elide; }
+                    Text { text: row.channel; color: Theme.muted; font-size: 12px; overflow: elide; }
+                }
+                Text { text: row.duration; width: 56px; color: Theme.muted; vertical-alignment: center; horizontal-alignment: right; }
+            }
+        }
+    }
+}
+
+component LyricsView inherits Rectangle {
+    in property <[string]> lines;
+    in property <int> active;
+    property <length> line-h: 48px;
+    background: Theme.panel;
+    border-radius: Theme.radius;
+    clip: true;
+    Rectangle {
+        x: 0;
+        width: parent.width;
+        height: root.lines.length * root.line-h;
+        // The active line sits at 40% height; the list glides there instead of jumping.
+        y: root.height * 0.4 - root.active * root.line-h;
+        animate y { duration: 450ms; easing: cubic-bezier(0.2, 0, 0, 1); }
+        for line[i] in root.lines: Text {
+            x: Theme.view-pad;
+            y: i * root.line-h;
+            height: root.line-h;
+            width: parent.width - 2 * Theme.view-pad;
+            text: line;
+            font-size: 28px;
+            font-weight: 800;
+            vertical-alignment: center;
+            color: Theme.text;
+            opacity: i == root.active ? 1 : i < root.active ? Theme.lyric-past : Theme.lyric-next;
+            animate opacity { duration: 300ms; }
+        }
+    }
+}
+
+component PlayerBar inherits Rectangle {
+    in property <string> now-playing;
+    in property <bool> playing;
+    in property <float> position;
+    in property <float> duration;
+    callback play-pause();
+    callback next();
+    callback seek(float);
+    height: Theme.bar;
+    background: Theme.bg;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 12px;
+        Text { text: root.now-playing; width: 300px; color: Theme.text; overflow: elide; vertical-alignment: center; }
+        NavItem { width: 72px; label: root.playing ? "Pause" : "Play"; clicked => { root.play-pause(); } }
+        NavItem { width: 64px; label: "Next"; clicked => { root.next(); } }
+        Slider {
+            minimum: 0;
+            maximum: max(1, root.duration);
+            value: root.position;
+            released(v) => { root.seek(v); }
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    in property <[Card]> cards;
+    in property <[Row]> rows;
+    in property <[string]> lyrics;
+    in property <int> lyric-line;
+    in property <string> now-playing;
+    in property <bool> playing;
+    in property <float> position;
+    in property <float> duration;
+    in-out property <int> view: 0;
+    callback drag();
+    callback minimize();
+    callback toggle-maximize();
+    callback close-window();
+    callback play(string);
+    callback play-pause();
+    callback next();
+    callback seek(float);
+    title: "Ambatune";
+    icon: @image-url("../icons/icon.png");
+    no-frame: true;
+    min-width: 800px;
+    min-height: 560px;
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    background: Theme.bg;
+    VerticalLayout {
+        TitleBar {
+            drag => { root.drag(); }
+            minimize => { root.minimize(); }
+            toggle-maximize => { root.toggle-maximize(); }
+            close-window => { root.close-window(); }
+        }
+        HorizontalLayout {
+            padding: 8px;
+            spacing: 8px;
+            Sidebar { view <=> root.view; }
+            if root.view == 0: HomeView { cards: root.cards; play(id) => { root.play(id); } }
+            if root.view == 1: TracksView { rows: root.rows; play(id) => { root.play(id); } }
+            if root.view == 2: LyricsView { lines: root.lyrics; active: root.lyric-line; }
+        }
+        PlayerBar {
+            now-playing: root.now-playing;
+            playing: root.playing;
+            position: root.position;
+            duration: root.duration;
+            play-pause => { root.play-pause(); }
+            next => { root.next(); }
+            seek(v) => { root.seek(v); }
+        }
+    }
+}
+
+export component Tray inherits SystemTrayIcon {
+    callback toggle-window();
+    callback play-pause();
+    callback quit();
+    icon: @image-url("../icons/icon.png");
+    tooltip: "Ambatune";
+    clicked => { root.toggle-window(); }
+    Menu {
+        MenuItem { title: "Show/Hide Ambatune"; activated => { root.toggle-window(); } }
+        MenuItem { title: "Play/Pause"; activated => { root.play-pause(); } }
+        MenuSeparator { }
+        MenuItem { title: "Quit"; activated => { root.quit(); } }
+    }
+}

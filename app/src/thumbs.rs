@@ -22,6 +22,7 @@ impl<V: Clone> Lru<V> {
         Lru { cap: cap_bytes, used: 0, entries: HashMap::new(), order: VecDeque::new() }
     }
 
+    #[cfg(test)]
     pub fn used(&self) -> usize {
         self.used
     }
