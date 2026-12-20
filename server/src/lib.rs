@@ -5,6 +5,7 @@ mod lyrics;
 mod meta;
 mod radio;
 mod stats;
+mod sync;
 mod ytdlp;
 
 use std::collections::HashMap;
@@ -14,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use axum::body::{Body, Bytes};
-use axum::extract::{Path, Query, State};
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
@@ -219,6 +220,18 @@ pub async fn serve(listener: tokio::net::TcpListener, config: Config) -> Result<
         .route("/listens", post(record_listen))
         .route("/stats", get(stats))
         .route("/health", get(health))
+        // Sync bodies hold the whole library or a month of history.
+        .route(
+            "/sync/library",
+            get(sync_library)
+                .post(apply_library)
+                .layer(DefaultBodyLimit::max(SYNC_BODY_LIMIT)),
+        )
+        .route("/sync/events", get(sync_events))
+        .route(
+            "/sync/events/{device}",
+            post(add_events).layer(DefaultBodyLimit::max(SYNC_BODY_LIMIT)),
+        )
         .layer(cors())
         .with_state(state);
     axum::serve(listener, app)
@@ -1363,6 +1376,52 @@ struct StatsParams {
 async fn stats(State(s): Shared, Query(p): Query<StatsParams>) -> ApiResult<Json<Stats>> {
     let now = chrono::Local::now();
     Ok(Json(stats::stats(&s.db.lock().unwrap(), p.range, now)?))
+}
+
+const SYNC_BODY_LIMIT: usize = 256 << 20;
+
+async fn sync_library(State(s): Shared) -> ApiResult<Json<shared::SyncLibrary>> {
+    Ok(Json(sync::export(&s.db.lock().unwrap())?))
+}
+
+/// Merges other devices' libraries; answers whether anything visible changed.
+async fn apply_library(
+    State(s): Shared,
+    Json(remotes): Json<Vec<shared::SyncLibrary>>,
+) -> ApiResult<Json<bool>> {
+    let changed = sync::apply(&s.db.lock().unwrap(), &remotes, db::now_ms())?;
+    Ok(Json(changed))
+}
+
+#[derive(Deserialize)]
+struct SinceParams {
+    /// Unix seconds.
+    #[serde(default)]
+    since: i64,
+}
+
+async fn sync_events(
+    State(s): Shared,
+    Query(p): Query<SinceParams>,
+) -> ApiResult<Json<shared::SyncEvents>> {
+    Ok(Json(sync::own_events(&s.db.lock().unwrap(), p.since)?))
+}
+
+/// Adds another device's plays and listens; answers how many were new.
+async fn add_events(
+    State(s): Shared,
+    Path(device): Path<String>,
+    Json(ev): Json<shared::SyncEvents>,
+) -> ApiResult<Json<usize>> {
+    if device.is_empty()
+        || device.len() > 64
+        || !device
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'-')
+    {
+        return Err(AppError::bad_request("invalid device id"));
+    }
+    Ok(Json(sync::add_events(&s.db.lock().unwrap(), &device, &ev)?))
 }
 
 async fn health(State(s): Shared) -> Json<Health> {

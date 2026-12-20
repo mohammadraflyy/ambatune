@@ -288,3 +288,78 @@ pub struct Health {
     pub ytdlp: Option<String>,
     pub downloads_dir_bytes: u64,
 }
+
+/// Sync state of the library (`GET`/`POST /sync/library`): every record with its last change and
+/// tombstone, so two devices can merge per record. Times are unix milliseconds.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SyncLibrary {
+    pub playlists: Vec<SyncPlaylist>,
+    pub entries: Vec<SyncEntry>,
+    pub likes: Vec<SyncLike>,
+    pub hidden: Vec<SyncHidden>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SyncPlaylist {
+    pub uuid: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub updated_at: i64,
+    pub deleted_at: Option<i64>,
+}
+
+/// One song in a playlist; `rank` orders entries (fractional key, compared as a plain string).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SyncEntry {
+    pub uuid: String,
+    pub playlist: String,
+    pub track: Track,
+    pub rank: String,
+    pub updated_at: i64,
+    pub deleted_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SyncLike {
+    pub track: Track,
+    /// Unix seconds, orders Liked Songs.
+    pub liked_at: i64,
+    pub updated_at: i64,
+    pub deleted_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SyncHidden {
+    pub kind: HiddenKind,
+    pub id: String,
+    pub label: String,
+    /// Unix seconds.
+    pub hidden_at: i64,
+    pub updated_at: i64,
+    pub deleted_at: Option<i64>,
+}
+
+/// Plays and listens recorded on one device (`GET /sync/events`, `POST /sync/events/{device}`).
+/// They are never edited, so merging is a union by `uuid`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SyncEvents {
+    pub plays: Vec<SyncPlay>,
+    pub listens: Vec<SyncListen>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SyncPlay {
+    pub uuid: String,
+    pub track: Track,
+    /// Unix seconds.
+    pub played_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SyncListen {
+    pub uuid: String,
+    pub track: Track,
+    /// Unix seconds.
+    pub started_at: i64,
+    pub seconds: f64,
+}
