@@ -19,6 +19,8 @@ pub enum Cmd {
     Skip,
     CrossfadeSecs(f32),
     Fx(FxSettings),
+    /// Output gain, 0..=1, applied after the Fx chain.
+    Volume(f32),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -109,6 +111,7 @@ pub struct Mixer {
     fading: Option<u64>,
     fx: Fx,
     since_position: u32,
+    volume: f32,
     /// For WAV rendering: wait for the decoder instead of playing silence.
     pub offline: bool,
 }
@@ -126,6 +129,7 @@ impl Mixer {
             fading: None,
             fx: Fx::new(rate),
             since_position: 0,
+            volume: 1.0,
             offline: false,
         }
     }
@@ -150,6 +154,7 @@ impl Mixer {
             Cmd::Skip => self.advance(),
             Cmd::CrossfadeSecs(s) => self.crossfade = (s.max(0.0) * self.rate as f32) as u64,
             Cmd::Fx(s) => self.fx.set(s),
+            Cmd::Volume(v) => self.volume = v.clamp(0.0, 1.0),
         }
     }
 
@@ -171,6 +176,9 @@ impl Mixer {
             frame[1] = r;
         }
         self.fx.run(out);
+        if self.volume < 1.0 {
+            out.iter_mut().for_each(|s| *s *= self.volume);
+        }
         self.since_position += (out.len() / 2) as u32;
         if self.since_position >= self.rate / 10 {
             self.since_position = 0;
@@ -269,6 +277,17 @@ mod tests {
         assert!((mid - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-3, "{mid}");
         assert_eq!(out[0], 1.0);
         assert!(out[2 * (2 * rate - 1)].abs() < 1e-3);
+    }
+
+    #[test]
+    fn volume_scales_the_output() {
+        let (mut m, cmd, _events) = mixer();
+        cmd.send(Cmd::Play(feed(ramp(1, 100), 50))).unwrap();
+        cmd.send(Cmd::Volume(0.5)).unwrap();
+        let mut out = vec![0.0; 20];
+        m.render(&mut out);
+        let want: Vec<f32> = ramp(1, 10).iter().map(|v| v * 0.5).collect();
+        assert_eq!(out, want);
     }
 
     #[test]

@@ -7,7 +7,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};
 use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
 
-use crate::deck::{self, Media};
+use crate::deck::{self, DeckFeed, Media};
 use crate::dsp::FxSettings;
 use crate::mixer::{Cmd, Event, Mixer};
 
@@ -86,6 +86,20 @@ impl Engine {
     pub fn queue(&self, media: &Media) -> Result<(), String> {
         self.send(Cmd::Queue(deck::spawn(media, self.rate, 0.0)?));
         Ok(())
+    }
+
+    /// Replaces the current track with a deck opened elsewhere (`deck::spawn` blocks on the network,
+    /// so the app opens decks on a worker thread and hands them over here).
+    pub fn play_feed(&self, feed: DeckFeed) {
+        self.send(Cmd::Play(feed));
+    }
+
+    pub fn queue_feed(&self, feed: DeckFeed) {
+        self.send(Cmd::Queue(feed));
+    }
+
+    pub fn set_volume(&self, v: f32) {
+        self.send(Cmd::Volume(v));
     }
 
     pub fn pause(&self, paused: bool) {
