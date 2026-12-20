@@ -271,6 +271,11 @@ strings! {
     hidden_song: "Hidden: {label}", "Disembunyikan: {label}";
     hidden_channel: "Won't play from {label}", "Tidak akan memutar dari {label}";
     hide_error: "Couldn't update hidden songs: {msg}", "Lagu tersembunyi gagal diperbarui: {msg}";
+    mark_official: "Mark as official channel", "Tandai channel resmi";
+    mark_unofficial: "Mark as unofficial channel", "Tandai channel tidak resmi";
+    marked_official: "{channel} now counts as the artist's own source", "{channel} sekarang dianggap sumber resmi artis";
+    marked_unofficial: "Songs from {channel} won't be recommended", "Lagu dari {channel} tidak akan direkomendasikan";
+    mark_error: "Couldn't mark the channel: {msg}", "Channel gagal ditandai: {msg}";
     download_queued: "Downloading {title}", "Mengunduh {title}";
     download_removed: "Removed the download of {title}", "Unduhan {title} dihapus";
     download_error: "Couldn't update the download: {msg}", "Unduhan gagal diperbarui: {msg}";

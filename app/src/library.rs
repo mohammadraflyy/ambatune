@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use shared::{Download, DownloadStatus, HiddenItem, HiddenKind, ImportJob, ImportStatus, NewHidden, NewImport, Playlist, Track};
+use shared::{ChannelSource, Download, DownloadStatus, HiddenItem, HiddenKind, ImportJob, ImportStatus, NewHidden, NewImport, Playlist, Track};
 use slint::{ComponentHandle, Image, SharedString};
 
 use crate::api::enc;
@@ -19,6 +19,7 @@ pub enum Act {
     RemoveDownload(Track),
     HideSong(Track),
     HideChannel(Track),
+    ChannelSource(Track, &'static str),
     Channel(Track),
     YouTube(Track),
     Copy(Track),
@@ -125,6 +126,9 @@ impl App {
             (self.entry(0, &s.hide_song, ic.get_hide(), false), Act::HideSong(t.clone())),
             (self.entry(0, &fill(&s.hide_channel, &[("channel", &t.channel)]).into(), ic.get_hide(), false), Act::HideChannel(t.clone())),
             self.sep(),
+            (self.entry(0, &s.mark_official, ic.get_person(), false), Act::ChannelSource(t.clone(), "official")),
+            (self.entry(0, &s.mark_unofficial, ic.get_hide(), false), Act::ChannelSource(t.clone(), "rejected")),
+            self.sep(),
             (self.entry(0, &s.go_to_channel, ic.get_person(), false), Act::Channel(t.clone())),
             (self.entry(0, &s.open_on_youtube, ic.get_forward(), false), Act::YouTube(t.clone())),
             (self.entry(0, &s.copy_link, ic.get_edit(), false), Act::Copy(t.clone())),
@@ -181,6 +185,7 @@ impl App {
             Act::RemoveDownload(t) => self.remove_download(t),
             Act::HideSong(t) => self.hide_item(HiddenKind::Track, t.id.clone(), t.title.clone()),
             Act::HideChannel(t) => self.hide_item(HiddenKind::Channel, t.channel_id.clone(), t.channel.clone()),
+            Act::ChannelSource(t, kind) => self.mark_channel(t, kind),
             Act::Channel(t) => self.open_channel(&t.channel, &t.channel_id),
             Act::YouTube(t) => {
                 if let Err(e) = win::open_url(&watch_url(&t)) {
@@ -321,6 +326,25 @@ impl App {
                     let msg = fill(&app.s.hide_error, &[("msg", &app.err_text(&e))]);
                     app.toast(msg, true, Toast::None);
                 }
+            });
+        });
+    }
+
+    /// The user's call on whether a channel publishes the artist's own releases; the server's
+    /// source check follows it from the next search or recommendation on.
+    fn mark_channel(&mut self, t: Track, kind: &'static str) {
+        let Some(api) = self.api.clone() else { return };
+        std::thread::spawn(move || {
+            let body = ChannelSource { kind: kind.to_string(), channel: t.channel.clone() };
+            let res = api.put(&format!("/channels/{}/source", enc(&t.channel_id)), &body);
+            with_app(move |app| {
+                let (tpl, error) = match &res {
+                    Ok(()) if kind == "official" => (app.s.marked_official.to_string(), false),
+                    Ok(()) => (app.s.marked_unofficial.to_string(), false),
+                    Err(e) => (fill(&app.s.mark_error, &[("msg", &app.err_text(e))]), true),
+                };
+                let msg = fill(&tpl, &[("channel", &t.channel)]);
+                app.toast(msg, error, Toast::None);
             });
         });
     }
