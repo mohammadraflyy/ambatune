@@ -56,7 +56,7 @@
         </h1>
         <p class="lede" data-i18n="heroLede">Ambatune is a free desktop app for Windows. It finds songs on YouTube and plays them in a player with a queue, playlists and synced lyrics. No account needed.</p>
         <div class="cta">
-          <p class="news"><a href="#v2-7-0"><span class="tag" data-i18n="newTag">New in 2.7</span> <span data-i18n="newLine">Play an artist and hear their albums, with similar artists mixed in.</span></a></p>
+          <p class="news"><a href="#v2-8-0"><span class="tag" data-i18n="newTag">New in 2.8</span> <span data-i18n="newLine">Radio learns from the songs you finish, skip and like.</span></a></p>
           <a class="download" id="download" href="https://github.com/mohammadraflyy/ambatune/releases/latest">
             <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
             <span data-i18n="download">Download for Windows</span>
@@ -75,8 +75,21 @@
     <section class="posts" id="news" aria-labelledby="news-title">
       <h2 id="news-title" data-i18n="newsTitle">News</h2>
 
+      <article class="post" id="v2-8-0" aria-labelledby="p28-title">
+        <p class="post-head"><span class="tag">2.8</span> <time datetime="2026-12-21" data-i18n="p28Date">December 21, 2026</time></p>
+        <h3 id="p28-title" data-i18n="p28T">Radio learns what you skip</h3>
+        <p data-i18n="p28Lede">Radio, autoplay and Daily Mix now take your reactions into account, using the history already on your device.</p>
+        <ul>
+          <li data-i18n="p28a">A song you play to the end, like or keep in a playlist counts in its favor and in its artist's. A song you skip within the first 30 seconds counts against both; a skip later in the song counts a little.</li>
+          <li data-i18n="p28b">Skip the same song early twice and radio stops suggesting it. Skip three songs by one artist early and that artist is left out too. Play or like them again to bring them back.</li>
+          <li data-i18n="p28c">The share of radio that comes from your own favorites now uses these reactions instead of play counts, which also counted songs you skipped.</li>
+          <li data-i18n="p28d">Song radio follows the song's artist more reliably when that artist's channel is new to Ambatune.</li>
+        </ul>
+        <a class="post-link" href="https://github.com/mohammadraflyy/ambatune/releases/tag/v2.8.0" data-i18n="postRelease">Release on GitHub</a>
+      </article>
+
       <article class="post" id="v2-7-0" aria-labelledby="p27-title">
-        <p class="post-head"><span class="tag">2.7</span> <time datetime="2026-12-21" data-i18n="p27Date">December 21, 2026</time></p>
+        <p class="post-head"><span class="tag is-old">2.7</span> <time datetime="2026-12-21" data-i18n="p27Date">December 21, 2026</time></p>
         <h3 id="p27-title" data-i18n="p27T">Artist radio</h3>
         <p data-i18n="p27Lede">The play button on an artist's page now starts a radio built around that artist, and song radio leans on the song's artist too.</p>
         <ul>
