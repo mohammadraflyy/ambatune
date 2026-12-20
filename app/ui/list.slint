@@ -298,7 +298,9 @@ component Row inherits Rectangle {
             }
         }
     }
+    property <bool> kb;
     fs := FocusScope {
+        focus-gained(e) => { root.kb = e == FocusReason.tab-navigation; }
         accessible-role: list-item;
         accessible-label: root.track.title + ", " + root.track.channel;
         key-pressed(e) => {
@@ -316,7 +318,7 @@ component Row inherits Rectangle {
     Rectangle {
         border-radius: 4px;
         background: root.selected || fs.has-focus ? Theme.selected : root.hot ? Theme.hover : transparent;
-        border-width: fs.has-focus ? 2px : 0;
+        border-width: fs.has-focus && root.kb ? 2px : 0;
         border-color: Theme.accent;
     }
     HorizontalLayout {

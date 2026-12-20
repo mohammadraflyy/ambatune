@@ -78,20 +78,24 @@ export component LyricsView inherits Rectangle {
                     txt := Text {
                         y: 10px;
                         width: parent.width;
-                        visible: line.text != "";
+                        visible: line.text != "" && !line-btn.hovered;
                         text: line.text;
                         font-size: root.font;
                         font-weight: 700;
                         letter-spacing: -0.01 * root.font;
-                        line-height-factor: 1.25;
+                        // CSS line-height 1.25 is absolute; Slint scales the font's own ~1.21 em line.
+                        line-height-factor: 1.03;
                         wrap: word-wrap;
                         color: Theme.text;
                     }
-                    if line-btn.hovered && line.text != "": Rectangle {
-                        y: 10px + txt.preferred-height - 2px;
-                        width: min(parent.width, txt.preferred-width);
-                        height: 2px;
-                        background: Theme.text;
+                    // Hovered lines swap to StyledText, which underlines each wrapped line under its own text.
+                    if line-btn.hovered && line.text != "": StyledText {
+                        x: 0;
+                        y: 10px;
+                        width: parent.width;
+                        text: @markdown("**<u>\{line.text}</u>**");
+                        default-font-size: root.font;
+                        default-color: Theme.text;
                     }
                     // Instrumental break: each dot lights a third of the way through, then breathes.
                     if line.text == "": HorizontalLayout {

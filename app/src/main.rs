@@ -2113,6 +2113,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Engine events, second-launch requests and media keys, drained on the UI thread.
     let weak = ui.as_weak();
     let pump = Timer::default();
+    let mut smtc_tries = 0;
     pump.start(TimerMode::Repeated, Duration::from_millis(50), move || {
         let Some(ui) = weak.upgrade() else { return };
         let app = app_rc();
@@ -2121,13 +2122,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             a.show();
         }
         // SMTC needs the HWND, which winit creates a moment after the loop starts.
-        if a.smtc.is_none() && a.visible {
+        smtc_tries += 1;
+        if a.smtc.is_none() && a.visible && smtc_tries <= 100 {
             let tx = smtc_tx.clone();
-            if let Ok(m) = smtc::Smtc::new(ui.window(), move |e| {
+            match smtc::Smtc::new(ui.window(), move |e| {
                 tx.send(e).ok();
             }) {
-                a.smtc = Some(m);
-                win::fix_maximize(ui.window());
+                Ok(m) => {
+                    a.smtc = Some(m);
+                    win::fix_maximize(ui.window());
+                }
+                Err(e) if smtc_tries == 100 => eprintln!("SMTC: {e}"),
+                Err(_) => {}
             }
         }
         let events: Vec<Event> = a.engine.as_ref().map(|e| e.events.try_iter().collect()).unwrap_or_default();

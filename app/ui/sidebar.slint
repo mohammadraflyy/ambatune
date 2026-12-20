@@ -18,17 +18,16 @@ component NavItem inherits Pressable {
     in property <IconData> icon;
     in property <string> text;
     in property <bool> current;
-    in property <bool> rail;
     in property <string> note;
     height: Theme.nav-h;
     border-radius: 6px;
     label: text;
     property <color> fg: !self.enabled ? Theme.muted : (self.hovered || current) && !self.pressed ? Theme.text : Theme.muted;
     HorizontalLayout {
-        padding-left: root.rail ? 0 : 12px;
-        padding-right: root.rail ? 0 : 12px;
+        padding-left: 12px;
+        padding-right: 12px;
         spacing: 16px;
-        alignment: root.rail ? center : start;
+        alignment: start;
         VerticalLayout {
             alignment: center;
             Icon {
@@ -37,7 +36,7 @@ component NavItem inherits Pressable {
                 color: root.fg;
             }
         }
-        if !root.rail: VerticalLayout {
+        VerticalLayout {
             alignment: center;
             Text {
                 text: root.text;
@@ -56,7 +55,6 @@ component NavItem inherits Pressable {
 
 component PlItem inherits Rectangle {
     in property <PlRow> pl;
-    in property <bool> rail;
     in property <bool> playing-now;
     callback open();
     callback play();
@@ -71,13 +69,13 @@ component PlItem inherits Rectangle {
         HorizontalLayout {
             padding: 8px;
             spacing: 12px;
-            alignment: root.rail ? center : start;
+            alignment: start;
             CoverView {
                 width: 48px;
                 height: 48px;
                 cover: root.pl.cover;
             }
-            if !root.rail: VerticalLayout {
+            VerticalLayout {
                 alignment: center;
                 Text {
                     text: root.pl.name;
@@ -97,7 +95,7 @@ component PlItem inherits Rectangle {
     }
     // .pl-play: dark veil with a play button over the cover.
     play-btn := Pressable {
-        x: root.rail ? (parent.width - 48px) / 2 : 8px;
+        x: 8px;
         y: 8px;
         width: 48px;
         height: 48px;
@@ -107,6 +105,54 @@ component PlItem inherits Rectangle {
         tab-stop: false;
         opacity: (open-btn.hovered || self.hovered || root.playing-now) && self.enabled ? 1 : 0;
         background: #0000008c;
+        clicked => { root.play(); }
+        PlayGlyph {
+            playing: root.playing-now;
+            size: 20px;
+            color: #ffffff;
+        }
+    }
+}
+
+// Icon rail cell: every item is the same 48x48 square on one centre line.
+component RailBtn inherits Pressable {
+    in property <IconData> icon;
+    in property <bool> current;
+    width: 48px;
+    height: 48px;
+    border-radius: 6px;
+    background: self.pressed ? Theme.raise-2 : self.hovered ? Theme.raise : transparent;
+    opacity: self.enabled ? 1 : 0.5;
+    Icon {
+        icon: root.icon;
+        size: 24px;
+        color: (root.hovered || root.current) && root.enabled ? Theme.text : Theme.muted;
+    }
+}
+
+component RailCover inherits Pressable {
+    in property <PlRow> pl;
+    in property <bool> playing-now;
+    callback play();
+    width: 48px;
+    height: 48px;
+    border-radius: 4px;
+    label: pl.name;
+    CoverView {
+        width: 48px;
+        height: 48px;
+        cover: root.pl.cover;
+    }
+    if root.pl.active: Rectangle {
+        border-radius: 4px;
+        border-width: 2px;
+        border-color: Theme.accent;
+    }
+    if (root.hovered || root.playing-now) && root.pl.count > 0: Pressable {
+        tab-stop: false;
+        border-radius: 4px;
+        background: #0000008c;
+        label: L.s.play + " " + root.pl.name;
         clicked => { root.play(); }
         PlayGlyph {
             playing: root.playing-now;
@@ -140,12 +186,76 @@ export component Sidebar inherits Rectangle {
     background: Theme.panel;
     border-radius: Theme.radius;
 
-    VerticalLayout {
-        padding: root.rail ? 4px : 8px;
+    if root.rail: VerticalLayout {
+        padding-top: 12px;
+        padding-bottom: 12px;
+        spacing: 8px;
+        alignment: start;
+        for item in [
+            { kind: 0 }, { kind: 1 }, { kind: 2 }, { kind: 3 }, { kind: 4 },
+        ]: HorizontalLayout {
+            alignment: center;
+            RailBtn {
+                icon: item.kind == 0 ? Icons.library : item.kind == 1 ? Icons.plus : item.kind == 2 ? Icons.clock : item.kind == 3 ? Icons.chart : Icons.download;
+                label: item.kind == 0 ? L.s.expand-library : item.kind == 1 ? L.s.create-playlist : item.kind == 2 ? L.s.recently-played : item.kind == 3 ? L.s.stats + ": " + L.s.coming-soon : L.s.downloads;
+                enabled: item.kind != 3;
+                current: (item.kind == 2 && root.recent-current) || (item.kind == 4 && root.downloads-current);
+                clicked => {
+                    if item.kind == 0 {
+                        root.toggle-rail();
+                    } else if item.kind == 1 {
+                        root.toggle-rail();
+                        root.creating = true;
+                    } else if item.kind == 2 {
+                        root.open-recent();
+                    } else if item.kind == 4 {
+                        root.open-downloads();
+                    }
+                }
+            }
+        }
+        Flickable {
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: start;
+                spacing: 8px;
+                HorizontalLayout {
+                    alignment: center;
+                    RailCover {
+                        pl: root.liked;
+                        playing-now: root.is-playing && root.context-key == root.liked.key;
+                        clicked => { root.open-liked(); }
+                        play => { root.play-playlist(-1); }
+                    }
+                }
+                for row in root.playlists: HorizontalLayout {
+                    alignment: center;
+                    RailCover {
+                        pl: row;
+                        playing-now: root.is-playing && root.context-key == row.key;
+                        clicked => { root.open-playlist(row.id); }
+                        play => { root.play-playlist(row.id); }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            alignment: center;
+            RailBtn {
+                icon: Icons.settings;
+                label: L.s.settings;
+                current: root.settings-current;
+                clicked => { root.open-settings(); }
+            }
+        }
+    }
+
+    if !root.rail: VerticalLayout {
+        padding: 8px;
         padding-top: 8px;
         padding-bottom: 8px;
         // .library-head
-        if !root.rail: HorizontalLayout {
+        HorizontalLayout {
             padding: 8px;
             padding-left: 12px;
             HorizontalLayout {
@@ -182,38 +292,7 @@ export component Sidebar inherits Rectangle {
                 clicked => { root.creating = !root.creating; }
             }
         }
-        if root.rail: VerticalLayout {
-            padding-top: 8px;
-            padding-bottom: 8px;
-            spacing: 8px;
-            alignment: center;
-            HorizontalLayout {
-                alignment: center;
-                rail-toggle := Pressable {
-                    width: 48px;
-                    height: 40px;
-                    border-radius: 6px;
-                    label: L.s.expand-library;
-                    clicked => { root.toggle-rail(); }
-                    Icon {
-                        icon: Icons.library;
-                        color: rail-toggle.hovered ? Theme.text : Theme.muted;
-                    }
-                }
-            }
-            HorizontalLayout {
-                alignment: center;
-                IconBtn {
-                    icon: Icons.plus;
-                    label: L.s.create-playlist;
-                    clicked => {
-                        root.toggle-rail();
-                        root.creating = true;
-                    }
-                }
-            }
-        }
-        if root.creating && !root.rail: VerticalLayout {
+        if root.creating: VerticalLayout {
             padding-left: 8px;
             padding-right: 8px;
             padding-top: 4px;
@@ -265,22 +344,19 @@ export component Sidebar inherits Rectangle {
         NavItem {
             icon: Icons.clock;
             text: L.s.recently-played;
-            rail: root.rail;
             current: root.recent-current;
             clicked => { root.open-recent(); }
         }
         NavItem {
             icon: Icons.chart;
             text: L.s.stats;
-            rail: root.rail;
             enabled: false;
-            note: root.rail ? "" : L.s.coming-soon;
-            height: root.rail ? Theme.nav-h : 52px;
+            note: L.s.coming-soon;
+            height: 52px;
         }
         NavItem {
             icon: Icons.download;
             text: L.s.downloads;
-            rail: root.rail;
             current: root.downloads-current;
             clicked => { root.open-downloads(); }
         }
@@ -292,15 +368,13 @@ export component Sidebar inherits Rectangle {
                 padding-bottom: 4px;
                 PlItem {
                     pl: root.liked;
-                    rail: root.rail;
-                    playing-now: root.is-playing && root.context-key == root.liked.key;
+                            playing-now: root.is-playing && root.context-key == root.liked.key;
                     open => { root.open-liked(); }
                     play => { root.play-playlist(-1); }
                 }
                 for row in root.playlists: PlItem {
                     pl: row;
-                    rail: root.rail;
-                    playing-now: root.is-playing && root.context-key == row.key;
+                            playing-now: root.is-playing && root.context-key == row.key;
                     open => { root.open-playlist(row.id); }
                     play => { root.play-playlist(row.id); }
                 }
@@ -312,13 +386,13 @@ export component Sidebar inherits Rectangle {
                             width: 48px;
                             height: 48px;
                         }
-                        if !root.rail: VerticalLayout {
+                        VerticalLayout {
                             alignment: center;
                             Skel { height: 12px; }
                         }
                     }
                 }
-                if !root.rail && !root.playlists-loading && root.playlists-error != "": VerticalLayout {
+                if !root.playlists-loading && root.playlists-error != "": VerticalLayout {
                     padding: 12px;
                     spacing: 4px;
                     Text {
@@ -345,7 +419,7 @@ export component Sidebar inherits Rectangle {
                         }
                     }
                 }
-                if !root.rail && !root.playlists-loading && root.playlists-error == "" && root.playlists.length == 0: VerticalLayout {
+                if !root.playlists-loading && root.playlists-error == "" && root.playlists.length == 0: VerticalLayout {
                     padding-left: 12px;
                     padding-right: 12px;
                     padding-top: 16px;
@@ -368,7 +442,6 @@ export component Sidebar inherits Rectangle {
         NavItem {
             icon: Icons.settings;
             text: L.s.settings;
-            rail: root.rail;
             current: root.settings-current;
             clicked => { root.open-settings(); }
         }

@@ -5,32 +5,30 @@ import { Icon, Pressable } from "widgets.slint";
 
 // .history-btn and the settings button: 36px circles on the panel colour.
 component HistoryBtn inherits Pressable {
-    in property <image> dummy;
     in property <bool> back;
-    in property <bool> settings;
     width: 36px;
     height: 36px;
     border-radius: 18px;
     background: self.hovered ? Theme.raise : Theme.panel;
     opacity: self.enabled ? 1 : 0.4;
     Icon {
-        icon: root.settings ? Icons.settings : root.back ? Icons.back : Icons.forward;
-        size: root.settings ? 20px : 18px;
+        icon: root.back ? Icons.back : Icons.forward;
+        size: 18px;
         color: Theme.text;
     }
 }
 
-// .win-btn: 46x40, close turns Windows red on hover.
+// Window controls match the 48px search pill and Home button; close turns Windows red on hover.
 component WinBtn inherits Pressable {
     in property <int> kind; // 0 minimize, 1 maximize, 2 restore, 3 close
     tab-stop: false;
-    width: 46px;
-    height: 40px;
-    ring-inset: 3px;
+    width: 52px;
+    height: 48px;
+    border-radius: 24px;
     background: kind == 3 ? (self.pressed ? #f1707a : self.hovered ? #e81123 : transparent) : (self.pressed ? Theme.win-active : self.hovered ? Theme.raise-2 : transparent);
     Icon {
         icon: root.kind == 0 ? Icons.win-min : root.kind == 1 ? Icons.win-max : root.kind == 2 ? Icons.win-restore : Icons.win-close;
-        size: 12px;
+        size: 16px;
         color: root.kind == 3 && root.hovered ? #ffffff : root.hovered ? Theme.text : Theme.muted;
     }
 }
@@ -48,7 +46,6 @@ export component TitleBar inherits Rectangle {
     callback forward();
     callback home();
     callback search(string);
-    callback open-settings();
     callback drag();
     callback minimize();
     callback toggle-maximize();
@@ -184,21 +181,14 @@ export component TitleBar inherits Rectangle {
         }
     }
 
-    // Right group: settings, then the window controls flush with the top edge.
+    // Window controls on the same centre line as Home and search; Settings lives in the sidebar (and Ctrl+,).
     HorizontalLayout {
-        x: root.width - self.width;
-        y: 0;
-        width: 36px + 16px + 3 * 46px;
-        height: 40px;
-        spacing: 16px;
-        alignment: end;
-        HistoryBtn {
-            y: 2px;
-            settings: true;
-            label: L.s.settings;
-            clicked => { root.open-settings(); }
-        }
+        x: root.width - self.width - 8px;
+        y: (root.height - 48px) / 2;
+        width: 3 * 52px + 2 * 4px;
+        height: 48px;
         HorizontalLayout {
+            spacing: 4px;
             WinBtn {
                 kind: 0;
                 label: L.s.minimize;
