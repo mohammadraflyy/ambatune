@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ambatune: a free music player for Windows that plays from YouTube</title>
-  <meta name="description" content="Ambatune is a free Windows desktop music player. Search any song, play it from YouTube, follow synced lyrics, build playlists. No account needed.">
+  <meta name="description" content="Ambatune is a free Windows desktop music player. Search any song, play it from YouTube, follow synced lyrics, build playlists. Version 2.0 is a native app that uses far less memory. No account needed.">
   <meta name="theme-color" content="#0b0d0c">
   <link rel="canonical" href="https://mohammadraflyy.github.io/ambatune/">
   <meta property="og:type" content="website">
@@ -15,7 +15,7 @@
   <meta property="og:image" content="https://mohammadraflyy.github.io/ambatune/assets/og.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="750">
-  <meta property="og:image:alt" content="The Ambatune home screen in the dark theme, with recently played songs and mixes.">
+  <meta property="og:image:alt" content="Ambatune 2.0 showing search results for radiohead, with tabs for songs, channels and playlists.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Ambatune: a free music player for Windows">
   <meta name="twitter:description" content="Search any song, play it from YouTube, follow synced lyrics and build playlists. Free, no account needed.">
@@ -55,6 +55,7 @@
         </h1>
         <p class="lede" data-i18n="heroLede">Ambatune is a free desktop app for Windows. It finds songs on YouTube and plays them in a player with a queue, playlists and synced lyrics. No account, no sign-in.</p>
         <div class="cta">
+          <p class="news"><a href="#new"><span class="tag" data-i18n="newTag">New in 2.0</span> <span data-i18n="newLine">Rebuilt as a native app. On Home it uses about 50 MB of memory instead of 400 MB.</span></a></p>
           <a class="download" id="download" href="https://github.com/mohammadraflyy/ambatune/releases/latest">
             <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
             <span data-i18n="download">Download for Windows</span>
@@ -64,32 +65,69 @@
         </div>
       </div>
       <figure class="hero-shot">
-        <img src="assets/home-dark.webp" width="1600" height="1000" fetchpriority="high"
-             alt="The Ambatune home screen in the dark theme: recently played songs, three mixes made from listening history, and the player bar at the bottom."
-             data-i18n-alt="altHome">
+        <img src="assets/search.webp" width="1600" height="1000" fetchpriority="high"
+             alt="Ambatune 2.0 in the dark theme showing search results for radiohead: the query as a large header, 20 songs, tabs for songs, channels and playlists, and the song list."
+             data-i18n-alt="altSearch">
       </figure>
+    </section>
+
+    <section class="new" id="new" aria-labelledby="new-title">
+      <h2 id="new-title" data-i18n="newTitle">What's new in 2.0</h2>
+      <div class="new-cols">
+        <dl>
+          <dt data-i18n="nNativeT">A native app, no web view</dt>
+          <dd data-i18n="nNativeD">Ambatune is rewritten in Rust with the Slint toolkit. It no longer runs inside Microsoft Edge WebView2, so one process replaces seven, and the window shows up in well under a second.</dd>
+          <dt data-i18n="nAudioT">Its own audio engine</dt>
+          <dd data-i18n="nAudioD">Songs follow each other without a gap. Crossfade mixes the two tracks sample by sample, and the Sound Enhancer runs inside the engine. Streams are still Opus at about 140 kbps.</dd>
+          <dt data-i18n="nSettingsT">Settings, one page per category</dt>
+          <dd data-i18n="nSettingsD">Search across all settings, reset one section or everything, and pick a custom accent color, font, text size and density. Animations follow your Windows setting, or you turn them on or off.</dd>
+          <dt data-i18n="nKeepT">Your library comes along</dt>
+          <dd data-i18n="nKeepD">Updating from 0.4 keeps your playlists, liked songs, history and downloads, and carries your settings over.</dd>
+        </dl>
+        <figure class="mem">
+          <table>
+            <caption data-i18n="memCaption">Memory on the Home page</caption>
+            <thead>
+              <tr><th scope="col" data-i18n="memMeasure">Measure</th><th scope="col">0.4.1</th><th scope="col">2.0</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row" data-i18n="memWs">Working set</th>
+                <td><span class="bar" style="--w: 100%"></span>400 MB</td>
+                <td><span class="bar is-new" style="--w: 12.5%"></span>50 MB</td>
+              </tr>
+              <tr>
+                <th scope="row" data-i18n="memPrivate">Private memory</th>
+                <td><span class="bar" style="--w: 20.5%"></span>82 MB</td>
+                <td><span class="bar is-new" style="--w: 4.25%"></span>17 MB</td>
+              </tr>
+            </tbody>
+          </table>
+          <figcaption data-i18n="memNote">Hidden in the tray, 2.0 drops to about 10 MB. Rounded numbers, measured on the developer's PC with the app idle on Home. Yours will differ.</figcaption>
+        </figure>
+      </div>
     </section>
 
     <section class="shots" aria-labelledby="shots-title">
       <h2 id="shots-title" data-i18n="shotsTitle">What it looks like</h2>
       <div class="shot-grid">
         <figure class="shot shot-wide">
-          <img src="assets/lyrics.webp" width="1600" height="1000" loading="lazy"
-               alt="Synced lyrics filling the main view in the light theme, with the current line under the pointer underlined."
+          <img src="assets/lyrics.webp" width="1195" height="790" loading="lazy"
+               alt="Synced lyrics for No Surprises by Radiohead filling the main view, with the current line in white and the next lines dimmed."
                data-i18n-alt="altLyrics">
           <figcaption data-i18n="capLyrics">Lyrics follow the song line by line. Click a line to jump to it.</figcaption>
         </figure>
         <figure class="shot">
-          <img src="assets/home-light.webp" width="1600" height="1000" loading="lazy"
-               alt="The same home screen in the light theme."
-               data-i18n-alt="altLight">
-          <figcaption data-i18n="capLight">Dark, Black or Light theme.</figcaption>
+          <img src="assets/stats.webp" width="1600" height="1000" loading="lazy"
+               alt="The Your stats page for this week: time listened, songs played, artists, streaks, and bar charts of listening time per day and per hour."
+               data-i18n-alt="altStats">
+          <figcaption data-i18n="capStats">Your stats, from today back to all time.</figcaption>
         </figure>
         <figure class="shot">
           <img src="assets/settings.webp" width="1600" height="1000" loading="lazy"
-               alt="The settings dialog in Indonesian, showing language, theme, seven accent colors, crossfade and autoplay."
+               alt="The Appearance page of Settings: a list of categories on the left, and theme, seven accent colors, a custom color, background, corners, text size, font and density on the right."
                data-i18n-alt="altSettings">
-          <figcaption data-i18n="capSettings">Seven accent colors, crossfade and autoplay in Settings.</figcaption>
+          <figcaption data-i18n="capSettings">Settings has one page per category, and a search box.</figcaption>
         </figure>
       </div>
     </section>
@@ -155,9 +193,9 @@
             <dt data-i18n="fMiniT">Mini player</dt>
             <dd data-i18n="fMiniD">Shrink Ambatune to a small window that stays out of the way.</dd>
             <dt data-i18n="fTrayT">System tray</dt>
-            <dd data-i18n="fTrayD">Closing the window can keep the music playing from the tray. It also uses less memory than before.</dd>
+            <dd data-i18n="fTrayD">Closing the window can keep the music playing from the tray, where Ambatune uses about 10 MB of memory.</dd>
             <dt data-i18n="fKeysT">Keyboard shortcuts</dt>
-            <dd data-i18n="fKeysD">Play, skip, like and open lyrics without the mouse. Press <kbd>?</kbd> to see them all.</dd>
+            <dd data-i18n="fKeysD"><kbd>Space</kbd> plays and pauses, <kbd>Ctrl</kbd>+arrows skip, <kbd>L</kbd> opens lyrics and <kbd>Ctrl</kbd>+<kbd>K</kbd> jumps to search.</dd>
             <dt data-i18n="fUpdT">Automatic updates</dt>
             <dd data-i18n="fUpdD">A banner tells you when a new version is out. Ambatune downloads it, installs it and restarts.</dd>
           </dl>
@@ -166,7 +204,9 @@
           <h3 data-i18n="fgYours">Make it yours</h3>
           <dl>
             <dt data-i18n="fThemeT">Themes and accent colors</dt>
-            <dd data-i18n="fThemeD">Dark, Black or Light, with seven accent colors.</dd>
+            <dd data-i18n="fThemeD">Dark, Black or Light, with seven accent colors or one of your own.</dd>
+            <dt data-i18n="fLookT">The finer details</dt>
+            <dd data-i18n="fLookD">Font, text size, density, corner radius, sidebar side and Home section order, each on its own Settings page.</dd>
             <dt data-i18n="fLangT">English and Indonesian</dt>
             <dd data-i18n="fLangD">Switch the language in Settings.</dd>
             <dt data-i18n="fDiscordT">Discord status</dt>
@@ -201,6 +241,10 @@
     <section class="faq" id="faq" aria-labelledby="faq-title">
       <h2 id="faq-title" data-i18n="faqTitle">Questions</h2>
       <details>
+        <summary data-i18n="q7">I'm on 0.4. How do I get 2.0?</summary>
+        <p data-i18n="a7">Accept the update banner in the app. Ambatune downloads 2.0, installs it and restarts. Your playlists, liked songs, history and downloads stay, and your settings come along. To go back, install 0.4.1 from the <a href="https://github.com/mohammadraflyy/ambatune/releases/tag/v0.4.1">releases page</a>.</p>
+      </details>
+      <details>
         <summary data-i18n="q1">Is it free?</summary>
         <p data-i18n="a1">Yes. There is no paid version, no subscription and no ads in the app. The source code is on GitHub.</p>
       </details>
@@ -214,7 +258,7 @@
       </details>
       <details>
         <summary data-i18n="q3">Where is my data stored?</summary>
-        <p data-i18n="a3">On your own PC. Playlists, liked songs and listening history live in a database under <code>%APPDATA%\app.tunebox.desktop</code>. There is no Ambatune account or cloud server.</p>
+        <p data-i18n="a3">On your own PC. Playlists, liked songs, listening history, downloads and settings live under <code>%APPDATA%\app.tunebox.desktop</code>, the same folder 0.4 used. There is no Ambatune account or cloud server.</p>
       </details>
       <details>
         <summary data-i18n="q4">How do updates work?</summary>

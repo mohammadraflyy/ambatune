@@ -131,6 +131,15 @@ code, kbd {
 .download:hover { color: var(--on-accent); background: #3be477; transform: translateY(-1px); }
 .download:active { transform: translateY(1px); background: #19bd54; }
 
+.news { margin: 0 0 20px; }
+.news a { display: inline-block; padding: 6px 0; font-size: 1rem; text-decoration: none; }
+.news a span + span { text-decoration: underline; text-decoration-color: var(--dim); }
+.news a:hover span + span { text-decoration-color: currentColor; }
+.tag {
+  display: inline-block; margin-right: 6px; padding: 2px 8px; border-radius: 6px;
+  background: var(--accent); color: var(--on-accent); font-size: 0.85rem; font-weight: 800;
+}
+
 .meta { margin: 14px 0 2px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .req { margin: 0; color: var(--muted); font-size: 0.95rem; }
 
@@ -146,10 +155,26 @@ section h2 {
   font-size: clamp(1.75rem, 3.4vw, 2.6rem); letter-spacing: -0.03em; line-height: 1.1;
   margin: 0 0 clamp(24px, 4vw, 40px);
 }
-.shots, .features, .install, .faq {
+.new, .shots, .features, .install, .faq {
   max-width: 1320px; margin: 0 auto;
   padding: clamp(48px, 8vw, 104px) var(--pad);
 }
+
+.new-cols { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: clamp(32px, 5vw, 72px); align-items: start; }
+.new-cols dt:first-child { margin-top: 0; }
+.mem {
+  margin: 0; padding: clamp(20px, 3vw, 32px);
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+}
+.mem table { width: 100%; border-collapse: collapse; table-layout: fixed; font-variant-numeric: tabular-nums; }
+.mem caption { text-align: left; font-weight: 700; font-size: 1.1rem; margin-bottom: 8px; }
+.mem th, .mem td { text-align: left; padding: 14px 12px 14px 0; border-bottom: 1px solid var(--line); vertical-align: bottom; }
+.mem thead th { color: var(--muted); font-size: 0.9rem; font-weight: 600; padding-top: 8px; }
+.mem tbody th { font-weight: 600; }
+.mem td { font-weight: 700; }
+/* Both columns share one scale (400 MB = full width), so bar lengths compare across versions. */
+.bar { display: block; width: var(--w); min-width: 4px; height: 10px; margin-bottom: 8px; border-radius: 3px; background: var(--dim); }
+.bar.is-new { background: var(--accent); }
 
 .shot-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(16px, 2.5vw, 32px); }
 .shot { margin: 0; }
@@ -220,6 +245,7 @@ details p { margin: 0 0 22px; color: var(--muted); max-width: 68ch; text-wrap: p
 @media (max-width: 880px) {
   .hero { grid-template-columns: 1fr; grid-template-areas: "title" "copy" "cta" "shot"; grid-template-rows: none; }
   .lede { max-width: 60ch; }
+  .new-cols { grid-template-columns: 1fr; }
 }
 @media (max-width: 640px) {
   .nav { display: none; }
