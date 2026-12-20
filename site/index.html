@@ -56,7 +56,7 @@
         </h1>
         <p class="lede" data-i18n="heroLede">Ambatune is a free desktop app for Windows. It finds songs on YouTube and plays them in a player with a queue, playlists and synced lyrics. No account needed.</p>
         <div class="cta">
-          <p class="news"><a href="#v2-5-2"><span class="tag" data-i18n="newTag">New in 2.5</span> <span data-i18n="newLine">Faster start, and switching accounts responds right away.</span></a></p>
+          <p class="news"><a href="#v2-6-0"><span class="tag" data-i18n="newTag">New in 2.6</span> <span data-i18n="newLine">Radio and autoplay now skip covers, lyric re-uploads and nightcore edits.</span></a></p>
           <a class="download" id="download" href="https://github.com/mohammadraflyy/ambatune/releases/latest">
             <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
             <span data-i18n="download">Download for Windows</span>
@@ -75,8 +75,22 @@
     <section class="posts" id="news" aria-labelledby="news-title">
       <h2 id="news-title" data-i18n="newsTitle">News</h2>
 
+      <article class="post" id="v2-6-0" aria-labelledby="p26-title">
+        <p class="post-head"><span class="tag">2.6</span> <time datetime="2026-12-21" data-i18n="p26Date">December 21, 2026</time></p>
+        <h3 id="p26-title" data-i18n="p26T">The artist's own uploads come first</h3>
+        <p data-i18n="p26Lede">YouTube holds many copies of the same song. Ambatune now checks where each upload comes from before it plays or suggests it.</p>
+        <ul>
+          <li data-i18n="p26a">Every song gets a score from its channel, its title and its length. Covers, remixes, nightcore, slowed and sped-up edits, lyric re-uploads and long compilations score low, unless they come from the artist's own channel.</li>
+          <li data-i18n="p26b">Radio, autoplay and the suggestions in Daily Mix and on Home leave out low-scoring uploads, and put songs from verified channels before uncertain ones.</li>
+          <li data-i18n="p26c">Search keeps every result, but lists the artist's own uploads first and shows each song once. Search for "cover" or "lyrics" and those words no longer count against a result.</li>
+          <li data-i18n="p26d">Ambatune learns which channels belong to artists from their own uploads: a verified channel that names itself as the artist, Topic channels and VEVO channels.</li>
+          <li data-i18n="p26e">A song's ⋯ menu can mark its channel as official or unofficial. Use it for record labels: their uploads are real releases, but Ambatune cannot tell on its own, so it treats them as uncertain.</li>
+        </ul>
+        <a class="post-link" href="https://github.com/mohammadraflyy/ambatune/releases/tag/v2.6.0" data-i18n="postRelease">Release on GitHub</a>
+      </article>
+
       <article class="post" id="v2-5-2" aria-labelledby="p252-title">
-        <p class="post-head"><span class="tag">2.5.2</span> <time datetime="2026-12-21" data-i18n="p252Date">December 21, 2026</time></p>
+        <p class="post-head"><span class="tag is-old">2.5.2</span> <time datetime="2026-12-21" data-i18n="p252Date">December 21, 2026</time></p>
         <h3 id="p252-title" data-i18n="p252T">The play controls stay in the middle</h3>
         <p data-i18n="p252D">The player bar now has three parts of fixed size: the song on the left, the play controls in the middle and the extra buttons on the right. A long song title no longer pushes the play button off center, and each part stays inside its own space. In a narrow window the bar hides the Recently played button and the sleep timer countdown; Recently played is still in the sidebar.</p>
         <a class="post-link" href="https://github.com/mohammadraflyy/ambatune/releases/tag/v2.5.2" data-i18n="postRelease">Release on GitHub</a>
