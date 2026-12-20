@@ -48,6 +48,7 @@ component MenuList inherits VerticalLayout {
             tab-stop: false;
             border-radius: 2px;
             background: root.sel == i || self.hovered || (it.kind == 2 && root.sub-open) ? Theme.float-hover : transparent;
+            animate background { duration: Theme.fast; }
             clicked => { root.pick(i); }
             changed hovered => {
                 if self.hovered {
@@ -95,6 +96,7 @@ export component AppWindow inherits Window {
     in property <bool> can-back;
     in property <bool> can-forward;
     in property <int> panel: -1; // -1 closed, 0 queue, 1 recently played
+    in property <int> last-panel;
     in property <string> playing-id;
     in property <string> context-key;
     in property <bool> is-playing;
@@ -150,6 +152,10 @@ export component AppWindow inherits Window {
     in property <[MenuEntry]> menu-items;
     in property <[MenuEntry]> sub-items;
     in property <[ToastData]> toasts;
+    in property <float> pop: 1;
+    in property <float> toast-pop: 1;
+    in property <float> view-fade: 1;
+    in property <bool> like-pop;
     in property <string> confirm-title;
     in property <string> confirm-text;
     in property <string> confirm-ok;
@@ -159,6 +165,8 @@ export component AppWindow inherits Window {
     in property <[HomeSec]> home-sections;
     in property <[HiddenRow]> hidden-rows;
     in-out property <string> settings-query;
+    in property <int> settings-page;
+    in property <float> settings-fade: 1;
     in-out property <bool> creating;
     in property <bool> side-right;
     // Stats
@@ -268,6 +276,7 @@ export component AppWindow inherits Window {
     callback toast-dismiss(int);
     callback confirm-done(bool);
     callback pref(string, string);
+    callback settings-page-pick(int);
     callback reset-section(string);
     callback reset-all();
     callback move-home(int, int);
@@ -479,9 +488,10 @@ export component AppWindow inherits Window {
                 padding-left: 8px;
                 padding-right: 8px;
                 padding-bottom: 8px;
-                spacing: 8px;
+                spacing: 0;
                 if !root.side-right: Sidebar {
                     width: root.rail || root.width < 900px ? Theme.rail : Theme.side;
+                    animate width { duration: Theme.slow; easing: ease-out; }
                     rail: root.rail || root.width < 900px;
                     creating <=> root.creating;
                     playlists: root.playlists;
@@ -509,24 +519,35 @@ export component AppWindow inherits Window {
                     open-stats => { root.open-stats(); }
                     resize-by(d) => { root.resize-sidebar(d); }
                 }
-                if root.side-right && root.panel >= 0 && root.width >= 900px: SidePanel {
-                    width: root.width < 1100px ? 280px : Theme.queue-w;
-                    tab: root.panel;
-                    queue-items: root.queue-items;
-                    recent-items: root.recent-items;
-                    playing-id: root.playing-id;
-                    is-playing: root.is-playing;
-                    set-tab(t) => { root.set-panel(t); }
-                    close => { root.set-panel(-1); }
-                    queue-play(p) => { root.queue-play(p); }
-                    queue-remove(p) => { root.queue-remove(p); }
-                    queue-menu(p, x, y) => { root.queue-menu(p, x, y); }
-                    recent-play(i) => { root.recent-play(i); }
-                    recent-menu(i, x, y) => { root.recent-menu(i, x, y); }
-                    queue-reorder(p, d) => { root.queue-reorder(p, d); }
+                Rectangle { width: root.side-right ? 0 : 8px; }
+                if root.side-right && root.width >= 900px: Rectangle {
+                    // The side panel slides open and closed (width eases, content clipped).
+                    width: root.panel >= 0 ? (root.width < 1100px ? 280px : Theme.queue-w) + 8px : 0;
+                    animate width { duration: Theme.slow; easing: ease-out; }
+                    clip: true;
+                    SidePanel {
+                        x: 0;
+                            width: root.width < 1100px ? 280px : Theme.queue-w;
+                            height: parent.height;
+                        tab: root.panel >= 0 ? root.panel : root.last-panel;
+                        queue-items: root.queue-items;
+                        recent-items: root.recent-items;
+                        playing-id: root.playing-id;
+                        is-playing: root.is-playing;
+                        set-tab(t) => { root.set-panel(t); }
+                        close => { root.set-panel(-1); }
+                        queue-play(p) => { root.queue-play(p); }
+                        queue-remove(p) => { root.queue-remove(p); }
+                        queue-menu(p, x, y) => { root.queue-menu(p, x, y); }
+                        recent-play(i) => { root.recent-play(i); }
+                        recent-menu(i, x, y) => { root.recent-menu(i, x, y); }
+                        queue-reorder(p, d) => { root.queue-reorder(p, d); }
+                    }
                 }
                 Rectangle {
                     horizontal-stretch: 1;
+                    opacity: root.view-fade;
+                    animate opacity { duration: Theme.medium; easing: ease-out; }
                     if root.view == 0: HomeView {
                         greeting: root.greeting;
                         loading: root.home-loading;
@@ -596,6 +617,9 @@ export component AppWindow inherits Window {
                         home-sections: root.home-sections;
                         hidden: root.hidden-rows;
                         query <=> root.settings-query;
+                        current: root.settings-page;
+                        fade: root.settings-fade;
+                        page(i) => { root.settings-page-pick(i); }
                         pref(k, v) => { root.pref(k, v); }
                         reset-section(n) => { root.reset-section(n); }
                         reset-all => { root.reset-all(); }
@@ -625,24 +649,34 @@ export component AppWindow inherits Window {
                         open-artist(i) => { root.stats-artist(i); }
                     }
                 }
-                if !root.side-right && root.panel >= 0 && root.width >= 900px: SidePanel {
-                    width: root.width < 1100px ? 280px : Theme.queue-w;
-                    tab: root.panel;
-                    queue-items: root.queue-items;
-                    recent-items: root.recent-items;
-                    playing-id: root.playing-id;
-                    is-playing: root.is-playing;
-                    set-tab(t) => { root.set-panel(t); }
-                    close => { root.set-panel(-1); }
-                    queue-play(p) => { root.queue-play(p); }
-                    queue-remove(p) => { root.queue-remove(p); }
-                    queue-menu(p, x, y) => { root.queue-menu(p, x, y); }
-                    recent-play(i) => { root.recent-play(i); }
-                    recent-menu(i, x, y) => { root.recent-menu(i, x, y); }
-                    queue-reorder(p, d) => { root.queue-reorder(p, d); }
+                if !root.side-right && root.width >= 900px: Rectangle {
+                    // The side panel slides open and closed (width eases, content clipped).
+                    width: root.panel >= 0 ? (root.width < 1100px ? 280px : Theme.queue-w) + 8px : 0;
+                    animate width { duration: Theme.slow; easing: ease-out; }
+                    clip: true;
+                    SidePanel {
+                        x: 8px;
+                            width: root.width < 1100px ? 280px : Theme.queue-w;
+                            height: parent.height;
+                        tab: root.panel >= 0 ? root.panel : root.last-panel;
+                        queue-items: root.queue-items;
+                        recent-items: root.recent-items;
+                        playing-id: root.playing-id;
+                        is-playing: root.is-playing;
+                        set-tab(t) => { root.set-panel(t); }
+                        close => { root.set-panel(-1); }
+                        queue-play(p) => { root.queue-play(p); }
+                        queue-remove(p) => { root.queue-remove(p); }
+                        queue-menu(p, x, y) => { root.queue-menu(p, x, y); }
+                        recent-play(i) => { root.recent-play(i); }
+                        recent-menu(i, x, y) => { root.recent-menu(i, x, y); }
+                        queue-reorder(p, d) => { root.queue-reorder(p, d); }
+                    }
                 }
+                Rectangle { width: root.side-right ? 8px : 0; }
                 if root.side-right: Sidebar {
                     width: root.rail || root.width < 900px ? Theme.rail : Theme.side;
+                    animate width { duration: Theme.slow; easing: ease-out; }
                     rail: root.rail || root.width < 900px;
                     creating <=> root.creating;
                     playlists: root.playlists;
@@ -678,6 +712,7 @@ export component AppWindow inherits Window {
                 vertical-stretch: root.mini-mode ? 1 : 0;
                 PlayerBar {
                     mini: root.mini-mode;
+                    like-pop: root.like-pop;
                     fx-on: root.fx-on;
                     sleep-label: root.sleep-label;
                     fx => { root.fx(); }
@@ -827,9 +862,13 @@ export component AppWindow inherits Window {
         width: min(560px, root.width - 32px);
         spacing: 8px;
         alignment: end;
-        for t in root.toasts: HorizontalLayout {
+        for t[ti] in root.toasts: HorizontalLayout {
             alignment: center;
             Rectangle {
+                // The newest toast slides up and fades in.
+                opacity: ti == root.toasts.length - 1 ? root.toast-pop : 1;
+                transform-scale: ti == root.toasts.length - 1 ? 0.96 + 0.04 * root.toast-pop : 1;
+                animate opacity, transform-scale { duration: Theme.medium; easing: ease-out; }
                 border-radius: 8px;
                 background: t.error ? Theme.toast-error : Theme.toast;
                 drop-shadow-blur: 24px;
@@ -920,6 +959,10 @@ export component AppWindow inherits Window {
             y: 0;
             width: root.menu-w;
             height: root.menu-h;
+            opacity: root.pop;
+            transform-scale: 0.96 + 0.04 * root.pop;
+            transform-origin: { x: self.width, y: 0 };
+            animate opacity, transform-scale { duration: Theme.fast; easing: ease-out; }
             border-radius: 6px;
             background: Theme.float;
             drop-shadow-blur: 24px;
@@ -973,6 +1016,7 @@ export component AppWindow inherits Window {
         height: root.height;
         close-policy: no-auto-close;
         EditDialog {
+            pop: root.pop;
             cover: root.edit-cover;
             name <=> root.edit-name;
             desc <=> root.edit-desc;
@@ -995,6 +1039,7 @@ export component AppWindow inherits Window {
         height: root.height;
         close-policy: no-auto-close;
         RenameDialog {
+            pop: root.pop;
             title: root.rename-title;
             name <=> root.rename-name;
             save(n) => { root.rename-save(n); }
@@ -1011,6 +1056,7 @@ export component AppWindow inherits Window {
         height: root.height;
         close-policy: no-auto-close;
         ImportDialog {
+            pop: root.pop;
             tab <=> root.import-tab;
             url <=> root.import-url;
             lines <=> root.import-lines;
@@ -1043,8 +1089,15 @@ export component AppWindow inherits Window {
         width: root.width;
         height: root.height;
         close-policy: no-auto-close;
-        Rectangle { background: Theme.backdrop; }
         Rectangle {
+            background: Theme.backdrop;
+            opacity: root.pop;
+            animate opacity { duration: Theme.fast; }
+        }
+        Rectangle {
+            opacity: root.pop;
+            transform-scale: 0.96 + 0.04 * root.pop;
+            animate opacity, transform-scale { duration: Theme.fast; easing: ease-out; }
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
             width: min(440px, root.width - 32px);

@@ -95,7 +95,7 @@ impl App {
         ui.set_menu_h(h);
         self.menu_acts = acts;
         ui.invoke_open_menu(x, y);
-        crate::kick_pump(300);
+        crate::pop_in(&ui, crate::AppWindow::set_pop);
     }
 
     fn sep(&self) -> (MenuEntry, Act) {
@@ -197,6 +197,7 @@ impl App {
                 ui.set_rename_name(p.name.into());
                 self.rename_target = Some(id);
                 ui.invoke_show_rename();
+                crate::pop_in(&ui, crate::AppWindow::set_pop);
             }
             Act::Edit(id) => self.open_editor(id),
             Act::Export(id) => self.export_playlist(id),
@@ -257,6 +258,7 @@ impl App {
         ui.set_confirm_danger(danger);
         self.confirm = Some(action);
         ui.invoke_show_confirm();
+        crate::pop_in(&ui, crate::AppWindow::set_pop);
     }
 
     pub fn confirmed(&mut self, ok: bool) {
@@ -531,6 +533,7 @@ impl App {
         ui.set_edit_busy(false);
         self.edit = Some(crate::EditState { id, cover: None, remove_cover: false });
         ui.invoke_show_edit();
+        crate::pop_in(&ui, crate::AppWindow::set_pop);
     }
 
     pub fn edit_choose_cover(&mut self) {
@@ -689,6 +692,7 @@ impl App {
             self.import_text.clear();
         }
         ui.invoke_show_import();
+        crate::pop_in(&ui, crate::AppWindow::set_pop);
     }
 
     pub fn import_url_edited(&mut self, url: &str) {

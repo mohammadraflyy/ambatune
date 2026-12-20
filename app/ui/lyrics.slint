@@ -56,7 +56,10 @@ export component LyricsView inherits Rectangle {
                 label: line.text != "" ? line.text : L.s.instrumental;
                 height: line.text != "" ? txt.preferred-height + 20px : root.font * 1.25 + 32px;
                 border-radius: 4px;
-                opacity: self.is-active || self.hovered || self.focused ? 1 : self.past ? Theme.lyric-past : Theme.lyric-next;
+                // StyledText accepts pointer moves, so hovering it would steal the hover from the line's
+                // TouchArea and flip the underline every frame; this top-most TouchArea owns the hover.
+                property <bool> hot: hover-ta.has-hover;
+                opacity: self.is-active || self.hot || self.focused ? 1 : self.past ? Theme.lyric-past : Theme.lyric-next;
                 animate opacity { duration: Theme.reduce-motion ? 0ms : 350ms; easing: ease; }
                 changed is-active => {
                     if self.is-active {
@@ -78,7 +81,7 @@ export component LyricsView inherits Rectangle {
                     txt := Text {
                         y: 10px;
                         width: parent.width;
-                        visible: line.text != "" && !line-btn.hovered;
+                        visible: line.text != "" && !line-btn.hot;
                         text: line.text;
                         font-size: root.font;
                         font-weight: 700;
@@ -89,7 +92,7 @@ export component LyricsView inherits Rectangle {
                         color: Theme.text;
                     }
                     // Hovered lines swap to StyledText, which underlines each wrapped line under its own text.
-                    if line-btn.hovered && line.text != "": StyledText {
+                    if line-btn.hot && line.text != "": StyledText {
                         x: 0;
                         y: 10px;
                         width: parent.width;
@@ -118,6 +121,10 @@ export component LyricsView inherits Rectangle {
                                 transform-scale: parent.live ? 0.75 + 0.35 * parent.wave : 1;
                             }
                         }
+                    }
+                    hover-ta := TouchArea {
+                        mouse-cursor: MouseCursor.pointer;
+                        clicked => { root.seek(i); }
                     }
                 }
             }

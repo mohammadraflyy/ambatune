@@ -160,6 +160,9 @@ component Header inherits VerticalLayout {
                 border-radius: 28px;
                 label: L.s.play + " " + root.head.title;
                 background: self.pressed ? Theme.accent-press : self.hovered ? Theme.accent-hover : Theme.accent;
+                animate background { duration: Theme.fast; }
+                transform-scale: self.pressed ? 1 : self.hovered ? 1.04 : 1;
+                animate transform-scale { duration: Theme.fast; }
                 clicked => { root.play(); }
                 PlayGlyph {
                     playing: root.playing-now;
@@ -353,6 +356,7 @@ component Row inherits Rectangle {
         border-radius: 4px;
         opacity: root.drag-rows != 0 ? 0.4 : 1;
         background: root.selected || fs.has-focus ? Theme.selected : root.hot ? Theme.hover : transparent;
+        animate background { duration: Theme.fast; }
         border-width: fs.has-focus && root.kb ? 2px : 0;
         border-color: Theme.accent;
     }
@@ -530,6 +534,7 @@ export component ListPage inherits Rectangle {
     // .tracks th.ch is 30% of the table.
     property <length> ch-w: (root.width - 2 * Theme.view-pad) * 0.3;
     background: Theme.surface;
+    animate background { duration: Theme.medium; }
     border-radius: Theme.radius;
     clip: true;
     list := ListView {

@@ -108,6 +108,7 @@ component SectionBar inherits Rectangle {
     in property <string> title;
     in property <bool> resettable: true;
     callback reset();
+    callback open();
     height: 52px;
     HorizontalLayout {
         Text {
@@ -182,8 +183,20 @@ export component SettingsPage inherits Rectangle {
     callback install-update();
     callback feedback();
     property <string> q: query.to-lowercase();
-    property <int> current;
+    // The open category; Rust remembers it between visits.
+    in-out property <int> current;
+    // 0..1 page-switch animation, flipped by Rust after each switch.
+    in property <float> fade: 1;
+    callback page(int);
+    pure function show(i: int, words: string) -> bool {
+        if root.q == "" {
+            return root.current == i;
+        }
+        let w = words.to-lowercase();
+        return w.replace-all(root.q, "") != w;
+    }
     background: Theme.surface;
+    animate background { duration: Theme.medium; }
     border-radius: Theme.radius;
     clip: true;
 
@@ -203,33 +216,6 @@ export component SettingsPage inherits Rectangle {
                 color: Theme.text;
                 vertical-alignment: center;
                 horizontal-stretch: 1;
-            }
-            VerticalLayout {
-                alignment: center;
-                Rectangle {
-                    width: 260px;
-                    height: 40px;
-                    border-radius: 20px;
-                    border-width: 1px;
-                    border-color: search.has-focus ? Theme.strong : Theme.border;
-                    background: Theme.raise;
-                    if search.text == "": Text {
-                        x: 14px;
-                        text: L.s.settings-search;
-                        color: Theme.muted;
-                        height: parent.height;
-                        vertical-alignment: center;
-                    }
-                    search := TextInput {
-                        x: 14px;
-                        width: parent.width - 28px;
-                        text <=> root.query;
-                        color: Theme.text;
-                        single-line: true;
-                        vertical-alignment: center;
-                        accessible-label: L.s.settings-search;
-                    }
-                }
             }
             VerticalLayout {
                 alignment: center;
@@ -258,6 +244,40 @@ export component SettingsPage inherits Rectangle {
                 visible: root.width >= 900px;
                 alignment: start;
                 spacing: 2px;
+                Rectangle {
+                    height: 40px;
+                    border-radius: 20px;
+                    border-width: 1px;
+                    border-color: search.has-focus ? Theme.strong : Theme.border;
+                    background: Theme.raise;
+                    if search.text == "": Text {
+                        x: 14px;
+                        text: L.s.settings-search;
+                        color: Theme.muted;
+                        height: parent.height;
+                        vertical-alignment: center;
+                    }
+                    search := TextInput {
+                        x: 14px;
+                        width: parent.width - 28px;
+                        text <=> root.query;
+                        color: Theme.text;
+                        single-line: true;
+                        vertical-alignment: center;
+                        accessible-label: L.s.settings-search;
+                    }
+                }
+                Rectangle { height: 8px; }
+                nav-keys := FocusScope {
+                    height: 0;
+                    key-pressed(e) => {
+                        if e.text == Key.DownArrow || e.text == Key.UpArrow {
+                            root.page(mod(root.current + (e.text == Key.DownArrow ? 1 : 9), 10));
+                            return accept;
+                        }
+                        reject
+                    }
+                }
                 for name[i] in [
                     L.s.appearance, L.s.layout-section, L.s.playback, L.s.sound-enhancer, L.s.library-section,
                     L.s.window-section, "Discord", L.s.language-section, L.s.updates-section, L.s.about,
@@ -266,9 +286,11 @@ export component SettingsPage inherits Rectangle {
                     border-radius: 6px;
                     label: name;
                     background: root.current == i ? Theme.selected : self.hovered ? Theme.hover : transparent;
+                    animate background { duration: Theme.fast; }
                     clicked => {
-                        root.current = i;
-                        flick.content-y = -[s0.y, s1.y, s2.y, s3.y, s4.y, s5.y, s6.y, s7.y, s8.y, s9.y][i];
+                        root.query = "";
+                        root.page(i);
+                        nav-keys.focus();
                     }
                     Text {
                         x: 12px;
@@ -279,12 +301,16 @@ export component SettingsPage inherits Rectangle {
                 }
             }
             flick := Flickable {
+                opacity: root.fade;
+                animate opacity { duration: Theme.medium; easing: ease-out; }
                 content := VerticalLayout {
+                    x: (1 - root.fade) * 12px;
+                    animate x { duration: Theme.medium; easing: ease-out; }
                     alignment: start;
                     max-width: 680px;
                     padding-bottom: 48px;
 
-                    s0 := VerticalLayout {
+                    if root.show(0, L.s.appearance + " " + L.s.theme + " " + L.s.theme-dark + " " + L.s.theme-black + " " + L.s.theme-light + " " + L.s.appearance + " " + L.s.accent + " " + L.s.custom-color + " " + L.s.background + " " + L.s.bg-none + " " + L.s.bg-solid + " " + L.s.bg-gradient + " " + L.s.bg-image + " " + L.s.bg-cover + " " + L.s.bg-blur + " " + L.s.bg-dim + " " + L.s.panel-opacity + " " + L.s.corner-radius + " " + L.s.radius-sharp + " " + L.s.radius-normal + " " + L.s.radius-round + " " + L.s.text-size + " " + L.s.font + " Inter " + L.s.font-system + " " + L.s.density + " " + L.s.density-compact + " " + L.s.density-comfortable + " " + L.s.density-spacious + " " + L.s.animations + " " + L.s.motion-system + " " + L.s.motion-on + " " + L.s.motion-off): VerticalLayout {
                         SectionBar {
                             title: L.s.appearance;
                             reset => { root.reset-section("appearance"); }
@@ -491,7 +517,7 @@ export component SettingsPage inherits Rectangle {
                         }
                     }
 
-                    s1 := VerticalLayout {
+                    if root.show(1, L.s.layout-section + " " + L.s.sidebar-side + " " + L.s.side-left + " " + L.s.side-right + " " + L.s.sidebar-width + " " + L.s.bar-style + " " + L.s.bar-standard + " " + L.s.bar-compact + " " + L.s.right-panel + " " + L.s.panel-closed + " " + L.s.queue + " " + L.s.recently-played + " " + L.s.home-sections + " " + L.s.recently-played + " " + L.s.daily-mixes + " " + L.s.made-for-you + " " + L.s.recommended-playlists + " " + L.s.card-size + " " + L.s.size-small + " " + L.s.size-medium + " " + L.s.size-large + " " + L.s.show-quality + " " + L.s.show-lyrics-button): VerticalLayout {
                         SectionBar {
                             title: L.s.layout-section;
                             reset => { root.reset-section("layout"); }
@@ -644,7 +670,7 @@ export component SettingsPage inherits Rectangle {
                         }
                     }
 
-                    s2 := VerticalLayout {
+                    if root.show(2, L.s.playback + " " + L.s.audio-quality + " " + L.s.quality-high + " " + L.s.quality-saver + " " + L.s.crossfade + " " + L.s.crossfade-hint + " " + L.s.autoplay + " " + L.s.autoplay-hint + " " + L.s.resume + " " + L.s.resume-hint): VerticalLayout {
                         SectionBar {
                             title: L.s.playback;
                             reset => { root.reset-section("playback"); }
@@ -709,7 +735,7 @@ export component SettingsPage inherits Rectangle {
                         }
                     }
 
-                    s3 := VerticalLayout {
+                    if root.show(3, L.s.sound-enhancer + " " + L.s.sound-enhancer + " " + L.s.fx-preset + " " + L.s.fx-spatial + " " + L.s.fx-bass + " " + L.s.fx-normalize + " " + L.s.fx-crossfeed + " EQ"): VerticalLayout {
                         SectionBar {
                             title: L.s.sound-enhancer;
                             reset => { root.reset-section("sound"); }
@@ -835,7 +861,7 @@ export component SettingsPage inherits Rectangle {
                         }
                     }
 
-                    s4 := VerticalLayout {
+                    if root.show(4, L.s.library-section + " " + L.s.auto-download + " " + L.s.hidden-title + " " + L.s.unhide): VerticalLayout {
                         SectionBar {
                             title: L.s.library-section;
                             reset => { root.reset-section("library"); }
@@ -888,7 +914,7 @@ export component SettingsPage inherits Rectangle {
                         }
                     }
 
-                    s5 := VerticalLayout {
+                    if root.show(5, L.s.window-section + " " + L.s.close-to-tray + " " + L.s.close-to-tray-hint): VerticalLayout {
                         SectionBar {
                             title: L.s.window-section;
                             reset => { root.reset-section("window"); }
@@ -911,7 +937,7 @@ export component SettingsPage inherits Rectangle {
                         }
                     }
 
-                    s6 := VerticalLayout {
+                    if root.show(6, "Discord" + " " + "discord " + L.s.discord-show): VerticalLayout {
                         SectionBar {
                             title: "Discord";
                             reset => { root.reset-section("discord"); }
@@ -938,7 +964,7 @@ export component SettingsPage inherits Rectangle {
                         }
                     }
 
-                    s7 := VerticalLayout {
+                    if root.show(7, L.s.language-section + " " + L.s.language + " English Bahasa Indonesia"): VerticalLayout {
                         SectionBar {
                             title: L.s.language-section;
                             reset => { root.reset-section("language"); }
@@ -958,7 +984,7 @@ export component SettingsPage inherits Rectangle {
                         }
                     }
 
-                    s8 := VerticalLayout {
+                    if root.show(8, L.s.updates-section + " " + L.s.updates-section + " " + L.s.updates-check): VerticalLayout {
                         SectionBar {
                             title: L.s.updates-section;
                             resettable: false;
@@ -999,7 +1025,7 @@ export component SettingsPage inherits Rectangle {
                         }
                     }
 
-                    s9 := VerticalLayout {
+                    if root.show(9, L.s.about + " " + L.s.server-address + " " + L.s.server-hint + " " + L.s.about + " " + L.s.send-feedback): VerticalLayout {
                         SectionBar {
                             title: L.s.about;
                             reset => { root.reset-section("about"); }

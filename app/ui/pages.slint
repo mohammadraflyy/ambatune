@@ -19,6 +19,7 @@ export component SearchGrid inherits Rectangle {
     callback retry();
     property <color> head: Theme.accent-dark.mix(#000000, 0.4).mix(Theme.panel, Theme.tint-mix);
     background: Theme.surface;
+    animate background { duration: Theme.medium; }
     border-radius: Theme.radius;
     clip: true;
     Flickable {

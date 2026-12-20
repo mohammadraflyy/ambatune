@@ -7,9 +7,14 @@ import { Field } from "controls.slint";
 export component DialogFrame inherits Rectangle {
     in property <length> card-w: 440px;
     callback dismiss();
-    background: Theme.backdrop;
+    in property <float> pop: 1;
+    background: Theme.backdrop.with-alpha(Theme.backdrop.alpha / 255 * pop);
+    animate background { duration: Theme.fast; }
     TouchArea { }
     Rectangle {
+        opacity: root.pop;
+        transform-scale: 0.96 + 0.04 * root.pop;
+        animate opacity, transform-scale { duration: Theme.fast; easing: ease-out; }
         x: (parent.width - self.width) / 2;
         y: max(16px, (parent.height - self.height) / 2);
         width: min(root.card-w, root.width - 32px);

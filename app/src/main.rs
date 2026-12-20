@@ -286,6 +286,19 @@ fn soon(f: impl FnOnce(&mut App) + 'static) {
     }
 }
 
+/// Animates something in: `set(0)` now, `set(1)` a frame later so Slint's `animate` has a change to
+/// ease, with frames pumped until it settles.
+fn pop_in(ui: &AppWindow, set: fn(&AppWindow, f32)) {
+    set(ui, 0.0);
+    let weak = ui.as_weak();
+    Timer::single_shot(Duration::from_millis(16), move || {
+        if let Some(ui) = weak.upgrade() {
+            set(&ui, 1.0);
+        }
+    });
+    kick_pump(400);
+}
+
 fn vm<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(v))
 }
@@ -383,13 +396,14 @@ impl App {
             View::Lyrics => ui.set_view(3),
             View::Settings => {
                 ui.set_view(4);
+                ui.set_settings_page(self.settings.settings_section);
                 self.render_settings();
             }
             View::Stats => ui.set_view(5),
         }
         self.render_view();
         self.render_sidebar();
-        kick_pump(300);
+        pop_in(&ui, AppWindow::set_view_fade);
     }
 
     fn back(&mut self) {
@@ -881,6 +895,7 @@ impl App {
             self.toasts.remove(0);
         }
         self.render_toasts();
+        pop_in(&self.ui(), AppWindow::set_toast_pop);
         Timer::single_shot(Duration::from_secs(6), move || {
             if let Some(app) = APP.with(|a| a.borrow().clone()) {
                 let mut a = app.borrow_mut();
@@ -1366,6 +1381,15 @@ impl App {
             self.likes.remove(&t.id);
         } else {
             self.likes.insert(t.id.clone());
+            let ui = self.ui();
+            ui.set_like_pop(true);
+            let weak = ui.as_weak();
+            Timer::single_shot(Duration::from_millis(150), move || {
+                if let Some(ui) = weak.upgrade() {
+                    ui.set_like_pop(false);
+                }
+            });
+            kick_pump(400);
         }
         self.render_now();
         self.render_sidebar();
@@ -1527,7 +1551,12 @@ impl App {
 
     fn set_panel(&mut self, p: i32) {
         self.panel = p;
-        self.ui().set_panel(p);
+        let ui = self.ui();
+        ui.set_panel(p);
+        if p >= 0 {
+            ui.set_last_panel(p);
+        }
+        kick_pump(400);
         if p == 1 {
             self.load_recent_panel();
         }
@@ -2331,6 +2360,7 @@ fn wire(ui: &AppWindow, tray: &Tray) {
         a.settings.sidebar = if a.settings.sidebar == "collapsed" { "expanded".into() } else { "collapsed".into() };
         a.save_settings();
         a.render_sidebar();
+        kick_pump(400);
     }));
     ui.on_create_playlist(|name| app_rc().borrow_mut().create_playlist(name.trim().to_string(), None));
     ui.on_open_recent(on(|a| a.open_recent()));
@@ -2661,6 +2691,15 @@ fn wire(ui: &AppWindow, tray: &Tray) {
     });
     ui.on_confirm_done(|ok| soon(move |a| a.confirmed(ok)));
     ui.on_pref(|k, v| soon(move |a| a.pref(&k, &v)));
+    ui.on_settings_page_pick(|i| {
+        soon(move |a| {
+            a.settings.settings_section = i.clamp(0, 9);
+            a.save_settings();
+            let ui = a.ui();
+            ui.set_settings_page(a.settings.settings_section);
+            pop_in(&ui, AppWindow::set_settings_fade);
+        })
+    });
     ui.on_reset_section(|n| soon(move |a| a.ask_reset(Some(n.to_string()))));
     ui.on_reset_all(on(|a| a.ask_reset(None)));
     ui.on_move_home(|f, t| soon(move |a| a.move_home(f as usize, t as usize)));

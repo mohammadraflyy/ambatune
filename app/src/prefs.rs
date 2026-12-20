@@ -69,6 +69,7 @@ impl App {
         ui.set_home_order(vm(order));
         self.apply_scale();
         self.apply_background();
+        crate::kick_pump(400);
     }
 
     /// Text size (90-125 %) scales the whole UI like v0.4's zoom, on top of the monitor's own scale.

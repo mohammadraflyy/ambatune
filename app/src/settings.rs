@@ -180,6 +180,8 @@ pub struct Settings {
     /// In-app updates stay off until 2.0 GA; `updateUrl` overrides the latest.json endpoint.
     pub updates: bool,
     pub update_url: Option<String>,
+    /// The Settings category opened last.
+    pub settings_section: i32,
 }
 
 impl Default for Settings {
@@ -206,6 +208,7 @@ impl Default for Settings {
             server: None,
             updates: false,
             update_url: None,
+            settings_section: 0,
         }
     }
 }

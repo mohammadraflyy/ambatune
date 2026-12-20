@@ -64,6 +64,7 @@ component PlItem inherits Rectangle {
     border-radius: 6px;
     property <bool> hot: open-btn.hovered || play-btn.hovered || more.hovered;
     background: pl.active || hot ? Theme.raise : transparent;
+    animate background { duration: Theme.fast; }
     open-btn := Pressable {
         label: root.pl.name;
         border-radius: 6px;
@@ -112,6 +113,7 @@ component PlItem inherits Rectangle {
         label: L.s.play + " " + root.pl.name;
         tab-stop: false;
         opacity: (open-btn.hovered || self.hovered || root.playing-now) && self.enabled ? 1 : 0;
+        animate opacity { duration: Theme.fast; }
         background: #0000008c;
         clicked => { root.play(); }
         PlayGlyph {
@@ -209,6 +211,7 @@ export component Sidebar inherits Rectangle {
     in property <bool> side-right;
     callback retry();
     background: Theme.surface;
+    animate background { duration: Theme.medium; }
     border-radius: Theme.radius;
 
     if root.rail: VerticalLayout {

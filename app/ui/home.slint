@@ -27,6 +27,7 @@ component Tile inherits Pressable {
     clip: true;
     label: L.s.play + " " + tile.title;
     background: self.hovered && !self.pressed ? Theme.tile-hover : Theme.tile;
+    animate background { duration: Theme.medium; }
     HorizontalLayout {
         spacing: 12px;
         Image {
@@ -48,6 +49,8 @@ component Tile inherits Pressable {
     }
     RoundPlay {
         x: parent.width - 44px;
+        y: (parent.height - 36px) / 2 + (self.show ? 0 : 6px);
+        animate y { duration: Theme.medium; }
         width: 36px;
         height: 36px;
         show: root.hovered || root.playing-now;
@@ -65,6 +68,7 @@ export component Card inherits Rectangle {
     callback play();
     border-radius: Theme.radius;
     background: open-btn.pressed ? Theme.raise-2 : open-btn.hovered || play-btn.hovered || open-btn.focused ? Theme.raise : transparent;
+    animate background { duration: Theme.medium; }
     open-btn := Pressable {
         label: root.card.title;
         border-radius: Theme.radius;
@@ -104,7 +108,8 @@ export component Card inherits Rectangle {
     }
     play-btn := RoundPlay {
         x: 12px + art.width - 56px;
-        y: 12px + art.height - 56px;
+        y: 12px + art.height - 56px + (self.show ? 0 : 8px);
+        animate y { duration: Theme.medium; }
         visible: !root.round;
         enabled: root.card.count > 0;
         show: open-btn.hovered || self.hovered || root.playing-now;
@@ -286,6 +291,7 @@ export component HomeView inherits Rectangle {
     property <int> tile-cols: root.width < 700px ? 2 : 4;
     property <bool> recent-first: root.order.length > 0 && root.order[0] == 0;
     background: Theme.surface;
+    animate background { duration: Theme.medium; }
     border-radius: Theme.radius;
     clip: true;
     Flickable {
