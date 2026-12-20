@@ -56,7 +56,7 @@
         </h1>
         <p class="lede" data-i18n="heroLede">Ambatune is a free desktop app for Windows. It finds songs on YouTube and plays them in a player with a queue, playlists and synced lyrics. No account needed.</p>
         <div class="cta">
-          <p class="news"><a href="#v2-6-0"><span class="tag" data-i18n="newTag">New in 2.6</span> <span data-i18n="newLine">Radio and autoplay now skip covers, lyric re-uploads and nightcore edits.</span></a></p>
+          <p class="news"><a href="#v2-7-0"><span class="tag" data-i18n="newTag">New in 2.7</span> <span data-i18n="newLine">Play an artist and hear their albums, with similar artists mixed in.</span></a></p>
           <a class="download" id="download" href="https://github.com/mohammadraflyy/ambatune/releases/latest">
             <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
             <span data-i18n="download">Download for Windows</span>
@@ -75,8 +75,22 @@
     <section class="posts" id="news" aria-labelledby="news-title">
       <h2 id="news-title" data-i18n="newsTitle">News</h2>
 
+      <article class="post" id="v2-7-0" aria-labelledby="p27-title">
+        <p class="post-head"><span class="tag">2.7</span> <time datetime="2026-12-21" data-i18n="p27Date">December 21, 2026</time></p>
+        <h3 id="p27-title" data-i18n="p27T">Artist radio</h3>
+        <p data-i18n="p27Lede">The play button on an artist's page now starts a radio built around that artist, and song radio leans on the song's artist too.</p>
+        <ul>
+          <li data-i18n="p27a">Artist radio takes songs from the artist's albums on YouTube, one album after another, so you hear more than the latest record. Similar artists come in after the first two songs.</li>
+          <li data-i18n="p27b">Every radio now mixes three sources: about 60% from the main artist, 25% from similar artists and 15% from songs you play often. Songs you played in the last three hours stay out.</li>
+          <li data-i18n="p27c">When autoplay continues an artist radio, that artist stays the main one instead of drifting to whoever played last. Songs you queued yourself keep their place.</li>
+          <li data-i18n="p27d">If a video is no longer available, Ambatune looks for another official upload of the same song and plays that instead of skipping it.</li>
+          <li data-i18n="p27e">Trailers, interviews and tour videos from an artist's channel are no longer played as songs.</li>
+        </ul>
+        <a class="post-link" href="https://github.com/mohammadraflyy/ambatune/releases/tag/v2.7.0" data-i18n="postRelease">Release on GitHub</a>
+      </article>
+
       <article class="post" id="v2-6-0" aria-labelledby="p26-title">
-        <p class="post-head"><span class="tag">2.6</span> <time datetime="2026-12-21" data-i18n="p26Date">December 21, 2026</time></p>
+        <p class="post-head"><span class="tag is-old">2.6</span> <time datetime="2026-12-21" data-i18n="p26Date">December 21, 2026</time></p>
         <h3 id="p26-title" data-i18n="p26T">The artist's own uploads come first</h3>
         <p data-i18n="p26Lede">YouTube holds many copies of the same song. Ambatune now checks where each upload comes from before it plays or suggests it.</p>
         <ul>
