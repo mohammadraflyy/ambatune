@@ -214,8 +214,14 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// A file that doesn't parse is kept as settings.json.bad (the defaults would overwrite it).
     pub fn load(path: &PathBuf) -> Settings {
-        std::fs::read_to_string(path).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+        let Ok(text) = std::fs::read_to_string(path) else { return Settings::default() };
+        serde_json::from_str(&text).unwrap_or_else(|e| {
+            eprintln!("settings.json unreadable ({e}); kept as settings.json.bad");
+            std::fs::copy(path, path.with_extension("json.bad")).ok();
+            Settings::default()
+        })
     }
 
     pub fn save(&self, path: &PathBuf) {
