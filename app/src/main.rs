@@ -2063,6 +2063,19 @@ fn song_info(title: &str, channel: &str) -> (String, String) {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // A windowed exe has no console, so a panic would vanish without a trace: keep it in crash.log.
+    let crash_log = data_dir().join("crash.log");
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        use std::io::Write;
+        let bt = std::backtrace::Backtrace::force_capture();
+        let entry = format!("[{}] Ambatune {}: {info}\n{bt}\n", now_ms(), env!("CARGO_PKG_VERSION"));
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&crash_log) {
+            f.write_all(entry.as_bytes()).ok();
+        }
+        default_hook(info);
+    }));
+
     let (show_tx, show_rx) = std::sync::mpsc::channel::<()>();
     if !single::claim("Ambatune", move || {
         show_tx.send(()).ok();
@@ -2517,8 +2530,10 @@ fn wire(ui: &AppWindow, tray: &Tray) {
         if a.q.current().is_some_and(|c| c.id == t.id) {
             a.toggle_play();
         } else {
+            // play_row borrows the app mutably: no borrow, not even a temporary one, may outlive this call.
+            let ui = a.ui();
             drop(a);
-            app_rc().borrow().ui().invoke_play_row(i);
+            ui.invoke_play_row(i);
         }
     });
     ui.on_open_channel(move |i| {
