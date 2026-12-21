@@ -194,8 +194,16 @@ pub fn wait_for_code(listener: &TcpListener, state: &str, cancel: &AtomicBool, t
         };
         stream.set_nonblocking(false).ok();
         stream.set_read_timeout(Some(Duration::from_secs(5))).ok();
+        // A request can arrive in pieces; read to the end of the headers, or the query is missed and
+        // closing with unread bytes resets the browser's connection.
         let mut buf = [0u8; 8192];
-        let n = stream.read(&mut buf).unwrap_or(0);
+        let mut n = 0;
+        while n < buf.len() && !buf[..n].windows(4).any(|w| w == b"\r\n\r\n") {
+            match stream.read(&mut buf[n..]) {
+                Ok(0) | Err(_) => break,
+                Ok(k) => n += k,
+            }
+        }
         let head = String::from_utf8_lossy(&buf[..n]);
         let target = head.split_whitespace().nth(1).unwrap_or("");
         let query = target.split_once('?').map_or("", |(_, q)| q);
@@ -502,7 +510,11 @@ mod tests {
 
     fn browser(port: u16, path: &str) -> String {
         let mut s = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
-        write!(s, "GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").unwrap();
+        s.set_nodelay(true).unwrap();
+        // In two pieces, as a browser's request may arrive; the pause outlasts the accept poll.
+        s.write_all(b"GET ").unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        write!(s, "{path} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").unwrap();
         let mut out = String::new();
         s.read_to_string(&mut out).unwrap();
         out
