@@ -146,13 +146,17 @@ export component UpdateDialog inherits DialogFrame {
             }
         }
     }
+    // While downloading with nothing counted yet (no size from the server), a moving segment.
     if root.progress >= 0: Rectangle {
+        property <bool> moving: root.busy && root.progress <= 0;
         height: 6px;
         border-radius: 3px;
         background: Theme.track;
+        clip: true;
         Rectangle {
-            x: 0;
-            width: parent.width * clamp(root.progress, 0, 1);
+            property <float> t: mod(animation-tick() / 1200ms, 1);
+            x: moving ? (parent.width * 1.3) * t - parent.width * 0.3 : 0;
+            width: moving ? parent.width * 0.3 : parent.width * clamp(root.progress, 0, 1);
             border-radius: 3px;
             background: Theme.accent;
         }
