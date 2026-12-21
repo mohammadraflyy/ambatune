@@ -43,6 +43,8 @@ pub struct Look {
     pub bg_angle: i32,
     pub bg_dim: i32,
     pub bg_blur: i32,
+    /// sha256 of the background image file (`sync::hash`), so other devices fetch the same one.
+    pub bg_image: String,
     pub panel_opacity: i32,
     pub radius: String,
     pub ui_scale: i32,
@@ -67,6 +69,7 @@ impl Default for Look {
             bg_angle: 160,
             bg_dim: 40,
             bg_blur: 0,
+            bg_image: String::new(),
             panel_opacity: 85,
             radius: "normal".into(),
             ui_scale: 100,

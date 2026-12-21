@@ -6,6 +6,9 @@
 //! - `events-<id>-<yyyymm>.json.gz`: plays and listens recorded on that device in one UTC month,
 //!   so a long history is uploaded once and only the current months change.
 //!
+//! - `bg-<sha256>.jpg`: a background image, named by its content so it never changes; the synced
+//!   `look.bgImage` says which one to show.
+//!
 //! Settings merge per key, newest change wins. The library merge happens in the server crate
 //! (server/src/sync.rs). Device-specific settings (window, volume, server, updates, the queue)
 //! and downloaded audio never sync; the auto-download choice does.
@@ -127,6 +130,8 @@ pub struct Outcome {
     pub events_added: usize,
     /// Synced settings that another device changed, to apply here.
     pub settings: BTreeMap<String, Value>,
+    /// The background image file was replaced with another device's.
+    pub background: bool,
 }
 
 fn gzip(json: &[u8]) -> Vec<u8> {
@@ -141,7 +146,7 @@ fn gunzip(data: &[u8]) -> Result<Vec<u8>, SyncError> {
     Ok(out)
 }
 
-fn hash(data: &[u8]) -> String {
+pub fn hash(data: &[u8]) -> String {
     Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -163,8 +168,9 @@ fn previous_month_start(secs: i64) -> i64 {
 }
 
 /// One full sync: merge the other devices' files into the local library and settings, then
-/// upload this device's files where they changed. `settings` is the current synced settings.
-pub fn run(api: &Api, drive: &dyn Drive, state: &mut State, settings: &BTreeMap<String, Value>, now_ms: i64) -> Result<Outcome, SyncError> {
+/// upload this device's files where they changed. `settings` is the current synced settings;
+/// `bg` is where the background image is kept.
+pub fn run(api: &Api, drive: &dyn Drive, state: &mut State, settings: &BTreeMap<String, Value>, bg: &Path, now_ms: i64) -> Result<Outcome, SyncError> {
     // Settings changed here since the last sync get a change time. Ones never seen count as
     // older than any real change, defaults oldest, so a fresh install takes the user's settings.
     let defaults = synced_settings(&Settings::default());
@@ -213,6 +219,25 @@ pub fn run(api: &Api, drive: &dyn Drive, state: &mut State, settings: &BTreeMap<
         state.imported.insert(f.id.clone(), f.md5.clone());
     }
 
+    // Before the device file, so no device sees a bgImage whose file is not in Drive yet.
+    // ponytail: replaced images stay in Drive; delete unused bg-*.jpg if the space matters.
+    let want = state.settings.get("look").and_then(|(_, v)| v.get("bgImage")?.as_str()).unwrap_or_default().to_string();
+    let name = format!("bg-{want}.jpg");
+    let have = std::fs::read(bg).ok();
+    let mut background = false;
+    if !want.is_empty() && have.as_deref().map(hash).as_deref() != Some(want.as_str()) {
+        if let Some(f) = files.iter().find(|f| f.name == name) {
+            let data = drive.download(&f.id)?;
+            if hash(&data) == want {
+                let tmp = bg.with_extension("jpg.tmp");
+                std::fs::write(&tmp, &data).and_then(|()| std::fs::rename(&tmp, bg)).map_err(|e| SyncError::Failed(format!("background: {e}")))?;
+                background = true;
+            }
+        }
+    } else if let Some(data) = have.filter(|_| !want.is_empty() && !files.iter().any(|f| f.name == name)) {
+        drive.upload(&name, None, data)?;
+    }
+
     let mut uploads: Vec<(String, Vec<u8>)> = Vec::new();
     let device_file = DeviceFile {
         v: 1,
@@ -246,7 +271,7 @@ pub fn run(api: &Api, drive: &dyn Drive, state: &mut State, settings: &BTreeMap<
     state.last_sync = Some(now_ms);
 
     let changed = state.settings.iter().filter(|(k, (_, v))| settings.get(*k).is_some_and(|cur| cur != v)).map(|(k, (_, v))| (k.clone(), v.clone())).collect();
-    Ok(Outcome { library_changed, events_added, settings: changed })
+    Ok(Outcome { library_changed, events_added, settings: changed, background })
 }
 
 /// Google Drive's appDataFolder: only this app can see the files, and it sees nothing else.
@@ -389,11 +414,13 @@ mod tests {
         api: Api,
         state: State,
         settings: Settings,
+        bg: PathBuf,
     }
 
     fn device(root: &Path, name: &str) -> Device {
         let data_dir = root.join(name);
         std::fs::create_dir_all(&data_dir).unwrap();
+        let bg = data_dir.join("background.jpg");
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -410,13 +437,13 @@ mod tests {
             std::thread::sleep(Duration::from_millis(50));
         }
         let state = State { device: format!("{name}0000"), ..State::default() };
-        Device { api, state, settings: Settings::default() }
+        Device { api, state, settings: Settings::default(), bg }
     }
 
     impl Device {
         fn sync(&mut self, drive: &FolderDrive) -> Outcome {
             let synced = synced_settings(&self.settings);
-            let out = run(&self.api, drive, &mut self.state, &synced, crate::now_ms()).unwrap();
+            let out = run(&self.api, drive, &mut self.state, &synced, &self.bg, crate::now_ms()).unwrap();
             self.settings = with_synced(&self.settings, &out.settings);
             out
         }
@@ -441,6 +468,34 @@ mod tests {
 
     fn track(title: &str) -> Track {
         Track { id: format!("{title:x<11}")[..11].to_string(), title: title.into(), channel: "c".into(), channel_id: "UCSJ4gkVC6NrvII8umztf0Ow".into(), duration: 180 }
+    }
+
+    #[test]
+    fn the_background_image_follows_the_account() {
+        let root = std::env::temp_dir().join(format!("ambatune-sync-bg-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        let drive = FolderDrive { dir: root.join("drive"), uploads: Mutex::new(Vec::new()) };
+        std::fs::create_dir_all(&drive.dir).unwrap();
+        let (mut a, mut b) = (device(&root, "a"), device(&root, "b"));
+
+        let image = b"not really a jpeg".to_vec();
+        std::fs::write(&a.bg, &image).unwrap();
+        a.settings.look.bg_type = "image".into();
+        a.settings.look.bg_image = hash(&image);
+        a.sync(&drive);
+        assert!(b.sync(&drive).background);
+        assert_eq!(std::fs::read(&b.bg).unwrap(), image);
+        assert_eq!(b.settings.look.bg_image, hash(&image));
+        assert!(!b.sync(&drive).background, "an image already here is not fetched again");
+
+        // A newer image on B replaces A's.
+        let newer = b"another image".to_vec();
+        std::fs::write(&b.bg, &newer).unwrap();
+        b.settings.look.bg_image = hash(&newer);
+        b.sync(&drive);
+        assert!(a.sync(&drive).background);
+        assert_eq!(std::fs::read(&a.bg).unwrap(), newer);
+        std::fs::remove_dir_all(&root).ok();
     }
 
     #[test]
@@ -531,7 +586,7 @@ mod tests {
         let sync = |api: &Api, drive: &FolderDrive, sub: &str| {
             let path = crate::profiles::dir(&root, Some(sub)).join("sync.json");
             let mut state = State::load(&path);
-            run(api, drive, &mut state, &synced_settings(&Settings::default()), crate::now_ms()).unwrap();
+            run(api, drive, &mut state, &synced_settings(&Settings::default()), &path.with_file_name("background.jpg"), crate::now_ms()).unwrap();
             state.save(&path);
             state.device
         };

@@ -116,6 +116,13 @@ impl App {
         }
         // Image: the saved copy; cover: the current song's thumbnail. Blur is baked once, off the UI thread.
         let blur = l.bg_blur.max(0) as f32;
+        // An image picked before backgrounds synced: name it now so it reaches the other devices.
+        if kind == 3 && l.bg_image.is_empty()
+            && let Ok(b) = std::fs::read(self.bg_path())
+        {
+            self.settings.look.bg_image = crate::sync::hash(&b);
+            self.save_settings();
+        }
         let source = if kind == 3 {
             Some(self.bg_path())
         } else {
@@ -147,11 +154,13 @@ impl App {
         std::thread::spawn(move || {
             let res = image::open(&path).map_err(|e| e.to_string()).and_then(|img| {
                 let img = if img.width() > 1920 { img.resize(1920, 1920, image::imageops::FilterType::Triangle) } else { img };
-                img.to_rgb8().save(&dest).map_err(|e| e.to_string())
+                img.to_rgb8().save(&dest).map_err(|e| e.to_string())?;
+                std::fs::read(&dest).map(|b| crate::sync::hash(&b)).map_err(|e| e.to_string())
             });
             crate::with_app(move |app| match res {
-                Ok(()) => {
+                Ok(h) => {
                     app.settings.look.bg_type = "image".into();
+                    app.settings.look.bg_image = h;
                     app.save_settings();
                     app.apply_background();
                     app.render_settings();
@@ -534,6 +543,7 @@ impl App {
                 l.ui_scale = dl.ui_scale;
                 l.font = dl.font;
                 l.density = dl.density;
+                l.bg_image = dl.bg_image;
                 std::fs::remove_file(self.bg_path()).ok();
             }
             "layout" => {

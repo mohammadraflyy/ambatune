@@ -139,7 +139,7 @@ fn run_once(api: &Api, oauth: Arc<OAuth>, account: Arc<Account>, state_path: &Pa
     let _one = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
     let drive = GoogleDrive::new(oauth, account, timeout);
     let mut state = State::load(state_path);
-    let res = sync::run(api, &drive, &mut state, local, now_ms());
+    let res = sync::run(api, &drive, &mut state, local, &state_path.with_file_name("background.jpg"), now_ms());
     if leaving && res.is_ok() {
         state.clean = true;
     }
@@ -632,6 +632,9 @@ impl App {
                 let apply: BTreeMap<String, Value> = out.settings.into_iter().filter(|(k, _)| current.get(k) == sent.get(k)).collect();
                 if !apply.is_empty() {
                     self.apply_synced(&apply);
+                }
+                if out.background {
+                    self.apply_background();
                 }
                 if out.library_changed || out.events_added > 0 {
                     self.reload_server_data();
