@@ -13,6 +13,8 @@ pub enum Cmd {
     Play(DeckFeed),
     /// Plays after the current track: gapless, or crossfaded when a crossfade is set.
     Queue(DeckFeed),
+    /// Drop the queued track: it is no longer the one that follows.
+    Unqueue,
     Pause(bool),
     Seek(f64),
     /// Start the queued track now (the "next" button).
@@ -141,6 +143,10 @@ impl Mixer {
                 self.fading = None;
             }
             Cmd::Queue(feed) => self.next = Some(Deck::new(feed)),
+            Cmd::Unqueue => {
+                self.next = None;
+                self.fading = None;
+            }
             Cmd::Pause(p) => self.paused = p,
             Cmd::Seek(secs) => {
                 if let Some(d) = self.active.as_mut() {
@@ -301,6 +307,18 @@ mod tests {
         cmd.send(Cmd::Pause(false)).unwrap();
         m.render(&mut out);
         assert_eq!(out, ramp(1, 10));
+    }
+
+    #[test]
+    fn unqueued_track_does_not_play() {
+        let (mut m, cmd, events) = mixer();
+        cmd.send(Cmd::Play(feed(ramp(0, 10), 10))).unwrap();
+        cmd.send(Cmd::Queue(feed(ramp(100, 10), 10))).unwrap();
+        cmd.send(Cmd::Unqueue).unwrap();
+        let mut out = vec![0.0; 40];
+        m.render(&mut out);
+        assert_eq!(out[20..], [0.0; 20]);
+        assert!(events.try_iter().any(|e| e == Event::Ended));
     }
 
     #[test]

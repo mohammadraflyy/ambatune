@@ -98,6 +98,10 @@ impl Engine {
         self.send(Cmd::Queue(feed));
     }
 
+    pub fn unqueue(&self) {
+        self.send(Cmd::Unqueue);
+    }
+
     pub fn set_volume(&self, v: f32) {
         self.send(Cmd::Volume(v));
     }

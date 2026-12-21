@@ -1017,8 +1017,7 @@ impl App {
         }
         let entry = self.q.order.remove(pos);
         self.q.order.insert(to, entry);
-        self.epoch += 1;
-        self.queued_pos = None;
+        self.forget_queued();
         if !self.loading {
             self.queue_next();
         }
@@ -1042,8 +1041,7 @@ impl App {
         self.flush_listen();
         self.listen = Listen { track: Some(t.clone()), started_at: now_ms() / 1000, heard: 0.0, last: None };
         self.q.played.insert(t.id.clone());
-        self.epoch += 1;
-        self.queued_pos = None;
+        self.forget_queued();
         self.loading = true;
         self.playing = !paused;
         self.position = from;
@@ -1097,6 +1095,16 @@ impl App {
         }
         self.render_now();
         self.sync_os();
+    }
+
+    /// The pre-opened song no longer follows (new song, queue edited): the engine drops it too, or
+    /// it would hand over to it while the app still shows the old one.
+    fn forget_queued(&mut self) {
+        self.epoch += 1;
+        self.queued_pos = None;
+        if let Some(e) = &self.engine {
+            e.unqueue();
+        }
     }
 
     /// Pre-opens the following song on a worker so the engine can hand over gaplessly or crossfade.
@@ -1349,8 +1357,7 @@ impl App {
         }
         self.q.add_next(t, &label);
         // The pre-opened next song may no longer be next.
-        self.epoch += 1;
-        self.queued_pos = None;
+        self.forget_queued();
         self.queue_next();
         self.render_panel();
         let msg = self.text.added_to_queue();
@@ -2017,7 +2024,7 @@ impl App {
                         self.save_session();
                     }
                 }
-                Event::Advanced => {
+                Event::Advanced if self.queued_pos.is_some() => {
                     self.advanced();
                     if self.take_sleep_end() {
                         if let Some(e) = &self.engine {
@@ -2029,7 +2036,8 @@ impl App {
                         self.sync_os();
                     }
                 }
-                Event::Ended => {
+                // A hand-over to a song dropped just before it started counts as the track ending.
+                Event::Ended | Event::Advanced => {
                     if self.take_sleep_end() {
                         self.playing = false;
                         self.render_now();
@@ -2892,8 +2900,7 @@ fn wire(ui: &AppWindow, tray: &Tray) {
     ui.on_prev(on(|a| a.prev()));
     ui.on_toggle_shuffle(on(|a| {
         a.q.toggle_shuffle();
-        a.epoch += 1;
-        a.queued_pos = None;
+        a.forget_queued();
         if a.q.current().is_some() && !a.loading {
             a.queue_next();
         }
@@ -2902,8 +2909,7 @@ fn wire(ui: &AppWindow, tray: &Tray) {
     }));
     ui.on_cycle_repeat(on(|a| {
         a.q.cycle_repeat();
-        a.epoch += 1;
-        a.queued_pos = None;
+        a.forget_queued();
         if a.q.current().is_some() && !a.loading {
             a.queue_next();
         }
@@ -2974,8 +2980,7 @@ fn wire(ui: &AppWindow, tray: &Tray) {
         let app = app_rc();
         let mut a = app.borrow_mut();
         a.q.remove(pos as usize);
-        a.epoch += 1;
-        a.queued_pos = None;
+        a.forget_queued();
         if !a.loading {
             a.queue_next();
         }
