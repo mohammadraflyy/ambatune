@@ -3050,7 +3050,15 @@ fn wire(ui: &AppWindow, tray: &Tray) {
     ui.on_pick_bg_image(on(|a| a.pick_bg_image()));
     ui.on_check_updates(on(|a| a.check_updates(false)));
     ui.on_update_install(on(|a| a.install_update()));
-    ui.on_install_update(on(|a| a.install_update()));
+    // From Settings: the update dialog carries the download progress.
+
+    ui.on_install_update(on(|a| {
+
+        a.open_update();
+
+        a.install_update();
+
+    }));
     ui.on_feedback(on(|a| a.feedback()));
     ui.on_sign_in(on(|a| a.sign_in()));
     ui.on_cancel_sign_in(on(|a| a.cancel_sign_in()));
