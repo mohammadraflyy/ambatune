@@ -1381,7 +1381,9 @@ impl App {
 
     fn take_listen(&mut self) -> Option<NewListen> {
         let track = self.listen.track.take()?;
-        (self.listen.heard >= 1.0).then(|| NewListen { track, started_at: self.listen.started_at, seconds: self.listen.heard.round() })
+        // Seeking back and replaying can add up past the song's length, which the server refuses.
+        let heard = if track.duration > 0 { self.listen.heard.min(f64::from(track.duration)) } else { self.listen.heard };
+        (heard >= 1.0).then(|| NewListen { track, started_at: self.listen.started_at, seconds: heard.round() })
     }
 
     fn flush_listen(&mut self) {
