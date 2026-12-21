@@ -75,8 +75,20 @@
     <section class="posts" id="news" aria-labelledby="news-title">
       <h2 id="news-title" data-i18n="newsTitle">News</h2>
 
+      <article class="post" id="v2-8-2" aria-labelledby="p282-title">
+        <p class="post-head"><span class="tag">2.8.2</span> <time datetime="2026-12-21" data-i18n="p282Date">December 21, 2026</time></p>
+        <h3 id="p282-title" data-i18n="p282T">A log file and steadier playback</h3>
+        <ul>
+          <li data-i18n="p282a">Ambatune now keeps a log, ambatune.log, in its data folder. When you report a bug from Settings, the report says where to find it.</li>
+          <li data-i18n="p282b">While the window was hidden or busy, the change to the next song could be missed, so the player kept showing a song that had already ended. It now always follows.</li>
+          <li data-i18n="p282c">A song you seeked back in and replayed could count as longer than it is, and that listen was dropped. It now counts as one full listen, so it still shapes your radio.</li>
+          <li data-i18n="p282d">Google sign-in reads the browser's reply in full, so it no longer misses the sign-in code when the reply arrives in parts.</li>
+        </ul>
+        <a class="post-link" href="https://github.com/mohammadraflyy/ambatune/releases/tag/v2.8.2" data-i18n="postRelease">Release on GitHub</a>
+      </article>
+
       <article class="post" id="v2-8-1" aria-labelledby="p281-title">
-        <p class="post-head"><span class="tag">2.8.1</span> <time datetime="2026-12-21" data-i18n="p281Date">December 21, 2026</time></p>
+        <p class="post-head"><span class="tag is-old">2.8.1</span> <time datetime="2026-12-21" data-i18n="p281Date">December 21, 2026</time></p>
         <h3 id="p281-title" data-i18n="p281T">Artist links, update progress and a playback fix</h3>
         <ul>
           <li data-i18n="p281a">Import playlist now takes Spotify artist links too. It adds the ten top songs Spotify lists for that artist as a new playlist.</li>
