@@ -188,7 +188,10 @@ impl Mixer {
         self.since_position += (out.len() / 2) as u32;
         if self.since_position >= self.rate / 10 {
             self.since_position = 0;
-            if let Some(d) = &self.active {
+            // Positions leave the last quarter of a bounded channel free, so when the app falls
+            // behind (window hidden, UI busy) Advanced and Ended still get through.
+            let room = self.events.capacity().is_none_or(|c| self.events.len() < c * 3 / 4);
+            if let Some(d) = self.active.as_ref().filter(|_| room) {
                 self.events.try_send(Event::Position(d.frames as f64 / self.rate as f64)).ok();
             }
         }
@@ -318,6 +321,21 @@ mod tests {
         let mut out = vec![0.0; 40];
         m.render(&mut out);
         assert_eq!(out[20..], [0.0; 20]);
+        assert!(events.try_iter().any(|e| e == Event::Ended));
+    }
+
+    #[test]
+    fn ended_gets_through_when_positions_pile_up() {
+        let (ctx, crx) = unbounded();
+        let (etx, events) = bounded(8);
+        let mut m = Mixer::new(48000, crx, etx);
+        m.offline = true;
+        // Two seconds: twenty position reports, more than the channel holds unread.
+        ctx.send(Cmd::Play(feed(vec![0.5; 2 * 96000], 4800))).unwrap();
+        let mut out = vec![0.0; 2 * 4800];
+        for _ in 0..25 {
+            m.render(&mut out);
+        }
         assert!(events.try_iter().any(|e| e == Event::Ended));
     }
 
