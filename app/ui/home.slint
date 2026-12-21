@@ -173,6 +173,7 @@ export component CardSkeletons inherits Rectangle {
 component SectionHead inherits HorizontalLayout {
     in property <string> text;
     in property <bool> show-all;
+    in property <string> action: L.show-all;
     callback all();
     height: 44px;
     Text {
@@ -186,10 +187,10 @@ component SectionHead inherits HorizontalLayout {
     Rectangle { }
     if root.show-all: all-btn := Pressable {
         width: t.preferred-width + 8px;
-        label: L.show-all;
+        label: root.action;
         clicked => { root.all(); }
         t := Text {
-            text: L.show-all;
+            text: root.action;
             font-size: 14px;
             font-weight: 700;
             color: all-btn.hovered ? Theme.text : Theme.muted;
@@ -336,16 +337,20 @@ export component HomeView inherits Rectangle {
     in property <[CardData]> daily;
     in property <[CardData]> mixes;
     in property <[CardData]> playlists;
+    in property <[CardData]> genres;
+    in property <bool> genres-picked;
     in property <string> playing-id;
     in property <string> context-key;
     in property <bool> is-playing;
     in property <float> window-width;
-    // Visible sections in the user's order (Settings > Layout): 0 recent, 1 daily, 2 mixes, 3 playlists.
-    in property <[int]> order: [0, 1, 2, 3];
+    // Visible sections in the user's order (Settings > Layout): 0 recent, 1 daily, 2 mixes, 3 playlists,
+    // 4 genres.
+    in property <[int]> order: [0, 1, 2, 4, 3];
     callback play-tile(int);
     callback open-card(int, int);
     callback play-card(int, int);
     callback show-all();
+    callback choose-genres();
     callback retry();
     callback retry-setup();
     // Home takes its header colour from the accent so the two always match.
@@ -457,6 +462,40 @@ export component HomeView inherits Rectangle {
                             is-playing: root.is-playing;
                             open(i) => { root.open-card(1, i); }
                             play(i) => { root.play-card(1, i); }
+                        }
+                    }
+                    if sid == 4: VerticalLayout {
+                        padding-top: 32px;
+                        SectionHead {
+                            text: L.your-genres;
+                            show-all: root.genres-picked;
+                            action: L.choose-genres;
+                            all => { root.choose-genres(); }
+                        }
+                        Rectangle { height: 6px; }
+                        if !root.genres-picked: VerticalLayout {
+                            alignment: start;
+                            spacing: 12px;
+                            Text {
+                                text: L.genres-empty;
+                                color: Theme.muted;
+                                wrap: word-wrap;
+                            }
+                            HorizontalLayout {
+                                alignment: start;
+                                TextBtn {
+                                    primary: true;
+                                    text: L.choose-genres;
+                                    clicked => { root.choose-genres(); }
+                                }
+                            }
+                        }
+                        CardGrid {
+                            cards: root.genres;
+                            context-key: root.context-key;
+                            is-playing: root.is-playing;
+                            open(i) => { root.open-card(3, i); }
+                            play(i) => { root.play-card(3, i); }
                         }
                     }
                     if sid == 3: VerticalLayout {

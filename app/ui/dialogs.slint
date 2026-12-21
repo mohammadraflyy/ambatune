@@ -184,6 +184,62 @@ export component UpdateDialog inherits DialogFrame {
     }
 }
 
+export struct GenreChip {
+    name: string,
+    on: bool,
+}
+
+// Genre picker: Home gets a playlist for each picked genre (at most `max`).
+export component GenreDialog inherits DialogFrame {
+    in property <[GenreChip]> chips;
+    in property <int> max: 8;
+    callback toggle(int);
+    callback save();
+    in property <int> picked;
+    property <int> cols: self.width < 520px ? 2 : 3;
+    card-w: 560px;
+    Text {
+        text: L.genres-title;
+        font-size: 22px;
+        font-weight: 700;
+        color: Theme.text;
+        wrap: word-wrap;
+    }
+    Text {
+        text: L.genres-hint;
+        color: Theme.muted;
+        wrap: word-wrap;
+    }
+    Rectangle {
+        property <length> cw: (self.width - (root.cols - 1) * 8px) / root.cols;
+        height: ceil(root.chips.length / root.cols) * 40px - 8px;
+        for c[i] in root.chips: Pill {
+            x: mod(i, root.cols) * (parent.cw + 8px);
+            y: floor(i / root.cols) * 40px;
+            width: parent.cw;
+            chip: true;
+            text: c.name;
+            selected: c.on;
+            accessible-role: checkbox;
+            accessible-checked: c.on;
+            enabled: c.on || root.picked < root.max;
+            opacity: self.enabled ? 1 : 0.5;
+            clicked => { root.toggle(i); }
+        }
+    }
+    Actions {
+        TextBtn {
+            text: L.later;
+            clicked => { root.dismiss(); }
+        }
+        TextBtn {
+            primary: true;
+            text: L.save;
+            clicked => { root.save(); }
+        }
+    }
+}
+
 export component RenameDialog inherits DialogFrame {
     in property <string> title;
     in-out property <string> name;

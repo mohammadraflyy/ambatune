@@ -27,7 +27,7 @@ use crate::google::{Account, OAuth};
 use crate::settings::Settings;
 
 /// Settings that follow the user to every device (their keys in settings.json).
-pub const SYNCED: [&str; 10] = ["theme", "accent", "accentCustom", "lang", "look", "fx", "crossfade", "autoplay", "quality", "autoDownload"];
+pub const SYNCED: [&str; 11] = ["theme", "accent", "accentCustom", "lang", "look", "fx", "crossfade", "autoplay", "quality", "autoDownload", "genres"];
 
 #[derive(Debug)]
 pub enum SyncError {

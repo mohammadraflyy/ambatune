@@ -193,6 +193,30 @@ pub struct Mix {
     pub tracks: Vec<Track>,
 }
 
+/// Genres a user can pick for Home: key (stored in settings), name, and the YouTube search that
+/// fills its playlist.
+pub const GENRES: [(&str, &str, &str); 16] = [
+    ("pop", "Pop", "pop hits official music video"),
+    ("indo-pop", "Pop Indonesia", "lagu pop indonesia hits official music video"),
+    ("rock", "Rock", "rock hits official music video"),
+    ("indie", "Indie", "indie hits official music video"),
+    ("hip-hop", "Hip-Hop", "hip hop hits official music video"),
+    ("rnb", "R&B", "r&b hits official music video"),
+    ("edm", "EDM", "edm hits official music video"),
+    ("k-pop", "K-Pop", "kpop hits official music video"),
+    ("j-pop", "J-Pop", "jpop hits official music video"),
+    ("metal", "Metal", "metal hits official music video"),
+    ("jazz", "Jazz", "jazz classics official audio"),
+    ("acoustic", "Acoustic", "acoustic songs official audio"),
+    ("reggae", "Reggae", "reggae hits official music video"),
+    ("latin", "Latin", "latin hits official music video"),
+    ("country", "Country", "country hits official music video"),
+    ("dangdut", "Dangdut", "lagu dangdut hits official music video"),
+];
+
+/// Genres picked at most; each playlist is a yt-dlp search while its cache is cold.
+pub const MAX_GENRES: usize = 8;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Home {
     pub recent: Vec<Track>,
@@ -200,6 +224,9 @@ pub struct Home {
     pub playlists: Vec<Mix>,
     /// Up to three mixes from the user's top artists, rebuilt once per day.
     pub daily: Vec<Mix>,
+    /// One playlist per genre the user picked (`/home?genres=`), in `GENRES` order.
+    #[serde(default)]
+    pub genres: Vec<Mix>,
     /// Some sections were still loading; asking again shortly brings them.
     #[serde(default)]
     pub partial: bool,

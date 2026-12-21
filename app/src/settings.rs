@@ -76,7 +76,7 @@ impl Default for Look {
             sidebar_width: 300,
             bar_style: "standard".into(),
             right_panel: "closed".into(),
-            home_sections: ["recent", "daily", "mixes", "playlists"].iter().map(|s| (s.to_string(), true)).collect(),
+            home_sections: ["recent", "daily", "mixes", "genres", "playlists"].iter().map(|s| (s.to_string(), true)).collect(),
             card_size: "medium".into(),
             show_quality: true,
             show_lyrics_btn: true,
@@ -184,6 +184,10 @@ pub struct Settings {
     pub settings_section: i32,
     /// The Google account (its sub) whose library is open; None is the library without one.
     pub profile: Option<String>,
+    /// `shared::GENRES` keys picked for Home.
+    pub genres: Vec<String>,
+    /// The genre picker was offered on this device (once, on first Home).
+    pub genres_asked: bool,
 }
 
 impl Default for Settings {
@@ -212,6 +216,8 @@ impl Default for Settings {
             update_url: None,
             settings_section: 0,
             profile: None,
+            genres: Vec::new(),
+            genres_asked: false,
         }
     }
 }

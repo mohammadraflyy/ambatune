@@ -75,6 +75,12 @@ strings! {
     recommended_playlists: "Recommended playlists", "Playlist rekomendasi";
     mixes_empty: "Your mixes appear after you play a few songs.", "Mix kamu muncul setelah kamu memutar beberapa lagu.";
     playlists_empty: "No recommended playlists right now. Try again later.", "Belum ada playlist rekomendasi. Coba lagi nanti.";
+    your_genres: "Your genres", "Genre pilihanmu";
+    genres_empty: "Pick the genres you like and Home adds a playlist for each.", "Pilih genre yang kamu suka, lalu Beranda menambahkan playlist untuk tiap genre.";
+    choose_genres: "Choose genres", "Pilih genre";
+    genres_title: "What do you like to listen to?", "Kamu suka dengar apa?";
+    genres_hint: "Pick up to 8. You can change them later in Settings.", "Pilih sampai 8. Kamu bisa mengubahnya nanti di Pengaturan.";
+    genres_none: "None picked", "Belum ada yang dipilih";
     home_error: "Couldn't load Home", "Beranda gagal dimuat";
     setup_title: "Getting Ambatune ready…", "Menyiapkan Ambatune…";
     setup_body: "Downloading the YouTube tools Ambatune plays with. This only happens once.", "Mengunduh alat YouTube yang dipakai Ambatune untuk memutar. Ini hanya sekali.";

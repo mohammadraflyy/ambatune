@@ -6,7 +6,7 @@ use std::time::Duration;
 use slint::{ComponentHandle, Image, SharedPixelBuffer};
 
 use crate::settings::{FxPrefs, Look};
-use crate::{App, Confirm, HiddenRow, HomeSec, Prefs, Theme, color, fill, i18n, vm, win};
+use crate::{App, Confirm, GenreChip, HiddenRow, HomeSec, Prefs, Theme, color, fill, i18n, vm, win};
 
 fn idx(options: &[&str], v: &str) -> i32 {
     options.iter().position(|o| *o == v).unwrap_or(0) as i32
@@ -60,11 +60,18 @@ impl App {
         };
         th.set_reduce_motion(reduce);
         ui.set_side_right(l.sidebar_side == "right");
+        // Sections added in later versions join an order saved before them (or synced from one).
+        for d in Look::default().home_sections {
+            if !self.settings.look.home_sections.iter().any(|x| x.0 == d.0) {
+                self.settings.look.home_sections.push(d);
+            }
+        }
+        let l = &self.settings.look;
         let order: Vec<i32> = l
             .home_sections
             .iter()
             .filter(|(_, on)| *on)
-            .filter_map(|(id, _)| ["recent", "daily", "mixes", "playlists"].iter().position(|x| x == id).map(|p| p as i32))
+            .filter_map(|(id, _)| ["recent", "daily", "mixes", "playlists", "genres"].iter().position(|x| x == id).map(|p| p as i32))
             .collect();
         ui.set_home_order(vm(order));
         self.apply_scale();
@@ -251,12 +258,14 @@ impl App {
             update_status: self.update_status.clone().into(),
             update_ready: self.update.is_some(),
             updates_enabled: self.updates_enabled(),
+            genres: if s.genres.is_empty() { c.genres_none.clone() } else { genre_names(&s.genres).into() },
         });
         let labels = [
             ("recent", &c.recently_played),
             ("daily", &c.daily_mixes),
             ("mixes", &c.made_for_you),
             ("playlists", &c.recommended_playlists),
+            ("genres", &c.your_genres),
         ];
         let secs: Vec<HomeSec> = l
             .home_sections
@@ -419,6 +428,54 @@ impl App {
         self.load_likes();
         self.load_hidden();
         self.load_downloads();
+    }
+
+    /// Opens the genre picker with the saved choice as its draft.
+    pub fn open_genres(&mut self) {
+        self.genre_draft = self.settings.genres.clone();
+        self.render_genre_chips();
+        let ui = self.ui();
+        ui.invoke_show_genres();
+        crate::pop_in(&ui, crate::AppWindow::set_pop);
+    }
+
+    fn render_genre_chips(&self) {
+        let chips: Vec<GenreChip> = shared::GENRES
+            .iter()
+            .map(|(key, name, _)| GenreChip { name: (*name).into(), on: self.genre_draft.iter().any(|g| g == key) })
+            .collect();
+        let ui = self.ui();
+        ui.set_genre_count(self.genre_draft.len() as i32);
+        ui.set_genre_chips(vm(chips));
+    }
+
+    pub fn toggle_genre(&mut self, i: usize) {
+        let Some((key, ..)) = shared::GENRES.get(i) else { return };
+        if let Some(at) = self.genre_draft.iter().position(|g| g == key) {
+            self.genre_draft.remove(at);
+        } else if self.genre_draft.len() < shared::MAX_GENRES {
+            self.genre_draft.push((*key).to_string());
+        }
+        self.render_genre_chips();
+    }
+
+    pub fn save_genres(&mut self) {
+        // Kept in GENRES order, so Home lists them the same way on every device.
+        self.settings.genres = shared::GENRES
+            .iter()
+            .filter(|(key, ..)| self.genre_draft.iter().any(|g| g == key))
+            .map(|(key, ..)| (*key).to_string())
+            .collect();
+        self.close_genres();
+        self.render_settings();
+        self.load_home();
+    }
+
+    /// Closing the picker, saved or not, counts as having offered it.
+    pub fn close_genres(&mut self) {
+        self.settings.genres_asked = true;
+        self.save_settings();
+        self.ui().invoke_close_genres();
     }
 
     pub fn move_home(&mut self, from: usize, to: usize) {
@@ -652,4 +709,12 @@ fn bake(path: &std::path::Path, blur: f32, cover: bool) -> Option<SharedPixelBuf
     let sigma = if cover { blur.max(8.0) / 3.0 } else { blur / if img.width() <= 960 && blur > 0.0 { 2.0 } else { 1.0 } };
     let rgb = if sigma > 0.0 { image::imageops::blur(&img.to_rgb8(), sigma) } else { img.to_rgb8() };
     Some(SharedPixelBuffer::clone_from_slice(rgb.as_raw(), rgb.width(), rgb.height()))
+}
+
+/// "Pop, Rock" for genre keys, in their saved order.
+fn genre_names(keys: &[String]) -> String {
+    keys.iter()
+        .filter_map(|k| shared::GENRES.iter().find(|g| g.0 == k).map(|g| g.1))
+        .collect::<Vec<_>>()
+        .join(", ")
 }

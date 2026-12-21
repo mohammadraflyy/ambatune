@@ -204,6 +204,8 @@ struct App {
     q: Queue,
     epoch: u64,
     queued_pos: Option<usize>,
+    /// The genre picker's choice until it is saved.
+    genre_draft: Vec<String>,
     playing: bool,
     loading: bool,
     position: f64,
@@ -549,8 +551,9 @@ impl App {
 
     fn load_home(&mut self) {
         let Some(api) = self.api.clone() else { return };
+        let path = format!("/home?genres={}", self.settings.genres.join(","));
         std::thread::spawn(move || {
-            let res = api.get::<Home>("/home");
+            let res = api.get::<Home>(&path);
             // The server keeps fetching the sections it left out; they are in its cache soon.
             if res.as_ref().is_ok_and(|h| h.partial) {
                 std::thread::spawn(|| {
@@ -607,6 +610,14 @@ impl App {
         ui.set_daily(vm(daily));
         ui.set_mixes(vm(mixes));
         ui.set_recommended(vm(lists));
+        let genres: Vec<CardData> = home.genres.iter().map(|m| self.card(m, "Playlist")).collect();
+        ui.set_genre_cards(vm(genres));
+        ui.set_genres_picked(!self.settings.genres.is_empty());
+        // First Home on this device: offer the genre picker once, unless they synced from another.
+        let shown = self.settings.look.home_sections.iter().any(|(id, on)| id == "genres" && *on);
+        if shown && self.settings.genres.is_empty() && !self.settings.genres_asked {
+            self.open_genres();
+        }
     }
 
     // ---- list views
@@ -2451,6 +2462,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         q: Queue::default(),
         epoch: 0,
         queued_pos: None,
+        genre_draft: Vec::new(),
         playing: false,
         loading: false,
         position: 0.0,
@@ -2758,9 +2770,10 @@ fn wire(ui: &AppWindow, tray: &Tray) {
         let list = match s {
             0 => &h.daily,
             1 => &h.mixes,
-            _ => &h.playlists,
+            2 => &h.playlists,
+            _ => &h.genres,
         };
-        list.get(i as usize).cloned().map(|m| (m, if s == 2 { "Playlist" } else { "Mix" }))
+        list.get(i as usize).cloned().map(|m| (m, if s >= 2 { "Playlist" } else { "Mix" }))
     };
     ui.on_open_card(move |s, i| {
         let app = app_rc();
@@ -3073,6 +3086,10 @@ fn wire(ui: &AppWindow, tray: &Tray) {
     ui.on_check_updates(on(|a| a.check_updates(false)));
     ui.on_update_install(on(|a| a.install_update()));
     // From Settings: the update dialog carries the download progress.
+    ui.on_choose_genres(on(|a| a.open_genres()));
+    ui.on_genre_toggle(|i| soon(move |a| a.toggle_genre(i as usize)));
+    ui.on_genre_save(on(|a| a.save_genres()));
+    ui.on_genre_dismiss(on(|a| a.close_genres()));
     ui.on_install_update(on(|a| {
         a.open_update();
         a.install_update();

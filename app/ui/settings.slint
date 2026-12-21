@@ -73,6 +73,7 @@ export struct Prefs {
     update-status: string,
     update-ready: bool,
     updates-enabled: bool,
+    genres: string,
 }
 
 // One setting: hidden while the search doesn't match its words.
@@ -259,6 +260,7 @@ export component SettingsPage inherits Rectangle {
     callback pick-bg-image();
     callback check-updates();
     callback install-update();
+    callback choose-genres();
     callback feedback();
     in property <SyncInfo> sync;
     callback sign-in();
@@ -598,7 +600,7 @@ export component SettingsPage inherits Rectangle {
                         }
                     }
 
-                    if root.show(1, L.layout-section + " " + L.sidebar-side + " " + L.side-left + " " + L.side-right + " " + L.sidebar-width + " " + L.bar-style + " " + L.bar-standard + " " + L.bar-compact + " " + L.right-panel + " " + L.panel-closed + " " + L.queue + " " + L.recently-played + " " + L.home-sections + " " + L.recently-played + " " + L.daily-mixes + " " + L.made-for-you + " " + L.recommended-playlists + " " + L.card-size + " " + L.size-small + " " + L.size-medium + " " + L.size-large + " " + L.show-quality + " " + L.show-lyrics-button): VerticalLayout {
+                    if root.show(1, L.layout-section + " " + L.sidebar-side + " " + L.side-left + " " + L.side-right + " " + L.sidebar-width + " " + L.bar-style + " " + L.bar-standard + " " + L.bar-compact + " " + L.right-panel + " " + L.panel-closed + " " + L.queue + " " + L.recently-played + " " + L.home-sections + " " + L.recently-played + " " + L.daily-mixes + " " + L.made-for-you + " " + L.recommended-playlists + " " + L.your-genres + " " + L.choose-genres + " " + L.card-size + " " + L.size-small + " " + L.size-medium + " " + L.size-large + " " + L.show-quality + " " + L.show-lyrics-button): VerticalLayout {
                         SectionBar {
                             title: L.layout-section;
                             reset => { root.reset-section("layout"); }
@@ -704,6 +706,24 @@ export component SettingsPage inherits Rectangle {
                                     label: L.move-down.replace-all("{name}", sec.label);
                                     clicked => { root.move-home(i, i + 1); }
                                 }
+                            }
+                        }
+                        Setting {
+                            query: root.q;
+                            words: L.your-genres + " " + L.choose-genres;
+                            Row {
+                                label: L.your-genres;
+                                VerticalLayout {
+                                    alignment: center;
+                                    TextBtn {
+                                        height: 36px;
+                                        text: L.choose-genres;
+                                        clicked => { root.choose-genres(); }
+                                    }
+                                }
+                            }
+                            Hint {
+                                text: root.p.genres;
                             }
                         }
                         Setting {

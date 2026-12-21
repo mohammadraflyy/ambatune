@@ -2034,7 +2034,45 @@ async fn daily_mixes(s: &Arc<AppState>, hidden: &db::Hidden) -> ApiResult<Vec<Mi
     Ok(mixes)
 }
 
-async fn home(State(s): Shared) -> ApiResult<Json<Home>> {
+#[derive(Deserialize)]
+struct HomeParams {
+    /// Comma-separated `shared::GENRES` keys; unknown ones are ignored.
+    genres: Option<String>,
+}
+
+/// A playlist of up to 20 songs from a YouTube search, cached under `id` like the other lists.
+fn search_section(
+    s: &Arc<AppState>,
+    hidden: &Arc<db::Hidden>,
+    id: String,
+    title: String,
+    subtitle: String,
+    query: &'static str,
+) -> JoinHandle<Option<Mix>> {
+    let (s, hidden) = (s.clone(), hidden.clone());
+    tokio::spawn(async move {
+        let fetch = async move {
+            // Over-fetch since the duration filter drops many results.
+            let tracks = ytdlp::search(query, 40).await?;
+            Ok(tracks
+                .into_iter()
+                .filter(|t| t.duration <= MAX_SONG_SECS)
+                .take(20)
+                .collect())
+        };
+        let mut tracks = cached_list(&s, &id, fetch).await?;
+        tracks.retain(|t| !hidden.hides(t));
+        keep_authentic(&s, &mut tracks);
+        (!tracks.is_empty()).then_some(Mix {
+            id,
+            title,
+            subtitle,
+            tracks,
+        })
+    })
+}
+
+async fn home(State(s): Shared, Query(p): Query<HomeParams>) -> ApiResult<Json<Home>> {
     let recent = db::recent_plays(&s.db.lock().unwrap(), 12)?;
     let hidden = Arc::new(db::hidden(&s.db.lock().unwrap())?);
     // Mixes follow what the user plays most over the last 30 days, one per channel.
@@ -2075,29 +2113,17 @@ async fn home(State(s): Shared) -> ApiResult<Json<Home>> {
     let playlists: Vec<_> = CURATED
         .iter()
         .map(|&(key, title, subtitle, query)| {
-            let s = s.clone();
-            let hidden = hidden.clone();
-            tokio::spawn(async move {
-                let id = format!("pl:{key}");
-                let fetch = async move {
-                    // Over-fetch since the duration filter drops many results.
-                    let tracks = ytdlp::search(query, 40).await?;
-                    Ok(tracks
-                        .into_iter()
-                        .filter(|t| t.duration <= MAX_SONG_SECS)
-                        .take(20)
-                        .collect())
-                };
-                let mut tracks = cached_list(&s, &id, fetch).await?;
-                tracks.retain(|t| !hidden.hides(t));
-                keep_authentic(&s, &mut tracks);
-                (!tracks.is_empty()).then(|| Mix {
-                    id,
-                    title: title.to_string(),
-                    subtitle: subtitle.to_string(),
-                    tracks,
-                })
-            })
+            search_section(&s, &hidden, format!("pl:{key}"), title.into(), subtitle.into(), query)
+        })
+        .collect();
+    let picked: Vec<&str> = p.genres.as_deref().unwrap_or("").split(',').collect();
+    let genres: Vec<_> = shared::GENRES
+        .iter()
+        .filter(|(key, ..)| picked.contains(key))
+        .take(shared::MAX_GENRES)
+        .map(|&(key, name, query)| {
+            let subtitle = format!("Popular {name} songs");
+            search_section(&s, &hidden, format!("genre:{key}"), name.into(), subtitle, query)
         })
         .collect();
 
@@ -2107,17 +2133,20 @@ async fn home(State(s): Shared) -> ApiResult<Json<Home>> {
     let deadline = tokio::time::Instant::now() + HOME_WAIT;
     let (mixes, mixes_partial) = join_sections(mixes, deadline).await;
     let (playlists, playlists_partial) = join_sections(playlists, deadline).await;
+    let (genres, genres_partial) = join_sections(genres, deadline).await;
     let home = Home {
         recent,
         mixes,
         playlists,
         daily,
-        partial: mixes_partial || playlists_partial,
+        genres,
+        partial: mixes_partial || playlists_partial || genres_partial,
     };
     let firsts = home.recent.iter().take(2).chain(
         home.daily
             .iter()
             .chain(&home.mixes)
+            .chain(&home.genres)
             .chain(&home.playlists)
             .flat_map(|m| m.tracks.iter().take(2)),
     );
