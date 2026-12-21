@@ -7,8 +7,8 @@
 //!   so a long history is uploaded once and only the current months change.
 //!
 //! Settings merge per key, newest change wins. The library merge happens in the server crate
-//! (server/src/sync.rs). Device-specific settings (window, tray, volume, server, updates) and
-//! downloaded audio never sync; the auto-download choice does.
+//! (server/src/sync.rs). Device-specific settings (window, volume, server, updates, the queue)
+//! and downloaded audio never sync; the auto-download choice does.
 
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
@@ -27,7 +27,10 @@ use crate::google::{Account, OAuth};
 use crate::settings::Settings;
 
 /// Settings that follow the user to every device (their keys in settings.json).
-pub const SYNCED: [&str; 11] = ["theme", "accent", "accentCustom", "lang", "look", "fx", "crossfade", "autoplay", "quality", "autoDownload", "genres"];
+pub const SYNCED: [&str; 16] = [
+    "theme", "accent", "accentCustom", "lang", "look", "fx", "crossfade", "autoplay", "quality", "autoDownload", "genres",
+    "motion", "resume", "closeToTray", "discord", "searchHistory",
+];
 
 #[derive(Debug)]
 pub enum SyncError {
@@ -587,7 +590,7 @@ mod tests {
         let s = Settings { crossfade: 4.0, close_to_tray: "0".into(), ..Settings::default() };
         let synced = synced_settings(&s);
         assert_eq!(synced.len(), SYNCED.len());
-        assert!(!synced.contains_key("closeToTray") && !synced.contains_key("volume"));
+        assert!(synced.contains_key("closeToTray") && !synced.contains_key("volume") && !synced.contains_key("session"));
         let mut other = BTreeMap::new();
         other.insert("crossfade".to_string(), Value::from(7.0));
         other.insert("theme".to_string(), Value::from(5));

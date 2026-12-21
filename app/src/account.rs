@@ -671,6 +671,7 @@ impl App {
         }
         self.apply_fx();
         self.apply_look();
+        self.sync_os();
         if self.settings.lang != lang {
             self.apply_lang();
         }
