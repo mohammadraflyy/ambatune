@@ -122,16 +122,18 @@ pub fn parse_url(input: &str) -> Result<Source, Reject> {
                 .collect();
             let [kind, id, ..] = segs[..] else {
                 return Err(Reject::Unsupported(
-                    "not a Spotify playlist, album or track link",
+                    "not a Spotify playlist, album, artist or track link",
                 ));
             };
             let kind = match kind {
                 "playlist" => "playlist",
                 "album" => "album",
                 "track" => "track",
+                // The artist's embed lists their top 10 songs.
+                "artist" => "artist",
                 _ => {
                     return Err(Reject::Unsupported(
-                        "only Spotify playlists, albums and tracks can be imported",
+                        "only Spotify playlists, albums, artists and tracks can be imported",
                     ));
                 }
             };
@@ -777,6 +779,10 @@ mod tests {
             sp("track", "0DiWol3AO6WpXZgp0goxAV")
         );
         assert_eq!(
+            parse_url("https://open.spotify.com/artist/4tZwfgrHOc3mvqYlEYSvVi?si=abc"),
+            sp("artist", "4tZwfgrHOc3mvqYlEYSvVi")
+        );
+        assert_eq!(
             parse_url("https://www.deezer.com/en/album/302127?utm=x"),
             Ok(Source::Deezer {
                 kind: "album",
@@ -807,7 +813,7 @@ mod tests {
             Ok(Source::Youtube("PLzgVPDDV8B8dWJbuhdUcxgW0yLYTJ9-IQ".into()))
         );
         for unsupported in [
-            "https://open.spotify.com/artist/4tZwfgrHOc3mvqYlEYSvVi",
+            "https://open.spotify.com/show/4rOoJ6Egrf8K2IrywzwOMk",
             "https://spotify.link/abc",
             "https://music.apple.com/us/song/one-more-time/697195462",
             "https://link.deezer.com/s/abc",
