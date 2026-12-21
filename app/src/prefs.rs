@@ -624,8 +624,9 @@ impl App {
             let health = api.as_ref().and_then(|a| a.get::<shared::Health>("/health").ok());
             let server = health.as_ref().map_or("?".to_string(), |h| format!("{} (yt-dlp {})", h.version, h.ytdlp.clone().unwrap_or_else(|| "?".into())));
             let body = format!(
-                "**What happened**\n\n\n**What did you expect**\n\n\n**Steps to reproduce**\n1. \n\n---\nApp: {} (native)\nServer: {server}\nOS: Windows",
-                env!("CARGO_PKG_VERSION")
+                "**What happened**\n\n\n**What did you expect**\n\n\n**Steps to reproduce**\n1. \n\n---\nApp: {} (native)\nServer: {server}\nOS: Windows\n\nThe log, {}, may help: attach it if it is not private.",
+                env!("CARGO_PKG_VERSION"),
+                crate::data_dir().join("ambatune.log").display()
             );
             let url = format!(
                 "https://github.com/mohammadraflyy/ambatune/issues/new?title={}&body={}",

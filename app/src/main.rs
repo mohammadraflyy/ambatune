@@ -2350,6 +2350,24 @@ fn move_legacy_account(root: &Path, local_open: bool) -> Option<String> {
     Some(id.sub)
 }
 
+/// A windowed exe has no stderr: send it, and so every eprintln of the app and its server, to a
+/// log file. Past 1 MiB at startup it moves to ambatune.log.old, replacing the older one.
+#[cfg(not(debug_assertions))]
+fn log_to_file(path: &std::path::Path) {
+    use std::io::Write;
+    use std::os::windows::io::IntoRawHandle;
+    if std::fs::metadata(path).is_ok_and(|m| m.len() > 1 << 20) {
+        std::fs::rename(path, path.with_extension("log.old")).ok();
+    }
+    let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) else { return };
+    writeln!(f, "[{}] Ambatune {} started", now_ms(), env!("CARGO_PKG_VERSION")).ok();
+    // SAFETY: a plain Win32 call with a valid file handle, deliberately kept open for the life of
+    // the process.
+    unsafe {
+        windows_sys::Win32::System::Console::SetStdHandle(windows_sys::Win32::System::Console::STD_ERROR_HANDLE, f.into_raw_handle());
+    }
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // A windowed exe has no console, so a panic would vanish without a trace: keep it in crash.log.
     let crash_log = data_dir().join("crash.log");
@@ -2370,6 +2388,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }) {
         return Ok(());
     }
+    #[cfg(not(debug_assertions))]
+    log_to_file(&data_dir().join("ambatune.log"));
 
     let mut selector = slint::BackendSelector::new().backend_name("winit".into());
     if let Ok(r) = std::env::var("AMBATUNE_RENDERER") {
