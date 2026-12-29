@@ -46,8 +46,12 @@ struct AppState {
     /// range for them.
     streams: Mutex<HashMap<String, (ytdlp::Resolved, bool)>>,
     resolving: InFlight<Result<ytdlp::Resolved, String>>,
-    /// Caps background prepares; `stream` resolves never wait on it.
+    /// The one background yt-dlp allowed at a time; searches and playback never wait on it.
+    background: Semaphore,
+    /// Prepares and home sections each queue here first, so at most one of either is ahead of
+    /// anything else waiting for `background`.
     prepares: Semaphore,
+    sections: Semaphore,
     /// yt-dlp-backed home sections by key ("mix:<id>", "pl:<key>"), with fetch time.
     lists: Mutex<HashMap<String, (Instant, Vec<Track>)>>,
     /// Section fetches under way, so a /home asked again while one runs waits for it.
@@ -174,7 +178,9 @@ pub async fn serve_until(
         http: reqwest::Client::new(),
         streams: Mutex::new(HashMap::new()),
         resolving: Mutex::new(HashMap::new()),
-        prepares: Semaphore::new(3),
+        background: Semaphore::new(1),
+        prepares: Semaphore::new(1),
+        sections: Semaphore::new(1),
         lists: Mutex::new(HashMap::new()),
         fetching: Mutex::new(HashMap::new()),
         ytdlp_version: OnceCell::new(),
@@ -484,6 +490,8 @@ fn prepare(s: &Arc<AppState>, id: String, q: ytdlp::Quality) {
         let Ok(_permit) = s.prepares.acquire().await else {
             return;
         };
+        let background = s.background.acquire().await;
+        // The user may have played it while this waited.
         if !needs_prepare(&s, &id, q) {
             return;
         }
@@ -494,6 +502,7 @@ fn prepare(s: &Arc<AppState>, id: String, q: ytdlp::Quality) {
                 return;
             }
         };
+        drop(background);
         for attempt in 0..4 {
             if attempt > 0 {
                 tokio::time::sleep(Duration::from_millis(500)).await;
@@ -1590,6 +1599,13 @@ const HOME_WAIT: Duration = Duration::from_secs(3);
 /// Longest track kept in curated lists, so they hold songs rather than multi-hour mixes.
 const MAX_SONG_SECS: u32 = 15 * 60;
 
+/// Runs a home section's fetch once it is its turn; see `AppState::background`.
+async fn in_turn<T>(s: &AppState, fetch: impl Future<Output = T>) -> T {
+    let _section = s.sections.acquire().await;
+    let _background = s.background.acquire().await;
+    fetch.await
+}
+
 /// Returns the list cached under `key` if under an hour old, else fetches and caches it.
 /// Lists are also kept in the `meta` table, so after a restart the last copy is served at once
 /// and refreshed in the background instead of every section waiting on a cold yt-dlp run.
@@ -1780,7 +1796,9 @@ async fn mix_of(s: &Arc<AppState>, id: &str) -> Option<Vec<Track>> {
 /// turn; the channel's latest uploads when it has no Releases tab. Empty when nothing loads.
 async fn artist_catalog(s: &Arc<AppState>, channel_id: &str) -> Vec<Track> {
     let id = channel_id.to_string();
+    let state = s.clone();
     cached_list(s, &format!("catalog:{channel_id}"), async move {
+        let _background = state.background.acquire().await;
         let releases = ytdlp::releases(&id).await.unwrap_or_else(|e| {
             eprintln!("releases of {id} failed: {e}");
             Vec::new()
@@ -1789,16 +1807,11 @@ async fn artist_catalog(s: &Arc<AppState>, channel_id: &str) -> Vec<Track> {
         if albums.is_empty() {
             return ytdlp::channel_tracks(&id).await;
         }
-        let fetches: Vec<_> = albums
-            .into_iter()
-            .map(|r| tokio::spawn(async move { (ytdlp::playlist(&r.id).await, r.id) }))
-            .collect();
         let mut lists = Vec::new();
-        for f in fetches {
-            match f.await {
-                Ok((Ok((_, tracks)), _)) => lists.push(tracks),
-                Ok((Err(e), album)) => eprintln!("album {album} failed: {e}"),
-                Err(e) => eprintln!("album fetch panicked: {e}"),
+        for album in albums {
+            match ytdlp::playlist(&album.id).await {
+                Ok((_, tracks)) => lists.push(tracks),
+                Err(e) => eprintln!("album {} failed: {e}", album.id),
             }
         }
         Ok(discover::take_turns(lists))
@@ -1983,7 +1996,6 @@ async fn daily_mixes(s: &Arc<AppState>, hidden: &db::Hidden) -> ApiResult<Vec<Mi
         )
     };
     let clusters = daily::clusters(&top, hidden);
-    // Spawned up front so cold fetches run concurrently.
     let fetches: Vec<Vec<_>> = clusters
         .iter()
         .map(|cluster| {
@@ -1996,7 +2008,9 @@ async fn daily_mixes(s: &Arc<AppState>, hidden: &db::Hidden) -> ApiResult<Vec<Mi
                         let id = id.clone();
                         async move {
                             let key = format!("mix:{id}");
-                            cached_list(&s, &key, async move { ytdlp::mix(&id).await }).await
+                            let state = s.clone();
+                            let fetch = async move { in_turn(&state, ytdlp::mix(&id)).await };
+                            cached_list(&s, &key, fetch).await
                         }
                     });
                     (id, task)
@@ -2051,9 +2065,10 @@ fn search_section(
 ) -> JoinHandle<Option<Mix>> {
     let (s, hidden) = (s.clone(), hidden.clone());
     tokio::spawn(async move {
+        let state = s.clone();
         let fetch = async move {
             // Over-fetch since the duration filter drops many results.
-            let tracks = ytdlp::search(query, 40).await?;
+            let tracks = in_turn(&state, ytdlp::search(query, 40)).await?;
             Ok(tracks
                 .into_iter()
                 .filter(|t| t.duration <= MAX_SONG_SECS)
@@ -2085,7 +2100,7 @@ async fn home(State(s): Shared, Query(p): Query<HomeParams>) -> ApiResult<Json<H
         }
     }
 
-    // Spawned up front so cold fetches run concurrently.
+    // Spawned so they keep loading, one after another, when this request stops waiting.
     let mixes: Vec<_> = seeds
         .into_iter()
         .map(|seed| {
@@ -2094,7 +2109,8 @@ async fn home(State(s): Shared, Query(p): Query<HomeParams>) -> ApiResult<Json<H
             tokio::spawn(async move {
                 let id = format!("mix:{}", seed.id);
                 let seed_id = seed.id.clone();
-                let fetch = async move { ytdlp::mix(&seed_id).await };
+                let state = s.clone();
+                let fetch = async move { in_turn(&state, ytdlp::mix(&seed_id)).await };
                 let mut tracks: Vec<_> = cached_list(&s, &id, fetch)
                     .await?
                     .into_iter()
@@ -2127,10 +2143,21 @@ async fn home(State(s): Shared, Query(p): Query<HomeParams>) -> ApiResult<Json<H
         })
         .collect();
 
-    let daily = daily_mixes(&s, &hidden).await?;
+    let daily = tokio::spawn({
+        let (s, hidden) = (s.clone(), hidden.clone());
+        async move { daily_mixes(&s, &hidden).await }
+    });
     // A cold start fetches every section from YouTube (several seconds); Home shows what is
     // ready and the app asks again for the rest.
     let deadline = tokio::time::Instant::now() + HOME_WAIT;
+    let (daily, daily_partial) = match tokio::time::timeout_at(deadline, daily).await {
+        Ok(Ok(daily)) => (daily?, false),
+        Ok(Err(e)) => {
+            eprintln!("daily mixes task failed: {e}");
+            (Vec::new(), false)
+        }
+        Err(_) => (Vec::new(), true),
+    };
     let (mixes, mixes_partial) = join_sections(mixes, deadline).await;
     let (playlists, playlists_partial) = join_sections(playlists, deadline).await;
     let (genres, genres_partial) = join_sections(genres, deadline).await;
@@ -2140,8 +2167,12 @@ async fn home(State(s): Shared, Query(p): Query<HomeParams>) -> ApiResult<Json<H
         playlists,
         daily,
         genres,
-        partial: mixes_partial || playlists_partial || genres_partial,
+        partial: daily_partial || mixes_partial || playlists_partial || genres_partial,
     };
+    // The remaining sections come first; the app asks again until none are left.
+    if home.partial {
+        return Ok(Json(home));
+    }
     let firsts = home.recent.iter().take(2).chain(
         home.daily
             .iter()
@@ -2182,6 +2213,22 @@ mod tests {
         ] {
             assert_eq!(upstream_range(Some(bad)), None, "{bad}");
         }
+    }
+
+    #[tokio::test]
+    async fn home_sections_load_one_at_a_time() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        let state = memory_state();
+        let (running, most) = (AtomicU32::new(0), AtomicU32::new(0));
+        let section = || {
+            in_turn(&state, async {
+                most.fetch_max(running.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+                tokio::time::sleep(Duration::from_millis(10)).await;
+                running.fetch_sub(1, Ordering::SeqCst);
+            })
+        };
+        tokio::join!(section(), section(), section());
+        assert_eq!(most.load(Ordering::SeqCst), 1);
     }
 
     #[tokio::test]
@@ -2281,8 +2328,10 @@ mod tests {
             http: reqwest::Client::new(),
             streams: Mutex::new(HashMap::new()),
             resolving: Mutex::new(HashMap::new()),
+            background: Semaphore::new(1),
             // No permits: the test never starts yt-dlp to prefetch audio.
             prepares: Semaphore::new(0),
+            sections: Semaphore::new(1),
             lists: Mutex::new(HashMap::new()),
             fetching: Mutex::new(HashMap::new()),
             ytdlp_version: OnceCell::new(),
