@@ -3049,7 +3049,8 @@ fn wire(ui: &AppWindow, tray: &Tray) {
         }
     });
     ui.on_menu_pick(|i| app_rc().borrow_mut().menu_pick(i as usize));
-    ui.on_sub_pick(|i| app_rc().borrow_mut().sub_pick(i as usize));
+    // Deferred until the menu has closed, so a confirm dialog it opens keeps the focus.
+    ui.on_sub_pick(|i| Timer::single_shot(Duration::ZERO, move || app_rc().borrow_mut().sub_pick(i as usize)));
     ui.on_toast_dismiss(|id| {
         let app = app_rc();
         let mut a = app.borrow_mut();

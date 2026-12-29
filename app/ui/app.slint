@@ -1136,10 +1136,11 @@ export component AppWindow inherits Window {
             Flickable {
                 sub-list := MenuList {
                     items: root.sub-items;
+                    // Picked before closing: closing drops this submenu and the rest of its handler.
                     pick(i) => {
+                        root.sub-pick(i);
                         menu.close();
                         keys.focus();
-                        root.sub-pick(i);
                     }
                 }
             }
