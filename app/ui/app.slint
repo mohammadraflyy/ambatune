@@ -995,8 +995,10 @@ export component AppWindow inherits Window {
     // Toasts: bottom centre above the player, newest last.
     VerticalLayout {
         x: (root.width - self.width) / 2;
-        y: root.height - 112px - self.preferred-height;
+        y: root.height - 112px - self.height;
         width: min(560px, root.width - 32px);
+        // Without a height it fills the window, which puts the toasts below the bottom edge.
+        height: self.preferred-height;
         spacing: 8px;
         alignment: end;
         for t[ti] in root.toasts: HorizontalLayout {
