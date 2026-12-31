@@ -169,6 +169,13 @@ section h2 {
 .post p { margin: 0; }
 .post ul { margin: 14px 0 0; padding-left: 1.2em; }
 .post li + li { margin-top: 8px; }
+[hidden] { display: none !important; }
+.post:focus { outline: none; }
+.more {
+  margin-top: 28px; padding: 12px 20px; min-height: 48px; border-radius: 12px; cursor: pointer;
+  background: var(--surface); color: var(--text); border: 1px solid var(--line); font: inherit; font-weight: 600;
+}
+.more:hover { border-color: var(--accent); }
 .post-link { display: inline-block; margin-top: 12px; padding: 8px 0; font-weight: 600; }
 
 .new-cols { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: clamp(32px, 5vw, 72px); align-items: start; }
@@ -221,6 +228,9 @@ dd { margin: 4px 0 0; color: var(--muted); text-wrap: pretty; }
 .steps h3 { margin: 0 0 6px; font-size: 1.15rem; }
 .steps p { margin: 0; color: var(--muted); text-wrap: pretty; }
 .steps strong { color: var(--text); }
+.linux { margin-top: clamp(36px, 5vw, 56px); padding-top: clamp(24px, 3vw, 32px); border-top: 1px solid var(--line); }
+.linux h3 { margin: 0 0 10px; font-size: 1.15rem; }
+.linux p { margin: 0 0 10px; max-width: 75ch; color: var(--muted); text-wrap: pretty; }
 
 .faq { max-width: 880px; }
 details { border-bottom: 1px solid var(--line); }

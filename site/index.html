@@ -63,6 +63,7 @@
           </a>
           <p class="meta" id="download-meta" aria-live="polite" data-i18n="metaLoading">Checking the latest version…</p>
           <p class="req" data-i18n="req">Windows 10 or 11, 64-bit. Installs without admin rights.</p>
+          <p class="req" data-i18n="linuxReq">On Linux? <a href="#linux">Get the beta</a>, as an AppImage or a Flatpak.</p>
         </div>
       </div>
       <figure class="hero-shot">
@@ -74,6 +75,18 @@
 
     <section class="posts" id="news" aria-labelledby="news-title">
       <h2 id="news-title" data-i18n="newsTitle">News</h2>
+
+      <article class="post" id="v2-10-0-beta" aria-labelledby="p210-title">
+        <p class="post-head"><span class="tag">2.10 beta</span> <time datetime="2026-12-31" data-i18n="p210Date">December 31, 2026</time></p>
+        <h3 id="p210-title" data-i18n="p210T">Ambatune for Linux, in beta</h3>
+        <ul>
+          <li data-i18n="p210a">Ambatune now has a Linux build for x86_64 and ARM64, as an AppImage or a Flatpak.</li>
+          <li data-i18n="p210b">It is a first beta and has not been tested on real desktops yet. If something breaks, report it from Settings.</li>
+          <li data-i18n="p210c">Without a system tray, for example on stock GNOME, the close button minimizes the window instead of hiding it.</li>
+          <li data-i18n="p210d">On Windows nothing changes: 2.9.1 stays the current version.</li>
+        </ul>
+        <a class="post-link" href="#linux" data-i18n="p210Get">How to install on Linux</a>
+      </article>
 
       <article class="post" id="v2-9-1" aria-labelledby="p291-title">
         <p class="post-head"><span class="tag">2.9.1</span> <time datetime="2026-12-29" data-i18n="p291Date">December 29, 2026</time></p>
@@ -218,6 +231,7 @@
         <p data-i18n="p21D">The installer no longer carries yt-dlp and deno. Ambatune downloads them on first launch instead.</p>
         <a class="post-link" href="https://github.com/mohammadraflyy/ambatune/releases/tag/v2.1.0" data-i18n="postRelease">Release on GitHub</a>
       </article>
+      <button type="button" class="more" id="news-more" data-i18n="newsMore" hidden>Show older news</button>
     </section>
 
     <section class="new" id="new" aria-labelledby="new-title">
@@ -385,6 +399,13 @@
           <p data-i18n="s4D">Type a song or artist in the search bar and press play.</p>
         </li>
       </ol>
+      <div class="linux" id="linux">
+        <h3 data-i18n="linuxT">On Linux (beta)</h3>
+        <p data-i18n="linuxLinks">AppImage: <a href="https://github.com/mohammadraflyy/ambatune/releases/download/v2.10.0-beta.1/Ambatune_2.10.0-beta.1_x86_64.AppImage">x86_64</a> or <a href="https://github.com/mohammadraflyy/ambatune/releases/download/v2.10.0-beta.1/Ambatune_2.10.0-beta.1_aarch64.AppImage">ARM64</a>. Flatpak: <a href="https://github.com/mohammadraflyy/ambatune/releases/download/v2.10.0-beta.1/Ambatune_2.10.0-beta.1_x86_64.flatpak">x86_64</a> or <a href="https://github.com/mohammadraflyy/ambatune/releases/download/v2.10.0-beta.1/Ambatune_2.10.0-beta.1_aarch64.flatpak">ARM64</a>.</p>
+        <p data-i18n="linuxApp">AppImage: make the file executable with <code>chmod +x</code>, then open it. It needs a distro from 2022 or newer (Ubuntu 22.04, Debian 12, Fedora 36) and updates itself.</p>
+        <p data-i18n="linuxFlat">Flatpak: run <code>flatpak install --user ./Ambatune_*.flatpak</code>. The app tells you about new versions; you install those the same way.</p>
+        <p data-i18n="linuxKey">Google sync needs a keyring such as GNOME Keyring or KWallet. The rest works without one.</p>
+      </div>
     </section>
 
     <section class="faq" id="faq" aria-labelledby="faq-title">

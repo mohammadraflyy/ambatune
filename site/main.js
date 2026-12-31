@@ -19,7 +19,15 @@ const T = {
     newTag: 'Baru di 2.9',
     newLine: 'Pilih genre yang kamu suka, dan pengaturanmu ikut ke semua perangkat.',
     newsTitle: 'Berita',
+    newsMore: 'Tampilkan berita lama',
     postRelease: 'Rilis di GitHub',
+    p210Date: '31 Desember 2026',
+    p210T: 'Ambatune untuk Linux, versi beta',
+    p210a: 'Ambatune sekarang tersedia untuk Linux x86_64 dan ARM64, sebagai AppImage atau Flatpak.',
+    p210b: 'Ini beta pertama dan belum pernah dites di desktop sungguhan. Kalau ada yang rusak, laporkan dari Pengaturan.',
+    p210c: 'Kalau tidak ada system tray, misalnya di GNOME bawaan, tombol tutup mengecilkan jendela, bukan menyembunyikannya.',
+    p210d: 'Di Windows tidak ada yang berubah: 2.9.1 tetap versi terbaru.',
+    p210Get: 'Cara pasang di Linux',
     p291Date: '29 Desember 2026',
     p291T: 'Tambahkan ke playlist berfungsi lagi',
     p291a: 'Tambahkan ke playlist di menu lagu menutup menu tanpa menyimpan apa pun. Sekarang lagunya masuk, atau dibuatkan playlist baru berisi lagu itu.',
@@ -97,6 +105,7 @@ const T = {
     meta: 'Versi {v} · {size} MB',
     metaFailed: 'Info versi gagal dimuat. Tombolnya akan membuka halaman rilis.',
     req: 'Windows 10 atau 11, 64-bit. Bisa dipasang tanpa hak admin.',
+    linuxReq: 'Pakai Linux? <a href="#linux">Coba versi beta</a>, dalam bentuk AppImage atau Flatpak.',
     altSearch: 'Ambatune 2.5 dengan latar gradien biru yang sampai ke belakang title bar, menampilkan hasil pencarian radiohead: kata kuncinya sebagai judul besar, 20 lagu, tab lagu, channel, dan playlist, lalu daftar lagunya.',
     newTitle: 'Yang baru di 2.0',
     nNativeT: 'Aplikasi native, tanpa web view',
@@ -183,6 +192,11 @@ const T = {
     s3D: 'Ambatune dipasang hanya untuk akun Windows kamu, jadi tidak minta hak admin. Semua yang dibutuhkan (server lokal, yt-dlp, dan Deno) sudah ada di file yang sama.',
     s4T: 'Buka Ambatune dan cari lagu',
     s4D: 'Ketik judul lagu atau nama artis di kolom pencarian, lalu putar.',
+    linuxT: 'Di Linux (beta)',
+    linuxLinks: 'AppImage: <a href="https://github.com/mohammadraflyy/ambatune/releases/download/v2.10.0-beta.1/Ambatune_2.10.0-beta.1_x86_64.AppImage">x86_64</a> atau <a href="https://github.com/mohammadraflyy/ambatune/releases/download/v2.10.0-beta.1/Ambatune_2.10.0-beta.1_aarch64.AppImage">ARM64</a>. Flatpak: <a href="https://github.com/mohammadraflyy/ambatune/releases/download/v2.10.0-beta.1/Ambatune_2.10.0-beta.1_x86_64.flatpak">x86_64</a> atau <a href="https://github.com/mohammadraflyy/ambatune/releases/download/v2.10.0-beta.1/Ambatune_2.10.0-beta.1_aarch64.flatpak">ARM64</a>.',
+    linuxApp: 'AppImage: jadikan file-nya bisa dijalankan dengan <code>chmod +x</code>, lalu buka. Butuh distro keluaran 2022 atau lebih baru (Ubuntu 22.04, Debian 12, Fedora 36), dan bisa update sendiri.',
+    linuxFlat: 'Flatpak: jalankan <code>flatpak install --user ./Ambatune_*.flatpak</code>. Aplikasi memberi tahu kalau ada versi baru; pasang dengan cara yang sama.',
+    linuxKey: 'Sinkronisasi Google butuh keyring seperti GNOME Keyring atau KWallet. Fitur lain jalan tanpa itu.',
     faqTitle: 'Tanya jawab',
     q7: 'Saya masih pakai 0.4. Bagaimana cara dapat 2.0?',
     a7: 'Terima banner update di aplikasi. Ambatune mengunduh 2.0, memasangnya, lalu membuka ulang dirinya. Playlist, lagu yang disukai, riwayat, dan unduhanmu tetap ada, dan pengaturanmu ikut terbawa. Kalau mau kembali, pasang 0.4.1 dari <a href="https://github.com/mohammadraflyy/ambatune/releases/tag/v0.4.1">halaman rilis</a>.',
@@ -245,6 +259,36 @@ document.querySelectorAll('.lang button').forEach((b) => b.addEventListener('cli
 }));
 
 setLang(lang);
+
+// News starts with the two latest posts; the button adds five at a time. Without JS all of them show.
+const posts = [...document.querySelectorAll('.post')];
+const more = document.getElementById('news-more');
+let shown = 0;
+
+function showPosts(n) {
+  shown = Math.min(n, posts.length);
+  posts.forEach((p, i) => { p.hidden = i >= shown; });
+  more.hidden = shown === posts.length;
+}
+
+// A link to an older post opens the list down to it.
+function openLinkedPost() {
+  const i = posts.findIndex((p) => `#${p.id}` === location.hash);
+  if (i < shown) return;
+  showPosts(i + 1);
+  posts[i].scrollIntoView();
+}
+
+more.addEventListener('click', () => {
+  const first = posts[shown];
+  showPosts(shown + 5);
+  // Keyboard and screen reader users continue at the first new post, not at a button that moved or left.
+  first.tabIndex = -1;
+  first.focus({ preventScroll: true });
+});
+showPosts(2);
+openLinkedPost();
+window.addEventListener('hashchange', openLinkedPost);
 
 fetch(API, { headers: { Accept: 'application/vnd.github+json' } })
   .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
