@@ -1,12 +1,21 @@
 # Ambatune
 
-A desktop music player for Windows that plays audio from YouTube. Version 2 is a native Rust app (`app/`, UI in [Slint](https://slint.dev)) with its own audio engine (`audio/`) and a small local server (`server/`, running inside the app) that uses [yt-dlp](https://github.com/yt-dlp/yt-dlp) to search and stream. The 0.x Tauri app stays in `client/` as the rollback build.
+A desktop music player for Windows and Linux (beta) that plays audio from YouTube. Version 2 is a native Rust app (`app/`, UI in [Slint](https://slint.dev)) with its own audio engine (`audio/`) and a small local server (`server/`, running inside the app) that uses [yt-dlp](https://github.com/yt-dlp/yt-dlp) to search and stream. The 0.x Tauri app stays in `client/` as the rollback build.
 
 Ambatune is a personal hobby project. Streaming from YouTube this way is against YouTube's Terms of Service; use it for personal listening only, at your own risk. It is not affiliated with YouTube or Google.
 
 ## Download
 
 Get `Ambatune_<version>_x64-setup.exe` from the [latest release](https://github.com/mohammadraflyy/ambatune/releases/latest) and run it. It installs for the current user only, so no admin rights are needed. On first start the app downloads yt-dlp and Deno (the JavaScript runtime yt-dlp needs for YouTube).
+
+### Linux (beta)
+
+Linux builds are on the [releases page](https://github.com/mohammadraflyy/ambatune/releases), marked as pre-releases, for x86_64 and ARM64 (`aarch64`):
+
+- **AppImage**: `chmod +x Ambatune_*.AppImage`, then run it. Needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36). Without FUSE, start it with `--appimage-extract-and-run`. It updates itself.
+- **Flatpak**: `flatpak install --user ./Ambatune_*.flatpak`. It announces new versions and opens the releases page; install the new file the same way.
+
+The library is in `~/.local/share/app.tunebox.desktop` (Flatpak: under `~/.var/app/io.github.mohammadraflyy.Ambatune/data`). Google sync needs a keyring such as GNOME Keyring or KWallet. Without a system tray, for example on stock GNOME, the close button minimizes the window instead of hiding it.
 
 Coming from 0.x: the update installs over the old app in the same folder. Your library (playlists, likes, downloads, history) stays where it is, and on the first start version 2 copies your 0.x settings (theme, accent, language, playback, sound and layout choices, the queue) into `settings.json` next to the library.
 
@@ -55,4 +64,6 @@ git tag v2.0.1
 git push origin master v2.0.1
 ```
 
-The `Release` workflow builds the server and the app, packs and signs the installer, and publishes a GitHub release with `latest.json`, which installed apps (0.x and 2.x) use to find the update.
+A version with a suffix, like `2.1.0-beta.1`, is published as a pre-release, which installed apps are not offered.
+
+The `Release` workflow builds the app for Windows and Linux, packs and signs the installer and the AppImages, and publishes a GitHub release with `latest.json`, which installed apps (0.x and 2.x) use to find the update.

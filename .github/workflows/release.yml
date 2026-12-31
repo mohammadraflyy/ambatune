@@ -6,10 +6,10 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
+  windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -63,20 +63,91 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: ./scripts/build-installer.ps1 -Notes "See the release notes on GitHub."
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            target/installer/Ambatune_*
+            target/installer/latest.json
+          if-no-files-found: error
+
+  linux:
+    strategy:
+      matrix:
+        # 22.04 on purpose: its glibc (2.35) is the oldest one the AppImage runs on.
+        runner: [ubuntu-22.04, ubuntu-22.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake pkg-config libasound2-dev libfontconfig1-dev libxkbcommon-dev flatpak flatpak-builder
+
+      - name: Build the app
+        env:
+          AMBATUNE_GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          AMBATUNE_GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+        run: |
+          cargo build --release --locked -p app
+          ldd target/release/ambatune-v2
+
+      - name: Pack the AppImage and the Flatpak
+        run: bash scripts/build-linux.sh
+
+      - name: Sign the AppImage
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: npx --yes @tauri-apps/cli@2.13.1 signer sign target/linux/Ambatune_*.AppImage > /dev/null
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.runner }}
+          path: target/linux/Ambatune_*
+          if-no-files-found: error
+
+  # Runs only when every build succeeded, so a release is never missing a platform.
+  publish:
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Add the AppImages to latest.json
+        working-directory: dist
+        run: |
+          version=$(jq -r .version latest.json)
+          for arch in x86_64 aarch64; do
+            file="Ambatune_${version}_${arch}.AppImage"
+            url="https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/$file"
+            jq --arg key "linux-$arch" --arg url "$url" --rawfile sig "$file.sig" \
+              '.platforms[$key] = {signature: ($sig | rtrimstr("\n")), url: $url}' latest.json > merged.json
+            mv merged.json latest.json
+          done
+          jq '.platforms | map_values(.url)' latest.json
+          ls -l
+
       - name: Publish the release
         if: startsWith(github.ref, 'refs/tags/')
-        shell: pwsh
+        working-directory: dist
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          $v = $env:GITHUB_REF_NAME.TrimStart('v')
-          $dir = 'target/installer'
-          gh release create $env:GITHUB_REF_NAME --title "Ambatune $env:GITHUB_REF_NAME" --generate-notes `
-            "$dir/Ambatune_${v}_x64-setup.exe" "$dir/Ambatune_${v}_x64-setup.exe.sig" "$dir/latest.json"
-
-      - name: Keep the build of a manual run
-        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: installer
-          path: target/installer/*.*
+          # A version with a suffix (2.10.0-beta.1) is a pre-release: releases/latest, and so the updater, skips it.
+          flags=()
+          if [[ $GITHUB_REF_NAME == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Ambatune $GITHUB_REF_NAME" --generate-notes "${flags[@]}" Ambatune_* latest.json

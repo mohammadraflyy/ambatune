@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Ambatune
+Comment=Music player that plays from YouTube
+Comment[id]=Pemutar musik dari YouTube
+Exec=ambatune
+Icon=io.github.mohammadraflyy.Ambatune
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+StartupWMClass=io.github.mohammadraflyy.Ambatune
