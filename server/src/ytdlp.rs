@@ -40,9 +40,29 @@ fn program() -> &'static str {
     tools().0.as_deref().unwrap_or("yt-dlp")
 }
 
-/// A yt-dlp command that opens no console window (the app has none to share).
+/// A yt-dlp command that opens no console window (the app has none to share). On Linux it leads its
+/// own process group and is told to stop when this process dies. That signal really follows the
+/// thread that started it, so only the runtime's worker threads, which last as long, may spawn it.
 fn command(program: &str) -> Command {
     let mut cmd = Command::new(program);
+    #[cfg(target_os = "linux")]
+    {
+        let parent = std::process::id();
+        cmd.process_group(0);
+        // SAFETY: the closure only makes async-signal-safe calls.
+        unsafe {
+            cmd.pre_exec(move || {
+                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                // The parent may have died before the signal was asked for.
+                if libc::getppid() as u32 != parent {
+                    return Err(std::io::Error::from_raw_os_error(libc::ESRCH));
+                }
+                Ok(())
+            });
+        }
+    }
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     cmd
@@ -107,7 +127,7 @@ async fn run_for(args: &[&str], limit: Duration) -> Result<Vec<u8>, String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         // A dropped request (client gone, timeout, cancelled download) must not leave
-        // yt-dlp running; on Windows KillTree does this instead.
+        // yt-dlp running; KillTree also ends its children, and on Windows does all of it.
         .kill_on_drop(!cfg!(windows))
         .spawn()
         .map_err(|e| format!("failed to run yt-dlp: {e}"))?;
@@ -131,9 +151,9 @@ async fn run_for(args: &[&str], limit: Duration) -> Result<Vec<u8>, String> {
         .to_string())
 }
 
-/// Kills a still-running yt-dlp and its children when dropped. The standalone Windows
+/// Kills a still-running yt-dlp and its children when dropped. The standalone
 /// build is a launcher whose child keeps running if only the launcher is killed.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 struct KillTree(Option<u32>);
 
 impl Drop for KillTree {
@@ -149,6 +169,16 @@ impl Drop for KillTree {
                 .output()
             {
                 eprintln!("taskkill {pid} failed: {e}");
+            }
+        }
+        #[cfg(target_os = "linux")]
+        if let Some(pid) = self.0 {
+            // SAFETY: a plain call; the group is the one `command` made for this child.
+            if unsafe { libc::kill(-(pid as i32), libc::SIGKILL) } != 0 {
+                let e = std::io::Error::last_os_error();
+                if e.raw_os_error() != Some(libc::ESRCH) {
+                    eprintln!("kill yt-dlp group {pid} failed: {e}");
+                }
             }
         }
     }
@@ -636,6 +666,39 @@ mod tests {
             ("aac", Some(130), "audio/mp4")
         );
         assert_eq!(AudioFormat::legacy_m4a().content_type(), "audio/mp4");
+    }
+
+    /// yt-dlp's launcher starts the real yt-dlp, which starts deno: all of them have to go.
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn dropping_the_guard_kills_grandchildren() {
+        use tokio::io::{AsyncBufReadExt, BufReader};
+        let mut child = command("sh")
+            .args(["-c", "sleep 60 & echo $!; wait"])
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut line = String::new();
+        BufReader::new(child.stdout.take().unwrap())
+            .read_line(&mut line)
+            .await
+            .unwrap();
+        // Gone, or a zombie nobody has collected yet.
+        let running = |pid: &str| {
+            std::fs::read_to_string(format!("/proc/{pid}/stat"))
+                .is_ok_and(|s| !s.rsplit(')').next().unwrap().starts_with(" Z"))
+        };
+        let sleep = line.trim();
+        assert!(running(sleep));
+        drop(KillTree(child.id()));
+        assert!(!child.wait().await.unwrap().success());
+        for _ in 0..50 {
+            if !running(sleep) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("sleep {sleep} outlived its group");
     }
 
     #[test]

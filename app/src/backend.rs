@@ -47,7 +47,7 @@ impl Server {
 /// Starts the server on `data_dir` and returns it once it answers. For the library without an
 /// account (`local`) it prefers the default port and uses a server already there (`cargo run -p
 /// server` in development, or the 0.x app); an account's library always gets its own server on a
-/// free port, so it can never land in another library. `tools` holds yt-dlp.exe and deno.exe
+/// free port, so it can never land in another library. `tools` holds yt-dlp and deno
 /// (runtime::dir).
 pub fn start(data_dir: &Path, tools: &Path, local: bool) -> Result<Server, String> {
     let any_port = || TcpListener::bind((Ipv4Addr::LOCALHOST, 0));
@@ -61,8 +61,8 @@ pub fn start(data_dir: &Path, tools: &Path, local: bool) -> Result<Server, Strin
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let config = server::Config {
         data_dir: data_dir.to_path_buf(),
-        ytdlp: Some(tools.join("yt-dlp.exe").display().to_string()),
-        js_runtime: format!("deno:{}", tools.join("deno.exe").display()),
+        ytdlp: Some(tools.join(crate::runtime::YTDLP).display().to_string()),
+        js_runtime: format!("deno:{}", tools.join(crate::runtime::DENO).display()),
     };
     let (failed_tx, failed) = mpsc::channel();
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();

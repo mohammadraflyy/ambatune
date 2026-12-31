@@ -1,6 +1,6 @@
 [package]
 name = "audio"
-version = "2.9.1"
+version = "2.10.0-beta.1"
 edition = "2024"
 
 [dependencies]

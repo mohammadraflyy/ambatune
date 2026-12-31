@@ -26,7 +26,9 @@ fn main() {
     std::fs::write(out.join("strings.slint"), slint).expect("write strings.slint");
     std::fs::write(out.join("strings_apply.rs"), apply).expect("write strings_apply.rs");
     // The exe's own icon, for Explorer, the Start menu shortcut and the installer's Uninstall entry.
-    embed_resource::compile("app.rc", embed_resource::NONE).manifest_optional().expect("embed app.rc");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        embed_resource::compile("app.rc", embed_resource::NONE).manifest_optional().expect("embed app.rc");
+    }
     let config = slint_build::CompilerConfiguration::new().with_include_paths(vec![out]);
     slint_build::compile_with_config("ui/app.slint", config).expect("compile ui/app.slint");
 }

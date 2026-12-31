@@ -1,6 +1,7 @@
 //! Win32 pieces Slint/winit don't cover: the maximized frameless window's bounds, working-set trimming
 //! while hidden, double-click timing, the clipboard and opening links.
 
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use slint::winit_030::WinitWindowAccessor;
@@ -13,6 +14,8 @@ use windows_sys::Win32::System::Threading::{GetCurrentProcess, SetProcessWorking
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass, ShellExecuteW};
 use windows_sys::Win32::UI::WindowsAndMessaging::{MINMAXINFO, SW_SHOWNORMAL, WM_GETMINMAXINFO};
+
+use crate::{App, with_app};
 
 const CF_UNICODETEXT: u32 = 13;
 
@@ -113,7 +116,7 @@ pub fn copy_text(text: &str) -> Result<(), String> {
 }
 
 /// Windows' open/save dialogs, modal to our window. `filter` pairs are (label, "*.png;*.jpg").
-fn file_dialog(owner: Option<HWND>, filter: &[(&str, &str)], save_name: Option<&str>) -> Option<std::path::PathBuf> {
+fn file_dialog(owner: Option<HWND>, filter: &[(&str, &str)], save_name: Option<&str>) -> Option<PathBuf> {
     use windows_sys::Win32::UI::Controls::Dialogs::{
         GetOpenFileNameW, GetSaveFileNameW, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT, OPENFILENAMEW,
     };
@@ -147,12 +150,21 @@ fn file_dialog(owner: Option<HWND>, filter: &[(&str, &str)], save_name: Option<&
     Some(String::from_utf16_lossy(&buf[..len]).into())
 }
 
-pub fn open_file(owner: &slint::Window, filter: &[(&str, &str)]) -> Option<std::path::PathBuf> {
-    file_dialog(hwnd(owner), filter, None)
+pub fn open_file(owner: &slint::Window, filter: &[(&str, &str)], then: impl FnOnce(&mut App, PathBuf) + Send + 'static) {
+    if let Some(path) = file_dialog(hwnd(owner), filter, None) {
+        with_app(move |a| then(a, path));
+    }
 }
 
-pub fn save_file(owner: &slint::Window, name: &str, filter: &[(&str, &str)]) -> Option<std::path::PathBuf> {
-    file_dialog(hwnd(owner), filter, Some(name))
+pub fn save_file(owner: &slint::Window, name: &str, filter: &[(&str, &str)], then: impl FnOnce(&mut App, PathBuf) + Send + 'static) {
+    if let Some(path) = file_dialog(hwnd(owner), filter, Some(name)) {
+        with_app(move |a| then(a, path));
+    }
+}
+
+/// False when hiding the window could leave no way back to it. Windows always has a tray.
+pub fn tray_ready() -> bool {
+    true
 }
 
 /// Windows' "Show animations in Windows" switch, which v0.4 read as prefers-reduced-motion.

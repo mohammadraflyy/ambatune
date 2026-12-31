@@ -570,9 +570,18 @@ impl App {
     }
 
     pub fn edit_choose_cover(&mut self) {
+        let Some(id) = self.edit.as_ref().map(|e| e.id) else { return };
+        win::open_file(self.ui().window(), &[("Images", "*.png;*.jpg;*.jpeg;*.webp")], move |app, path| {
+            // The editor may have closed or moved to another playlist while the dialog was open.
+            if app.edit.as_ref().is_some_and(|e| e.id == id) {
+                app.edit_cover_chosen(&path);
+            }
+        });
+    }
+
+    fn edit_cover_chosen(&mut self, path: &std::path::Path) {
         let ui = self.ui();
-        let Some(path) = win::open_file(ui.window(), &[("Images", "*.png;*.jpg;*.jpeg;*.webp")]) else { return };
-        let Ok(bytes) = std::fs::read(&path) else { return };
+        let Ok(bytes) = std::fs::read(path) else { return };
         let mime = match path.extension().and_then(|e| e.to_str()).map(|e| e.to_lowercase()).as_deref() {
             Some("png") => "image/png",
             Some("webp") => "image/webp",
@@ -666,19 +675,26 @@ impl App {
     fn export_playlist(&mut self, id: i64) {
         let Some((p, tracks)) = self.playlist(id) else { return };
         let safe: String = p.name.chars().map(|c| if "\\/:*?\"<>|".contains(c) { '_' } else { c }).collect();
-        let ui = self.ui();
-        let Some(path) = win::save_file(ui.window(), &format!("{safe}.ambatune.json"), &[("Ambatune playlist", "*.json")]) else { return };
-        let file = PlaylistFile { format: FORMAT.into(), version: 1, name: p.name, description: p.description, tracks };
-        if let Err(e) = serde_json::to_string_pretty(&file).map_err(|e| e.to_string()).and_then(|j| std::fs::write(path, j).map_err(|e| e.to_string())) {
-            let msg = fill(&self.s.import_failed, &[("msg", &e)]);
-            self.toast(msg, true, Toast::None);
-        }
+        win::save_file(self.ui().window(), &format!("{safe}.ambatune.json"), &[("Ambatune playlist", "*.json")], move |app, path| {
+            let file = PlaylistFile { format: FORMAT.into(), version: 1, name: p.name, description: p.description, tracks };
+            if let Err(e) = serde_json::to_string_pretty(&file).map_err(|e| e.to_string()).and_then(|j| std::fs::write(path, j).map_err(|e| e.to_string())) {
+                let msg = fill(&app.s.import_failed, &[("msg", &e)]);
+                app.toast(msg, true, Toast::None);
+            }
+        });
     }
 
     /// An Ambatune playlist file becomes a new playlist with the same name, description and songs.
     fn import_playlist_file(&mut self) {
-        let ui = self.ui();
-        let Some(path) = win::open_file(ui.window(), &[("Ambatune playlist", "*.json")]) else { return };
+        let library = crate::api::generation();
+        win::open_file(self.ui().window(), &[("Ambatune playlist", "*.json")], move |app, path| {
+            if crate::api::generation() == library {
+                app.import_playlist_from(path);
+            }
+        });
+    }
+
+    fn import_playlist_from(&mut self, path: std::path::PathBuf) {
         let Some(api) = self.api.clone() else { return };
         let invalid = self.s.playlist_file_invalid.to_string();
         std::thread::spawn(move || {
@@ -741,17 +757,18 @@ impl App {
     }
 
     pub fn import_choose_file(&mut self) {
-        let ui = self.ui();
-        let Some(path) = win::open_file(ui.window(), &[("CSV / text", "*.csv;*.txt")]) else { return };
-        if let Ok(text) = std::fs::read_to_string(&path) {
-            self.import_text = text;
-            let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-            ui.set_import_file(name.clone().into());
-            if ui.get_import_name().is_empty() {
-                let stem = path.file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                ui.set_import_name(stem.into());
+        win::open_file(self.ui().window(), &[("CSV / text", "*.csv;*.txt")], |app, path| {
+            let ui = app.ui();
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                app.import_text = text;
+                let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                ui.set_import_file(name.clone().into());
+                if ui.get_import_name().is_empty() {
+                    let stem = path.file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                    ui.set_import_name(stem.into());
+                }
             }
-        }
+        });
     }
 
     pub fn import_start(&mut self) {

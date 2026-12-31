@@ -18,12 +18,25 @@ impl Lang {
     }
 
     /// Indonesian when Windows' UI language is Indonesian, like v0.4's navigator.language check.
+    #[cfg(windows)]
     pub fn system() -> Lang {
         let mut buf = [0u16; 85];
         // SAFETY: the buffer outlives the call and its length is passed.
         let n = unsafe { windows_sys::Win32::Globalization::GetUserDefaultLocaleName(buf.as_mut_ptr(), buf.len() as i32) };
         let name = String::from_utf16_lossy(&buf[..n.max(1) as usize - 1]);
         if name.to_lowercase().starts_with("id") { Lang::Id } else { Lang::En }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn system() -> Lang {
+        let locale = ["LC_ALL", "LC_MESSAGES", "LANG"].iter().filter_map(|v| std::env::var(v).ok()).find(|v| !v.is_empty());
+        Lang::from_locale(&locale.unwrap_or_default())
+    }
+
+    /// From a POSIX locale name, like "id_ID.UTF-8".
+    #[cfg(target_os = "linux")]
+    fn from_locale(name: &str) -> Lang {
+        Lang::from_code(name.split(['_', '.', '@']).next().unwrap_or_default())
     }
 }
 
@@ -196,7 +209,7 @@ strings! {
     density_comfortable: "Comfortable", "Nyaman";
     density_spacious: "Spacious", "Lega";
     animations: "Animations", "Animasi";
-    motion_system: "Follow Windows", "Ikuti Windows";
+    motion_system: "Follow system", "Ikuti sistem";
     motion_on: "Always on", "Selalu nyala";
     motion_off: "Off", "Mati";
     motion_hint: "Windows has animations turned off; choose Always on for smooth lyrics.", "Animasi Windows sedang mati; pilih Selalu nyala agar lirik bergulir mulus.";
@@ -374,6 +387,7 @@ strings! {
     updates_failed: "Update failed: {msg}", "Pembaruan gagal: {msg}";
     updates_check_failed: "Could not check for updates: {msg}", "Gagal memeriksa pembaruan: {msg}";
     updates_bad_signature: "The update's signature did not match, so it was not installed.", "Tanda tangan pembaruan tidak cocok, jadi tidak dipasang.";
+    dialog_missing: "Couldn't open a file dialog. Install xdg-desktop-portal or zenity.", "Dialog file tidak bisa dibuka. Pasang xdg-desktop-portal atau zenity.";
     bg_image_error: "Couldn't use that image: {msg}", "Gambar itu tidak bisa dipakai: {msg}";
     account_section: "Account & sync", "Akun & sinkronisasi";
     sync_unavailable: "Google sync isn't available in this build of Ambatune.", "Sinkronisasi Google tidak tersedia di versi Ambatune ini.";
@@ -662,6 +676,14 @@ impl Text {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn reads_the_language_from_the_locale() {
+        for (name, lang) in [("id_ID.UTF-8", Lang::Id), ("id", Lang::Id), ("en_US.UTF-8", Lang::En), ("C", Lang::En), ("", Lang::En)] {
+            assert_eq!(Lang::from_locale(name), lang, "{name:?}");
+        }
+    }
 
     #[test]
     fn plurals_and_lengths() {

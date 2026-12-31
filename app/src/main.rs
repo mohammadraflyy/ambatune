@@ -17,11 +17,13 @@ mod prefs;
 mod profiles;
 mod runtime;
 mod settings;
+#[cfg_attr(target_os = "linux", path = "single_linux.rs")]
 mod single;
 mod smtc;
 mod sync;
 mod thumbs;
 mod updater;
+#[cfg_attr(target_os = "linux", path = "linux.rs")]
 mod win;
 
 use std::cell::RefCell;
@@ -52,17 +54,41 @@ fn data_dir() -> PathBuf {
         return dir.into();
     }
     // Tauri's app_data_dir for identifier app.tunebox.desktop: the DB and downloads already live here.
-    PathBuf::from(std::env::var_os("APPDATA").expect("APPDATA is set")).join("app.tunebox.desktop")
+    #[cfg(windows)]
+    return PathBuf::from(std::env::var_os("APPDATA").expect("APPDATA is set")).join("app.tunebox.desktop");
+    #[cfg(target_os = "linux")]
+    xdg_dir("XDG_DATA_HOME", ".local/share")
 }
 
-/// yt-dlp.exe and deno.exe (runtime::dir).
+/// An XDG base folder; the spec says to ignore a relative value.
+#[cfg(target_os = "linux")]
+fn xdg_dir(var: &str, fallback: &str) -> PathBuf {
+    std::env::var_os(var)
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").expect("HOME is set")).join(fallback))
+        .join("app.tunebox.desktop")
+}
+
+/// The folder that holds runtime/. On Linux not the exe's: that one is read-only or shared, like ~/.local/bin.
+fn tools_home() -> PathBuf {
+    #[cfg(windows)]
+    return std::env::current_exe().expect("exe path").parent().expect("exe has a folder").to_path_buf();
+    #[cfg(target_os = "linux")]
+    data_dir()
+}
+
+/// yt-dlp and deno (runtime::dir).
 fn tools_dir() -> PathBuf {
-    let exe_dir = std::env::current_exe().expect("exe path").parent().expect("exe has a folder").to_path_buf();
-    runtime::dir(&exe_dir)
+    runtime::dir(&tools_home())
 }
 
 fn thumb_dir() -> PathBuf {
-    PathBuf::from(std::env::var_os("LOCALAPPDATA").expect("LOCALAPPDATA is set")).join("app.tunebox.desktop").join("thumbs")
+    #[cfg(windows)]
+    let cache = PathBuf::from(std::env::var_os("LOCALAPPDATA").expect("LOCALAPPDATA is set")).join("app.tunebox.desktop");
+    #[cfg(target_os = "linux")]
+    let cache = xdg_dir("XDG_CACHE_HOME", ".cache");
+    cache.join("thumbs")
 }
 
 fn clock(secs: u32) -> String {
@@ -2161,8 +2187,10 @@ impl App {
     fn close(&mut self) {
         if self.settings.close_to_tray == "0" {
             slint::quit_event_loop().ok();
-        } else {
+        } else if win::tray_ready() {
             self.hide();
+        } else {
+            self.ui().window().set_minimized(true);
         }
     }
 
@@ -2194,6 +2222,11 @@ impl App {
 
     fn show(&mut self) {
         let ui = self.ui();
+        // Wayland can't un-minimize a window, only map it again.
+        #[cfg(target_os = "linux")]
+        if self.visible {
+            ui.hide().ok();
+        }
         self.visible = true;
         ui.show().ok();
         ui.window().set_minimized(false);
@@ -2202,11 +2235,18 @@ impl App {
     }
 }
 
+#[cfg(windows)]
 fn chrono_hour() -> u32 {
     let mut t = windows_sys::Win32::Foundation::SYSTEMTIME::default();
     // SAFETY: writes the local time into the struct.
     unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut t) };
     t.wHour as u32
+}
+
+#[cfg(target_os = "linux")]
+fn chrono_hour() -> u32 {
+    use chrono::Timelike;
+    chrono::Local::now().hour()
 }
 
 fn watch_url(t: &Track) -> String {
@@ -2268,10 +2308,9 @@ fn song_info(title: &str, channel: &str) -> (String, String) {
 /// library it synced moves into that account's folder.
 fn start_server(root: PathBuf, profile: Option<String>) {
     std::thread::spawn(move || {
-        let exe_dir = std::env::current_exe().expect("exe path").parent().expect("exe has a folder").to_path_buf();
         let tools = tools_dir();
         let shown_mb = std::cell::Cell::new(u64::MAX);
-        let ready = runtime::prepare(&exe_dir, &tools, |done, total| {
+        let ready = runtime::prepare(&tools_home(), &tools, |done, total| {
             if shown_mb.replace(done >> 20) == done >> 20 {
                 return;
             }
@@ -2366,7 +2405,6 @@ fn move_legacy_account(root: &Path, local_open: bool) -> Option<String> {
 #[cfg(not(debug_assertions))]
 fn log_to_file(path: &std::path::Path) {
     use std::io::Write;
-    use std::os::windows::io::IntoRawHandle;
     if std::fs::metadata(path).is_ok_and(|m| m.len() > 1 << 20) {
         std::fs::rename(path, path.with_extension("log.old")).ok();
     }
@@ -2374,14 +2412,23 @@ fn log_to_file(path: &std::path::Path) {
     writeln!(f, "[{}] Ambatune {} started", now_ms(), env!("CARGO_PKG_VERSION")).ok();
     // SAFETY: a plain Win32 call with a valid file handle, deliberately kept open for the life of
     // the process.
+    #[cfg(windows)]
     unsafe {
+        use std::os::windows::io::IntoRawHandle;
         windows_sys::Win32::System::Console::SetStdHandle(windows_sys::Win32::System::Console::STD_ERROR_HANDLE, f.into_raw_handle());
+    }
+    // SAFETY: both descriptors are open; stderr keeps its own copy of the file's.
+    #[cfg(target_os = "linux")]
+    if unsafe { libc::dup2(std::os::fd::AsRawFd::as_raw_fd(&f), 2) } < 0 {
+        eprintln!("ambatune.log: {}", std::io::Error::last_os_error());
     }
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = data_dir();
+    std::fs::create_dir_all(&dir).ok();
     // A windowed exe has no console, so a panic would vanish without a trace: keep it in crash.log.
-    let crash_log = data_dir().join("crash.log");
+    let crash_log = dir.join("crash.log");
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         use std::io::Write;
@@ -2400,16 +2447,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     #[cfg(not(debug_assertions))]
-    log_to_file(&data_dir().join("ambatune.log"));
+    log_to_file(&dir.join("ambatune.log"));
 
     let mut selector = slint::BackendSelector::new().backend_name("winit".into());
     if let Ok(r) = std::env::var("AMBATUNE_RENDERER") {
         selector = selector.renderer_name(r);
     }
     selector.select()?;
+    // Matches the desktop entry, so Wayland shells show the app's name and icon.
+    #[cfg(target_os = "linux")]
+    slint::set_xdg_app_id("io.github.mohammadraflyy.Ambatune")?;
 
-    let dir = data_dir();
-    std::fs::create_dir_all(&dir).ok();
     let settings_path = dir.join("settings.json");
     // First launch after the update from v0.4: carry its settings over (best effort).
     let shared = migrate::first_launch(&settings_path).unwrap_or_else(|| Settings::load(&settings_path));
@@ -2600,7 +2648,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     a.smtc = Some(m);
                     win::fix_maximize(ui.window());
                 }
-                Err(e) if smtc_tries == 100 => eprintln!("SMTC: {e}"),
+                // On Linux nothing has to be waited for: the session bus is there or it isn't.
+                Err(e) if smtc_tries == 100 || cfg!(target_os = "linux") => {
+                    eprintln!("media controls: {e}");
+                    smtc_tries = 100;
+                }
                 Err(_) => {}
             }
         }
@@ -2615,6 +2667,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 souvlaki::MediaControlEvent::Next => a.next(true),
                 souvlaki::MediaControlEvent::Previous => a.prev(),
+                souvlaki::MediaControlEvent::Raise => a.show(),
+                souvlaki::MediaControlEvent::Quit => {
+                    slint::quit_event_loop().ok();
+                }
                 _ => {}
             }
         }

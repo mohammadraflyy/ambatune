@@ -1,5 +1,5 @@
 //! In-app updates: the Tauri updater's latest.json, its minisign signature (same key as v0.4), and the
-//! NSIS installer run in passive mode. Settings::updates turns the automatic checks off; the endpoint
+//! NSIS installer run in passive mode, or on Linux the AppImage swapped in place. Settings::updates turns the automatic checks off; the endpoint
 //! is configurable (Settings::update_url).
 
 use std::path::PathBuf;
@@ -9,7 +9,16 @@ use serde::Deserialize;
 
 /// The public key from client/tauri.conf.json (base64 of the minisign public key file).
 const PUBKEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEZGQTA4NTkxMEZDQjNERDUKUldUVlBjc1BrWVdnLzdMQ0dLY3F2L0ZQM09QQTdZN0V5RDh0WUkwNzAxTUp2UnZYdVZIWmoySE4K";
+pub const RELEASES_URL: &str = "https://github.com/mohammadraflyy/ambatune/releases";
 pub const DEFAULT_URL: &str = "https://github.com/mohammadraflyy/ambatune/releases/latest/download/latest.json";
+
+/// This build's key in latest.json.
+#[cfg(windows)]
+const PLATFORM: &str = "windows-x86_64";
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+const PLATFORM: &str = "linux-x86_64";
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+const PLATFORM: &str = "linux-aarch64";
 
 #[derive(Deserialize)]
 struct Latest {
@@ -49,8 +58,16 @@ pub fn check(client: &reqwest::blocking::Client, url: &str, current: &str) -> Re
     if !newer(&latest.version, current) {
         return Ok(None);
     }
-    let p = latest.platforms.get("windows-x86_64").ok_or("no Windows build in latest.json")?;
-    Ok(Some(Update { version: latest.version, notes: latest.notes.unwrap_or_default(), url: p.url.clone(), signature: p.signature.clone() }))
+    update_for(latest, PLATFORM)
+}
+
+fn update_for(mut latest: Latest, platform: &str) -> Result<Option<Update>, String> {
+    match latest.platforms.remove(platform) {
+        Some(p) => Ok(Some(Update { version: latest.version, notes: latest.notes.unwrap_or_default(), url: p.url, signature: p.signature })),
+        None if platform == "windows-x86_64" => Err("no Windows build in latest.json".into()),
+        // Releases without a Linux build are normal: nothing to update to.
+        None => Ok(None),
+    }
 }
 
 /// Checks `data` against the base64-encoded minisign signature from latest.json.
@@ -80,13 +97,60 @@ pub fn download(client: &reqwest::blocking::Client, update: &Update, progress: i
         progress(bytes.len() as u64, total);
     }
     verify(&bytes, &update.signature)?;
+    #[cfg(windows)]
     let path = std::env::temp_dir().join(format!("Ambatune_{}_setup.exe", update.version));
+    // Beside the running AppImage, so replacing it is a rename on one filesystem.
+    #[cfg(target_os = "linux")]
+    let path = appimage().ok_or("not running from an AppImage")?.with_extension("update");
     std::fs::write(&path, &bytes).map_err(|e| e.to_string())?;
     Ok(path)
 }
 
+/// This app's own AppImage file. The variables are inherited, so an AppImage that launched us (a
+/// terminal, say) sets them too: only trust them when this exe runs from that mount.
+#[cfg(target_os = "linux")]
+fn appimage() -> Option<PathBuf> {
+    let mount = std::env::var_os("APPDIR")?;
+    let exe = std::env::current_exe().ok()?;
+    exe.starts_with(mount).then(|| std::env::var_os("APPIMAGE").map(PathBuf::from))?
+}
+
+/// False when the update has to be fetched by hand: a Flatpak, a bare binary, or an AppImage in a
+/// folder this user can't write to.
+#[cfg(target_os = "linux")]
+pub fn can_install() -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Some(dir) = appimage().and_then(|p| std::ffi::CString::new(p.parent()?.as_os_str().as_bytes()).ok()) else { return false };
+    // SAFETY: `dir` is NUL-terminated and outlives the call.
+    unsafe { libc::access(dir.as_ptr(), libc::W_OK) == 0 }
+}
+
+#[cfg(windows)]
+pub fn can_install() -> bool {
+    true
+}
+
+/// Puts the new AppImage in place of the running one and starts it once this process has ended
+/// (until then the single-instance lock would turn it away).
+#[cfg(target_os = "linux")]
+pub fn run_installer(path: &PathBuf) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    let target = appimage().ok_or("not running from an AppImage")?;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+    std::fs::rename(path, &target).map_err(|e| e.to_string())?;
+    std::process::Command::new("sh")
+        .args(["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; exec \"$0\""])
+        .arg(&target)
+        .arg(std::process::id().to_string())
+        .current_dir("/")
+        .spawn()
+        .map(drop)
+        .map_err(|e| e.to_string())
+}
+
 /// Passive install (progress only, no questions) as tauri.conf.json's installMode "passive"; /R starts
 /// the new version when it's done.
+#[cfg(windows)]
 pub fn run_installer(path: &PathBuf) -> Result<(), String> {
     std::process::Command::new(path).args(["/P", "/R"]).spawn().map(drop).map_err(|e| e.to_string())
 }
@@ -101,6 +165,21 @@ mod tests {
         assert!(newer("2.0.0", "2.0.0-beta.1"));
         assert!(!newer("0.4.1", "0.5.0-spike.1"));
         assert!(!newer("1.0.0", "1.0.0"));
+    }
+
+    #[test]
+    fn picks_this_platforms_build() {
+        let latest = |keys: &[&str]| -> Latest {
+            let platforms: Vec<String> = keys.iter().map(|k| format!(r#""{k}":{{"signature":"s","url":"https://x/{k}"}}"#)).collect();
+            serde_json::from_str(&format!(r#"{{"version":"9.0.0","platforms":{{{}}}}}"#, platforms.join(","))).unwrap()
+        };
+        let all = ["windows-x86_64", "linux-x86_64", "linux-aarch64"];
+        for key in all {
+            assert_eq!(update_for(latest(&all), key).unwrap().unwrap().url, format!("https://x/{key}"));
+        }
+        assert!(update_for(latest(&all[..1]), "linux-x86_64").unwrap().is_none());
+        assert!(update_for(latest(&all[..1]), "linux-aarch64").unwrap().is_none());
+        assert!(update_for(latest(&all[1..]), "windows-x86_64").is_err());
     }
 
     #[test]

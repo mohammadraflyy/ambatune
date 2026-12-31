@@ -1,6 +1,6 @@
 # Usage: scripts/bump-version.ps1 2.0.1
 # Sets the version of the v2 build (app, server, audio); the release workflow checks the tag against app/Cargo.toml.
-param([Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version)
+param([Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$')][string]$Version)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 

@@ -148,8 +148,15 @@ impl App {
 
     /// Settings > Appearance > Choose image: keeps a copy at most 1920 px wide next to settings.json.
     pub fn pick_bg_image(&mut self) {
-        let ui = self.ui();
-        let Some(path) = win::open_file(ui.window(), &[("Images", "*.png;*.jpg;*.jpeg;*.webp")]) else { return };
+        let library = crate::api::generation();
+        win::open_file(self.ui().window(), &[("Images", "*.png;*.jpg;*.jpeg;*.webp")], move |app, path| {
+            if crate::api::generation() == library {
+                app.keep_bg_image(path);
+            }
+        });
+    }
+
+    fn keep_bg_image(&mut self, path: std::path::PathBuf) {
         let dest = self.bg_path();
         std::thread::spawn(move || {
             let res = image::open(&path).map_err(|e| e.to_string()).and_then(|img| {
@@ -646,6 +653,12 @@ impl App {
     pub fn install_update(&mut self) {
         let Some(update) = self.update.clone() else { return };
         let ui = self.ui();
+        if !crate::updater::can_install() {
+            if let Err(e) = win::open_url(crate::updater::RELEASES_URL) {
+                ui.set_update_status(fill(&self.s.updates_failed, &[("msg", &e)]).into());
+            }
+            return;
+        }
         ui.set_update_busy(true);
         ui.set_update_progress(0.0);
         ui.set_update_status(self.s.updates_downloading.clone());

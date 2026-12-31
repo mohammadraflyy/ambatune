@@ -1,7 +1,7 @@
 //! Google sign-in for sync: the installed-app OAuth flow (PKCE S256, the system browser and a
 //! one-shot loopback redirect on 127.0.0.1) asking only for `openid email profile drive.appdata`.
-//! Each account's refresh token lives in Windows Credential Manager under its own name, the access
-//! token only in memory. Google tokens never go to the local server or to yt-dlp.
+//! Each account's refresh token lives in Windows Credential Manager (on Linux the desktop's keyring)
+//! under its own name, the access token only in memory. Google tokens never go to the local server or to yt-dlp.
 
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, TcpListener};
@@ -117,12 +117,20 @@ pub enum SignInError {
     Google(String),
 }
 
+#[cfg(windows)]
 pub fn random_bytes<const N: usize>() -> [u8; N] {
     use windows_sys::Win32::Security::Cryptography::{BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom};
     let mut buf = [0u8; N];
     // SAFETY: the buffer outlives the call and its length is passed.
     let status = unsafe { BCryptGenRandom(std::ptr::null_mut(), buf.as_mut_ptr(), N as u32, BCRYPT_USE_SYSTEM_PREFERRED_RNG) };
     assert_eq!(status, 0, "BCryptGenRandom failed");
+    buf
+}
+
+#[cfg(target_os = "linux")]
+pub fn random_bytes<const N: usize>() -> [u8; N] {
+    let mut buf = [0u8; N];
+    std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut buf)).expect("read /dev/urandom");
     buf
 }
 
@@ -354,7 +362,12 @@ pub fn sign_out(oauth: &OAuth, http: &Client, account: &Account) {
     credential::delete(&credential_name(&account.sub));
 }
 
+#[cfg(target_os = "linux")]
+#[path = "credential_linux.rs"]
+mod credential;
+
 /// Windows Credential Manager, generic credentials of this user.
+#[cfg(windows)]
 mod credential {
     use windows_sys::Win32::Foundation::FILETIME;
     use windows_sys::Win32::Security::Credentials::{CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW, CredDeleteW, CredFree, CredReadW, CredWriteW};
@@ -413,24 +426,6 @@ mod credential {
         // SAFETY: `target` is NUL-terminated. A missing credential is fine.
         unsafe { CredDeleteW(target.as_ptr(), CRED_TYPE_GENERIC, 0) };
     }
-
-    /// Tests that use Credential Manager take turns: a read racing another thread's write in this
-    /// process came back empty now and then.
-    #[cfg(test)]
-    pub static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-    #[cfg(test)]
-    mod tests {
-        #[test]
-        fn round_trips_and_deletes() {
-            let _turn = super::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-            let target = format!("Ambatune/test-{}", std::process::id());
-            super::write(&target, "me@example.com", "1//secret").unwrap();
-            assert_eq!(super::read(&target), Some(("me@example.com".into(), "1//secret".into())));
-            super::delete(&target);
-            assert_eq!(super::read(&target), None);
-        }
-    }
 }
 
 #[cfg(test)]
@@ -438,6 +433,32 @@ mod tests {
     use super::*;
     use std::net::TcpStream;
     use std::sync::Arc;
+
+    /// Tests that use the credential store take turns: a read racing another thread's write in this
+    /// process came back empty now and then.
+    static STORE: Mutex<()> = Mutex::new(());
+
+    /// None, with the reason printed, on a Linux machine without a keyring.
+    fn store_turn() -> Option<std::sync::MutexGuard<'static, ()>> {
+        #[cfg(target_os = "linux")]
+        if let Err(e) = credential::connect() {
+            eprintln!("skipped, no Secret Service: {e}");
+            return None;
+        }
+        Some(STORE.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    #[test]
+    fn credentials_round_trip_and_delete() {
+        let Some(_turn) = store_turn() else { return };
+        let target = format!("Ambatune/test-{}", std::process::id());
+        credential::write(&target, "me@example.com", "1//secret").unwrap();
+        assert_eq!(credential::read(&target), Some(("me@example.com".into(), "1//secret".into())));
+        credential::write(&target, "renamed@example.com", "1//new").unwrap();
+        assert_eq!(credential::read(&target), Some(("renamed@example.com".into(), "1//new".into())), "one entry per target");
+        credential::delete(&target);
+        assert_eq!(credential::read(&target), None);
+    }
 
     fn mock() -> OAuth {
         OAuth {
@@ -626,7 +647,7 @@ mod tests {
     /// single sign-in moves under its account's name.
     #[test]
     fn tokens_are_stored_per_account() {
-        let _turn = credential::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(_turn) = store_turn() else { return };
         let (a, b) = (format!("9{}1", std::process::id()), format!("9{}2", std::process::id()));
         credential::write(&credential_name(&a), "a@example.com", "1//a").unwrap();
         credential::write(&credential_name(&b), "b@example.com", "1//b").unwrap();

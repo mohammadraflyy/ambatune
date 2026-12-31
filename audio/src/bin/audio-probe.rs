@@ -232,6 +232,14 @@ fn cpu_secs() -> f64 {
     t(k) + t(u)
 }
 
+#[cfg(target_os = "linux")]
+fn cpu_secs() -> f64 {
+    let stat = std::fs::read_to_string("/proc/self/stat").expect("read /proc/self/stat");
+    // utime and stime, in USER_HZ ticks: always 100 a second. The name before ")" may hold spaces.
+    let after_name = stat.rsplit(')').next().unwrap_or_default();
+    after_name.split_whitespace().skip(11).take(2).map(|t| t.parse::<f64>().expect("ticks")).sum::<f64>() / 100.0
+}
+
 #[cfg(windows)]
 fn rss_mb() -> f64 {
     use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
@@ -241,6 +249,13 @@ fn rss_mb() -> f64 {
     m.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
     unsafe { GetProcessMemoryInfo(GetCurrentProcess(), &mut m, m.cb) };
     m.WorkingSetSize as f64 / 1e6
+}
+
+#[cfg(target_os = "linux")]
+fn rss_mb() -> f64 {
+    let status = std::fs::read_to_string("/proc/self/status").expect("read /proc/self/status");
+    let kb = status.lines().find_map(|l| l.strip_prefix("VmRSS:")?.split_whitespace().next()).expect("VmRSS");
+    kb.parse::<f64>().expect("VmRSS in kB") * 1024.0 / 1e6
 }
 
 fn main() {
